@@ -10,7 +10,8 @@ import { getWebhookWorker } from '../workers/webhook-worker';
  * GET /health
  *
  * Returns server status with database connection check, uptime, and memory usage.
- * Used for monitoring and uptime checks.
+ * Used for monitoring and uptime checks. The database probe is reused for
+ * several minutes so a 5-second uptime checker does not call Supabase every tick.
  *
  * Response Format:
  * - status: 'ok' | 'error'
@@ -28,10 +29,8 @@ import { getWebhookWorker } from '../workers/webhook-worker';
  * MUST: Use asyncHandler (not manual try/catch) - see STANDARDS.md
  */
 export const getHealth = asyncHandler(async (_req: Request, res: Response) => {
-  // Measure database connection test time (via service per ARCHITECTURE)
-  const dbStartTime = Date.now();
-  const dbConnected = await checkDatabaseConnection();
-  const dbResponseTime = Date.now() - dbStartTime;
+  const { connected: dbConnected, responseTimeMs: dbResponseTime } =
+    await checkDatabaseConnection();
 
   // Get uptime (seconds)
   const uptimeSeconds = process.uptime();

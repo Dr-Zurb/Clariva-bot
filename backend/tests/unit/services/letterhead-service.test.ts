@@ -148,11 +148,15 @@ describe('letterhead-service', () => {
 
   describe('signClinicBrandingPath', () => {
     it('signs from the given path without another settings read', async () => {
+      const signed: { path: string; expiresIn: number }[] = [];
       mockStorageFrom.mockReturnValue({
-        createSignedUrl: async () => ({
-          data: { signedUrl: 'https://example.test/signed' },
-          error: null,
-        }),
+        createSignedUrl: async (path: string, expiresIn: number) => {
+          signed.push({ path, expiresIn });
+          return {
+            data: { signedUrl: 'https://example.test/signed' },
+            error: null,
+          };
+        },
       });
 
       const url = await signClinicBrandingPath(
@@ -161,7 +165,15 @@ describe('letterhead-service', () => {
         'doc-1',
         'logo'
       );
+      const again = await signClinicBrandingPath(
+        'doc-1/logo.png',
+        'cid',
+        'doc-1',
+        'logo'
+      );
       expect(url).toBe('https://example.test/signed');
+      expect(again).toBe(url);
+      expect(signed).toEqual([{ path: 'doc-1/logo.png', expiresIn: 60 * 60 }]);
       expect(mockGetDoctorSettings).not.toHaveBeenCalled();
     });
   });

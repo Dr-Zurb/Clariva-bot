@@ -3,9 +3,10 @@
  * consent-window timeout and grant expiry (rec-22 / rec-27).
  *
  * An in-process timer fires at the exact deadline. This sweep is the
- * restart path: the first tick is 2s after boot, then every 60s, and it
- * still sees `grant_expires_at` if the timer was lost. Concurrent HTTP
- * `/cron/*` ticks are safe (atomic stamps).
+ * restart path: the first tick is 2s after boot, then every 5 minutes, and
+ * it still sees `grant_expires_at` if the timer was lost. A lost timer can
+ * be up to 5 minutes late. Concurrent HTTP `/cron/*` ticks are safe
+ * (atomic stamps).
  *
  * Unset `VIDEO_ESCALATION_WORKER_ENABLED` is on in production only, so a
  * local dev server does not scan Supabase. POST /cron/video-* still runs.
@@ -16,7 +17,7 @@ import { logger } from '../config/logger';
 import { runVideoEscalationTimeoutJob } from './video-escalation-timeout-worker';
 import { runVideoGrantExpiryJob } from './video-grant-expiry-worker';
 
-const INTERVAL_MS = 60_000;
+const INTERVAL_MS = 5 * 60 * 1000;
 
 export interface VideoEscalationPollHandle {
   stop: () => void;

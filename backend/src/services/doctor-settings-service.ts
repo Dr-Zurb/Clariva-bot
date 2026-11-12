@@ -406,10 +406,25 @@ export async function pauseInstagramReceptionistForIncident(
   return 'paused';
 }
 
+/** Badge polls only need the zone. A clinic rarely changes it. */
+const TIMEZONE_TTL_MS = 10 * 60 * 1000;
+const timezoneCache = new Map<string, { zone: string; expiresAt: number }>();
+
+/** Drop a cached zone after the doctor saves a new one. */
+export function forgetDoctorTimezone(doctorId: string): void {
+  timezoneCache.delete(doctorId);
+}
+
 /** Doctor IANA timezone for OPD policy resolution (pdm-07). */
 export async function getDoctorTimezone(doctorId: string): Promise<string> {
+  const cached = timezoneCache.get(doctorId);
+  if (cached && cached.expiresAt > Date.now()) return cached.zone;
   const settings = await getDoctorSettings(doctorId);
-  return settings?.timezone ?? 'Asia/Kolkata';
+  const zone = settings?.timezone ?? 'Asia/Kolkata';
+  if (settings) {
+    timezoneCache.set(doctorId, { zone, expiresAt: Date.now() + TIMEZONE_TTL_MS });
+  }
+  return zone;
 }
 
 /**
@@ -1819,6 +1834,10 @@ export async function updateDoctorSettings(
   }
 
   await logDataModification(correlationId, userId, 'update', 'doctor_settings', doctorId);
+
+  if (payload.timezone !== undefined) {
+    forgetDoctorTimezone(doctorId);
+  }
 
   if (payload.instagram_receptionist_paused !== undefined) {
     await logAuditEvent({

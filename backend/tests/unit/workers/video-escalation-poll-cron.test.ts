@@ -67,7 +67,7 @@ describe('video-escalation-poll-cron', () => {
     expect(mockGrant).toHaveBeenCalledWith('once-grant');
   });
 
-  it('sweeps every 60 seconds', () => {
-    expect(__testInternals.INTERVAL_MS).toBe(60_000);
+  it('sweeps every 5 minutes', () => {
+    expect(__testInternals.INTERVAL_MS).toBe(5 * 60 * 1000);
   });
 });

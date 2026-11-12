@@ -79,7 +79,10 @@ import { loadBuiltinBackground } from '../templates/prescription-pdf/backgrounds
 
 export const CLINIC_BRANDING_BUCKET = 'clinic-branding';
 
-const LOGO_SIGNED_TTL_SEC = 300;
+/** An hour, so a repeated settings read can reuse the same image link. */
+const LOGO_SIGNED_TTL_SEC = 60 * 60;
+const BRANDING_SIGN_REUSE_MS = 50 * 60 * 1000;
+const brandingSignCache = new Map<string, { url: string; expiresAt: number }>();
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47] as const;
 const JPEG_MAGIC = [0xff, 0xd8, 0xff] as const;
 
@@ -584,6 +587,8 @@ export async function putBrandingAsset(
     SLOT_PATH_COL[slot],
     SLOT_VERSION_COL[slot],
   ]);
+  brandingSignCache.delete(path);
+  brandingSignCache.delete(otherPath);
 
   const { data: signed } = await admin.storage
     .from(CLINIC_BRANDING_BUCKET)
@@ -661,6 +666,7 @@ export async function deleteBrandingAsset(
     handleSupabaseError(error, correlationId);
   }
   assetCache.delete(cacheStoreKey(slot, doctorId));
+  if (path) brandingSignCache.delete(path);
   logger.info(
     { correlationId, doctorId, event: 'branding_asset_deleted', slot },
     'branding_asset_deleted'
@@ -685,6 +691,8 @@ export async function signClinicBrandingPath(
   if (!trimmed) return null;
   const admin = getSupabaseAdminClient();
   if (!admin) return null;
+  const cached = brandingSignCache.get(trimmed);
+  if (cached && cached.expiresAt > Date.now()) return cached.url;
   const { data, error } = await admin.storage
     .from(CLINIC_BRANDING_BUCKET)
     .createSignedUrl(trimmed, LOGO_SIGNED_TTL_SEC);
@@ -695,6 +703,10 @@ export async function signClinicBrandingPath(
     );
     return null;
   }
+  brandingSignCache.set(trimmed, {
+    url: data.signedUrl,
+    expiresAt: Date.now() + BRANDING_SIGN_REUSE_MS,
+  });
   return data.signedUrl;
 }
 
@@ -753,4 +765,5 @@ export async function getBrandingLogoForPublic(
 /** Tests only. */
 export function __clearLetterheadLogoCacheForTests(): void {
   assetCache.clear();
+  brandingSignCache.clear();
 }
