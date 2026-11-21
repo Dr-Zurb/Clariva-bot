@@ -301,6 +301,36 @@ router.post('/social-card-publish', async (req: Request, res: Response) => {
 });
 
 /**
+ * POST /cron/social-card-nudge
+ *
+ * Emails a person when a review line has sat unread for 10 minutes.
+ * Schedule every 5 minutes with CRON_SECRET. Logs the count only.
+ */
+router.post('/social-card-nudge', async (req: Request, res: Response) => {
+  if (!verifyCronAuth(req)) {
+    return res.status(401).json({
+      success: false,
+      error: { code: 'Unauthorized', message: 'Invalid or missing cron secret' },
+    });
+  }
+
+  const correlationId = `cron-social-card-nudge-${Date.now()}`;
+
+  try {
+    const { runSocialCardNudgeJob } = await import('../services/social-card-nudge-service');
+    const data = await runSocialCardNudgeJob(correlationId);
+    return res.status(200).json({ success: true, data });
+  } catch (err) {
+    const status = axiosStatus(err);
+    logger.error({ correlationId, status }, 'Cron social card nudge failed');
+    return res.status(500).json({
+      success: false,
+      error: { code: 'InternalError', message: 'Social card nudge job failed' },
+    });
+  }
+});
+
+/**
  * POST /cron/outbound-spike
  *
  * Count recent Meta send_message failures per doctor. Email founder and

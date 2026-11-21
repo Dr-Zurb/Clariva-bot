@@ -7,9 +7,10 @@ import { shareFieldText, shareLinkRedirect } from "@/lib/text/share-link-redirec
 /**
  * Next.js middleware: refreshes Supabase session and routes by auth +
  * `profile_completed` (routing-only; auth-v2 · av2-04).
- * Admin / desk role checks are server-side in `requireAdminAuth` /
- * `requireDeskAuth` (layouts), not here. Receptionists are bounced off
- * `/dashboard` by `resolveAuthGate`.
+ * Admin / desk / editor role checks are server-side in `requireAdminAuth` /
+ * `requireDeskAuth` / `requireEditorAuth` (layouts), not here. Receptionists
+ * are bounced off `/dashboard` by `resolveAuthGate`. Editors are bounced off
+ * `/dashboard`, `/desk`, and `/admin`.
  * @see e-task-2 optional 4.2; Supabase Next.js SSR
  */
 export async function middleware(request: NextRequest) {
@@ -119,5 +120,7 @@ export const config = {
     "/complete-profile/:path*",
     "/desk",
     "/desk/:path*",
+    "/editor",
+    "/editor/:path*",
   ],
 };

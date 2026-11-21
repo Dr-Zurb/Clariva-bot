@@ -15,7 +15,9 @@ import {
   setDoctorClinicStaffStatus,
   updateDoctorClinicStaffCapabilities,
   updateDoctorClinicStaffDisplayName,
+  provisionDoctorEditor,
 } from '../services/doctor-clinic-staff-service';
+import { EDITOR_POWERS, isEditorPower, normalizeEditorPowers } from '../auth/editor-powers';
 import {
   STAFF_CAPABILITIES,
   normalizeStaffCapabilities,
@@ -32,15 +34,34 @@ const provisionBodySchema = z.object({
   capabilities: capabilitiesSchema.optional(),
 });
 
+const editorPowersSchema = z.array(z.enum(EDITOR_POWERS)).min(1);
+
+const provisionEditorBodySchema = z
+  .object({
+    email: z.string().email().max(254).transform((s) => s.trim().toLowerCase()),
+    displayName: z.string().trim().min(1).max(80),
+    capabilities: editorPowersSchema.optional(),
+  })
+  .strict();
+
 const staffIdParamsSchema = z.object({
   id: z.string().uuid('Invalid staff link id'),
 });
 
-const patchBodySchema = z
+const patchCapabilitySchema = z.preprocess((value) => {
+  if (!Array.isArray(value)) return value;
+  if (value.length > 0 && value.every((item) => isEditorPower(item))) {
+    return normalizeEditorPowers(value);
+  }
+  return normalizeStaffCapabilities(value);
+}, z.array(z.enum([...STAFF_CAPABILITIES, ...EDITOR_POWERS])).min(1));
+
+export const doctorStaffPatchSchema = z
   .object({
     status: z.enum(['active', 'suspended']).optional(),
     displayName: z.string().trim().max(80).optional(),
-    capabilities: capabilitiesSchema.optional(),
+    capabilities: patchCapabilitySchema.optional(),
+    roundsIncluded: z.never().optional(),
   })
   .refine(
     (body) =>
@@ -84,6 +105,28 @@ export const provisionDoctorClinicStaffHandler = asyncHandler(
   }
 );
 
+export const provisionDoctorEditorHandler = asyncHandler(
+  async (req: Request, res: Response) => {
+    const doctorId = requireDoctorId(req);
+    const parsed = provisionEditorBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new ValidationError(parsed.error.issues[0]?.message ?? 'Invalid request');
+    }
+    const result = await provisionDoctorEditor(
+      doctorId,
+      {
+        email: parsed.data.email,
+        displayName: parsed.data.displayName,
+        ...(parsed.data.capabilities !== undefined
+          ? { powers: parsed.data.capabilities }
+          : {}),
+      },
+      req.correlationId ?? 'unknown'
+    );
+    res.status(result.created ? 201 : 200).json(successResponse(result, req));
+  }
+);
+
 export const patchDoctorClinicStaffHandler = asyncHandler(
   async (req: Request, res: Response) => {
     const doctorId = requireDoctorId(req);
@@ -91,7 +134,7 @@ export const patchDoctorClinicStaffHandler = asyncHandler(
     if (!params.success) {
       throw new ValidationError(params.error.issues[0]?.message ?? 'Invalid id');
     }
-    const body = patchBodySchema.safeParse(req.body);
+    const body = doctorStaffPatchSchema.safeParse(req.body);
     if (!body.success) {
       throw new ValidationError(body.error.issues[0]?.message ?? 'Invalid request');
     }

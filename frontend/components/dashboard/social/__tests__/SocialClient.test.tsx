@@ -26,8 +26,10 @@ import {
   listSocialBin,
   purgeSocialCard,
   restoreSocialCard,
+  listHandoffEditors,
   updateSocialCard,
   listSocialCardTurns,
+  listSocialCardThread,
   addSocialCardTurn,
   listSocialColumns,
   deleteSocialColumn,
@@ -66,9 +68,44 @@ vi.mock("../social-cards", async () => {
   prepareSocialCardFile: vi.fn(),
   moveSocialCard: vi.fn(),
   moveSocialCardToColumn: vi.fn(),
+  listHandoffEditors: vi.fn(),
   updateSocialCard: vi.fn(),
   listSocialCardTurns: vi.fn(),
+  listSocialCardThread: vi.fn().mockResolvedValue({
+    turns: [],
+    reads: { doctor: null, editor: null },
+  }),
+  markSocialCardRead: vi.fn().mockResolvedValue(undefined),
+  listEditorCardThread: vi.fn().mockResolvedValue({
+    turns: [],
+    reads: { doctor: null, editor: null },
+  }),
+  markEditorCardRead: vi.fn().mockResolvedValue(undefined),
   addSocialCardTurn: vi.fn(),
+  listSocialCardChanges: vi.fn().mockResolvedValue([]),
+  listEditorCardChanges: vi.fn().mockResolvedValue([]),
+  addSocialCardChange: vi.fn(),
+  addEditorCardChange: vi.fn(),
+  patchSocialCardChange: vi.fn(),
+  patchEditorCardChange: vi.fn(),
+  removeSocialCardChange: vi.fn(),
+  removeEditorCardChange: vi.fn(),
+  sendSocialCardRound: vi.fn(),
+  listSocialCardTimeline: vi.fn().mockResolvedValue([]),
+  listEditorCardTimeline: vi.fn().mockResolvedValue([]),
+  saveSocialCardFrameMarks: vi.fn(),
+  watchSocialCardTurns: () => () => undefined,
+  watchSocialCardPings: () => () => undefined,
+  uploadReviewStill: vi.fn(),
+  listEditorCardTurns: vi.fn(),
+  addEditorCardTurn: vi.fn(),
+  saveEditorCardFrameMarks: vi.fn(),
+  uploadEditorCardFile: vi.fn(),
+  saveEditorCard: vi.fn(),
+  uploadEditorReviewStill: vi.fn(),
+  editorCardFileUrl: vi.fn(),
+  editorCardScrapUrl: vi.fn(),
+  editorCardFrameUrl: vi.fn(),
   addSocialCardScrap: vi.fn(),
   attachSocialCardFile: vi.fn(),
   removeSocialCardFile: vi.fn(),
@@ -117,8 +154,10 @@ const scrapMock = vi.mocked(addSocialCardScrap);
 const attachMock = vi.mocked(attachSocialCardFile);
 const scrapUrlMock = vi.mocked(getSocialCardScrapUrl);
 const moveMock = vi.mocked(moveSocialCard);
+const editorsMock = vi.mocked(listHandoffEditors);
 const updateMock = vi.mocked(updateSocialCard);
 const turnsMock = vi.mocked(listSocialCardTurns);
+const threadMock = vi.mocked(listSocialCardThread);
 const addTurnMock = vi.mocked(addSocialCardTurn);
 const reuseMock = vi.mocked(reuseSocialCard);
 const deleteCardMock = vi.mocked(deleteSocialCard);
@@ -173,6 +212,8 @@ function card(
         | "scraps"
         | "fileKind"
         | "postable"
+        | "handoff"
+        | "unread"
       >
     >
 ): SocialCard {
@@ -230,9 +271,12 @@ describe("Social shell", () => {
     attachMock.mockReset();
     moveMock.mockReset();
     updateMock.mockReset();
+    editorsMock.mockReset();
+    editorsMock.mockResolvedValue([]);
     turnsMock.mockReset();
     addTurnMock.mockReset();
     turnsMock.mockResolvedValue([]);
+    threadMock.mockResolvedValue({ turns: [], reads: { doctor: null, editor: null } });
     reuseMock.mockReset();
     deleteCardMock.mockReset();
     listColumnsMock.mockReset();
@@ -742,6 +786,159 @@ describe("Social shell", () => {
     expect(screen.getByRole("region", { name: "Ready" })).toHaveTextContent("Fees");
     expect(screen.getByRole("dialog", { name: "Card Fees" })).toBeInTheDocument();
     expect(await screen.findByLabelText("Hour")).toBeInTheDocument();
+  });
+
+  it("refreshes the board count when the window focuses", async () => {
+    listMock.mockResolvedValue([
+      card({
+        id: "2",
+        title: "Fever reel",
+        stage: "making",
+        editorName: "Priya",
+        handoff: "with_editor",
+        unread: 2,
+      }),
+    ]);
+    render(<SocialClient token="token" />);
+    expect(await screen.findByText("2 new")).toBeInTheDocument();
+    const calls = listMock.mock.calls.length;
+    fireEvent(window, new Event("focus"));
+    await waitFor(() => expect(listMock.mock.calls.length).toBeGreaterThan(calls));
+  });
+
+  it("asks before Mark ready when the editor’s lines are unread", async () => {
+    const line = {
+      id: "t1",
+      text: "try this",
+      atMs: null,
+      endMs: null,
+      scrapId: null,
+      createdAt: "2026-11-12T10:00:00.000Z",
+      writer: "editor" as const,
+    };
+    moveMock.mockResolvedValue(
+      card({
+        id: "1",
+        title: "Fees",
+        stage: "ready",
+        format: "post",
+        hasFile: true,
+        fileKind: "photo",
+        postable: true,
+      })
+    );
+    updateMock.mockResolvedValue(
+      card({
+        id: "1",
+        title: "Fees",
+        stage: "making",
+        format: "post",
+        hasFile: true,
+        fileKind: "photo",
+        postable: true,
+        editorName: "Priya",
+        handoff: "with_editor",
+      })
+    );
+    listMock.mockResolvedValue([
+      card({
+        id: "1",
+        title: "Fees",
+        stage: "making",
+        format: "post",
+        hasFile: true,
+        fileKind: "photo",
+        postable: true,
+        editorName: "Priya",
+        handoff: "with_editor",
+      }),
+    ]);
+    threadMock.mockResolvedValue({
+      turns: [line],
+      reads: { doctor: null, editor: null },
+    });
+    render(<SocialClient token="token" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Fees" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Mark ready" }));
+    expect(
+      await screen.findByText("The editor sent lines you have not read. Mark ready anyway?")
+    ).toBeInTheDocument();
+    expect(moveMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(
+        screen.queryByText("The editor sent lines you have not read. Mark ready anyway?")
+      ).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole("region", { name: "Making" })).toHaveTextContent("Fees");
+    fireEvent.click(screen.getByRole("button", { name: "Mark ready" }));
+    expect(
+      await screen.findByText("The editor sent lines you have not read. Mark ready anyway?")
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Mark ready" }));
+    await waitFor(() => {
+      expect(moveMock).toHaveBeenCalledWith("token", "1", "ready");
+    });
+  });
+
+  it("marks ready with no question when the editor’s lines are already read", async () => {
+    const line = {
+      id: "t1",
+      text: "try this",
+      atMs: null,
+      endMs: null,
+      scrapId: null,
+      createdAt: "2026-11-12T10:00:00.000Z",
+      writer: "editor" as const,
+    };
+    moveMock.mockResolvedValue(
+      card({
+        id: "1",
+        title: "Fees",
+        stage: "ready",
+        format: "post",
+        hasFile: true,
+        fileKind: "photo",
+        postable: true,
+      })
+    );
+    updateMock.mockResolvedValue(
+      card({
+        id: "1",
+        title: "Fees",
+        stage: "making",
+        format: "post",
+        hasFile: true,
+        fileKind: "photo",
+        postable: true,
+      })
+    );
+    listMock.mockResolvedValue([
+      card({
+        id: "1",
+        title: "Fees",
+        stage: "making",
+        format: "post",
+        hasFile: true,
+        fileKind: "photo",
+        postable: true,
+        editorName: "Priya",
+        handoff: "with_editor",
+      }),
+    ]);
+    threadMock.mockResolvedValue({
+      turns: [line],
+      reads: { doctor: line.createdAt, editor: null },
+    });
+    render(<SocialClient token="token" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Fees" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Mark ready" }));
+    await waitFor(() => {
+      expect(moveMock).toHaveBeenCalledWith("token", "1", "ready");
+    });
+    expect(
+      screen.queryByText("The editor sent lines you have not read. Mark ready anyway?")
+    ).not.toBeInTheDocument();
   });
 
   it("lets a photo mark ready as a reel", async () => {
@@ -1334,7 +1531,8 @@ describe("Social shell", () => {
     expect(making).toHaveTextContent("Gamma");
   });
 
-  it("hands a Making card to a name without closing the sheet", async () => {
+  it("hands a Making card to an editor without closing the sheet", async () => {
+    const staffId = "44444444-4444-4444-8444-444444444444";
     listMock.mockResolvedValue([
       card({
         id: "9",
@@ -1346,6 +1544,7 @@ describe("Social shell", () => {
         postable: true,
       }),
     ]);
+    editorsMock.mockResolvedValue([{ id: staffId, displayName: "Cutter" }]);
     updateMock.mockImplementation(async (_token, _id, patch) =>
       card({
         id: "9",
@@ -1355,28 +1554,54 @@ describe("Social shell", () => {
         hasFile: true,
         fileKind: "video",
         postable: true,
-        editorName: typeof patch.editorName === "string" ? patch.editorName : null,
-        handoff: patch.editorName ? "with_editor" : null,
+        editorName: patch.editorStaffId ? "Cutter" : null,
+        handoff: patch.editorStaffId ? "with_editor" : null,
       })
     );
 
     render(<SocialClient token="token" />);
     fireEvent.click(await screen.findByRole("button", { name: "Fever reel" }));
     fireEvent.click(screen.getByRole("button", { name: "Hand to editor" }));
-    fireEvent.change(screen.getByLabelText("Editor name"), { target: { value: "Priya" } });
+    fireEvent.change(await screen.findByLabelText("Editor"), { target: { value: staffId } });
     fireEvent.click(screen.getByRole("button", { name: "Hand to editor" }));
 
     await waitFor(() => {
-      expect(updateMock).toHaveBeenCalledWith("token", "9", { editorName: "Priya" });
+      expect(updateMock).toHaveBeenCalledWith("token", "9", { editorStaffId: staffId });
     });
     expect(await screen.findByRole("button", { name: "Review" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByLabelText("Instruction")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Editor name")).not.toBeInTheDocument();
+  });
+
+  it("points Hand to editor at Staff when the doctor has no editor", async () => {
+    listMock.mockResolvedValue([
+      card({ id: "9", title: "Fever reel", stage: "making", format: "reel" }),
+    ]);
+    editorsMock.mockResolvedValue([]);
+
+    render(<SocialClient token="token" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Fever reel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hand to editor" }));
+
+    expect(await screen.findByRole("link", { name: "Staff" })).toHaveAttribute(
+      "href",
+      "/dashboard/settings/front-desk"
+    );
+    expect(screen.queryByLabelText("Editor")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Editor name")).not.toBeInTheDocument();
   });
 
   it("shows who has a Making card and can hide the others", async () => {
     listMock.mockResolvedValue([
       card({ id: "1", title: "Mine", stage: "making" }),
-      card({ id: "2", title: "Fever reel", stage: "making", editorName: "Priya", handoff: "with_editor" }),
+      card({
+        id: "2",
+        title: "Fever reel",
+        stage: "making",
+        editorName: "Priya",
+        handoff: "with_editor",
+        unread: 2,
+      }),
       card({ id: "3", title: "Thought", stage: "thoughts", editorName: "Priya", handoff: "with_editor" }),
     ]);
 
@@ -1384,7 +1609,9 @@ describe("Social shell", () => {
     const making = await screen.findByRole("region", { name: "Making" });
     const ideas = screen.getByRole("region", { name: "Ideas" });
     expect(making).toHaveTextContent("With Priya");
+    expect(making).toHaveTextContent("2 new");
     expect(ideas).not.toHaveTextContent("With Priya");
+    expect(ideas).not.toHaveTextContent("2 new");
 
     fireEvent.click(screen.getByRole("button", { name: "Column menu for Making" }));
     fireEvent.change(screen.getByLabelText("Tags for Making"), { target: { value: "handoff" } });
@@ -1407,6 +1634,7 @@ describe("Social shell", () => {
         scraps: [{ id: "scrap-1", fileKind: "video", postable: true }],
       }),
     ]);
+    scrapUrlMock.mockResolvedValue("https://example.test/clip.mp4");
     addTurnMock.mockResolvedValue({
       id: "turn-1",
       text: "Shorten this",
@@ -1425,14 +1653,15 @@ describe("Social shell", () => {
     expect(screen.queryByRole("button", { name: "Hand to editor" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Review" }));
-    fireEvent.change(screen.getByLabelText("Instruction"), { target: { value: "Shorten this" } });
-    fireEvent.change(screen.getByLabelText("From Resources"), { target: { value: "scrap-1" } });
+    const instruction = screen.getByLabelText("Instruction");
+    instruction.textContent = "Shorten this";
+    fireEvent.input(instruction);
+    fireEvent.click(screen.getByRole("button", { name: "Add to the instruction" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Video 1" }));
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => {
       expect(addTurnMock).toHaveBeenCalledWith("token", "9", {
         text: "Shorten this",
-        atMs: null,
-        endMs: null,
         scrapId: "scrap-1",
       });
     });
@@ -2167,7 +2396,7 @@ describe("Social shell", () => {
           bookings: 1,
           enquiries: 0,
           instagramUrl: "https://www.instagram.com/reel/DummyReel01/",
-          thumbUrl: null,
+          thumbUrl: "https://files.example/thumb.jpg",
           caption: "What a first visit costs",
         },
       ])
@@ -2187,7 +2416,9 @@ describe("Social shell", () => {
     expect(screen.queryByText("0 bookings")).not.toBeInTheDocument();
     expect(screen.queryByText("No topic")).not.toBeInTheDocument();
     expect(screen.queryByText(/Page link/)).not.toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: "Open on Instagram" })).toHaveLength(2);
+    expect(screen.getAllByRole("link", { name: "Open on Instagram" })).toHaveLength(3);
+    expect(document.querySelector('img[src="https://files.example/thumb.jpg"]')).toBeTruthy();
+    expect(screen.getAllByText("Monday, 12 Oct").length).toBeGreaterThan(1);
     expect(screen.getByText("Enquiries")).toBeInTheDocument();
     expect(screen.getByText("Bookings")).toBeInTheDocument();
   });

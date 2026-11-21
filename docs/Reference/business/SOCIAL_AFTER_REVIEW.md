@@ -6,13 +6,13 @@
 >
 > **Not a build plan.** Suggestions for the founder. Promote a slice to `Product plans/` or `tracks.md` before anyone builds it.
 
-**Owner:** Founder (commercial). **Written:** 22 Oct 2026, the evening the review came back. **§5 added 26 Oct 2026:** autoposting is already Meta’s own product, and it is not the thing to sell.
+**Owner:** Founder (commercial). **Written:** 22 Oct 2026, the evening the review came back. **§5 added 26 Oct 2026:** autoposting is already Meta’s own product, and it is not the thing to sell. **14 Nov 2026, noticed 15 Nov:** Meta approved `instagram_business_content_publish`, `instagram_business_manage_insights`, and `instagram_business_manage_comments`, and renewed `instagram_basic` and `instagram_business_basic`. Messaging stays refused. Post for me is unblocked. The price and the pitch still do not depend on the scheduler (§5). M4 stays closed.
 
 ---
 
 ## TL;DR
 
-`instagram_business_basic` is approved. Messaging is refused under Developer Policy **5.7.5**, “Facilitating Direct Conversations with Healthcare Providers.” The product that can be sold is the public page (`/d/:slug`), the social board that puts that page’s link on every post, and the diary that says which post filled a visit.
+`instagram_business_basic` is approved. On **14 Nov 2026** Meta also approved publish, insights, and comments, so Post for me can send. Messaging stays refused under Developer Policy **5.7.5**, “Facilitating Direct Conversations with Healthcare Providers.” The product that can be sold is the public page (`/d/:slug`), the social board that puts that page’s link on every post, and the diary that says which post filled a visit.
 
 Developer Policy 5 applies to every app. An Instagram DM bot for a clinic is closed to the category, so the moat was never the bot. What remains for everyone is a link in the bio. The contest is what sits behind the link, and whether it fills a chair. The card already carries a durable page-link code, and a booking from that code lands on the card. That is the line Buffer, Publer, Predis, and Hootsuite stop short of: they can count a click. They cannot count a visit.
 

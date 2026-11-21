@@ -253,6 +253,7 @@ source_url  TEXT NULL
 scheduled_at TIMESTAMPTZ NULL
 make_at     TIMESTAMPTZ NULL
 editor_name TEXT NULL
+editor_staff_id UUID NULL REFERENCES clinic_staff(id) ON DELETE SET NULL
 handoff     TEXT NULL
 link_code   TEXT NULL
 instagram_url TEXT NULL
@@ -271,7 +272,7 @@ updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 - `social_cards_doctor_updated_idx` ON `(doctor_id, updated_at DESC)`
 - `social_cards_link_code_idx` UNIQUE ON `(link_code)` WHERE `link_code IS NOT NULL`
 
-**Check:** `social_cards_ready_has_file` — `ready` has a `file_path`. Any other stage may have one. `social_cards_time_needs_file` — `scheduled_at` is set when the card is Ready and has a file, or when the card is posted and keeps the time it went out. The time is not a publish. `social_cards_make_at_stage` — `make_at` is set only on Chosen or Making. It is when to start making, and it is not a publish. Moving the card off those columns clears it. `social_cards_handoff_stage` — `handoff` is null, or `with_editor` while the card is Making. `editor_name` is set only then. It is a label, not a login. Do not log it. `social_card_turns` is one instruction from the doctor: the text, an optional moment, an optional later end, and an optional Resource on that card. Deleting the card deletes the lines. Do not log the text. `social_cards_source_url_len` — `source_url` is empty or 1–500 characters. It is an inspiration link, not the Instagram post. Do not log it. Do not log the object key. `publish_error` is null, `not_connected`, or `meta_rejected`. `instagram_media_id` is the id from a send. Pasting a URL does not set it. `thumb_path` is the small picture kept after the file is removed. Do not log either.
+**Check:** `social_cards_ready_has_file` — `ready` has a `file_path`. Any other stage may have one. `social_cards_time_needs_file` — `scheduled_at` may be set on a Making card, on a Ready card that has a file, or on a posted card that keeps the time it went out. A time on Making is a proposal. The publish job still selects Ready cards only, so that time does not send. `social_cards_make_at_stage` — `make_at` is set only on Chosen or Making. It is when to start making, and it is not a publish. Moving the card off those columns clears it. `social_cards_handoff_stage` — `handoff` is null, or `with_editor` while the card is Making. `editor_name` is set only then. It is the display name, not an email. `editor_staff_id` is the staff link when the card was handed to an editor login. It is null for a typed name, and it becomes null when that login is deleted. The card stays. Do not log the name. `social_card_turns` is one instruction. `writer` is `doctor` or `editor`. `cut` is the cut on the card when the line was saved, empty when that cut is unknown, and at least 1 when set (migration `286`). A line saved before the editor could write, or a line with no writer, stays the doctor’s. The column stores the role, not a name or an email. The line is the text, an optional moment, an optional later end, an optional Resource on that card, and an optional `still_path`. That path is one JPEG of a frame from the file under review. `still_ms` is that frame's time. `still_marks` is a list of arrows, lines, circles, boxes, rounded boxes, triangles, highlights, pen strokes, and short labels, each with a hex color and `by` (`doctor` or `editor`), as fractions of the frame, so the JPEG stays clean. Several frames on one message live in that same object as `frames`, and the first path stays in `still_path`. A stroke can be thin, medium, or thick. A label can be bold and turned. It is not a Resource and it does not post. Deleting the card, or moving it off Making, deletes the lines and those stills. Do not log the text or the path. A new line wakes the open sheet. The doctor can read their own lines. The editor this card was handed to can read them when that login can cut, and an empty capability list counts as cut. Writes stay on the server. `social_card_reads` is one read time per side per card. `reader` is `doctor` or `editor`. `read_at` is that time. `notified_at` is when that side was last emailed about an unread line. It stays empty until a send succeeds. A line unread for 10 minutes sends one email, and not again within the hour. The email has no words and no card title. `social_card_pings` is one wake when a handed card’s file, words, handoff, or stage changes. `kind` is `file`, `words`, `handoff`, or `stage`. `editor_user_id` is the editor login the wake was written for, or empty. The row holds no words, no path, and no title. Deleting the card deletes the wakes. A wake older than a day is deleted by the nudge job. The doctor reads their wakes. The editor login on the row reads that wake, including after the handoff ends. Writes stay on the server. `social_card_changes` is one agreed change on a handed card. `body` is one line of 1–200 characters. `added_by` is `doctor` or `editor`. `turn_id` points at a line on the same card, and deleting that line clears the pointer and leaves the row. `at_ms`, `end_ms`, and `still_index` are copied from that line. `still_index` is 0–5 or empty. `done_by` and `done_at` are both empty or both set. `cut` is empty while the row is current, and a number from 1 once **Next cut** has folded it. `round` is empty while the row is a draft, `0` for the brief, and `1` or more once it belongs to a sent round (migration `286`). A round holds at most 30 rows, drafts counted together, and a card holds at most 150. Deleting the card deletes the rows. Clearing the review lines clears them too. `social_card_timeline` is one step of a handed card: `handed`, `cut`, `sent`, `doctor_file`, `ready`, or `taken_back`. It stores the handoff number, a cut or round number, the copied rounds number, whether a cut was requested, whether a round was extra, and who (`doctor` or `editor`). A card cannot have two cuts with the same number, or two sends of the same round in one handoff. It holds no words, no names, and no file paths. It survives **Mark ready** and the end of a handoff, and it goes when the card is deleted. The doctor reads their steps. The handed editor who can cut reads that card, through the same check as the lines. Writes stay on the server. The doctor reads their rows. The handed editor who can cut reads that card’s rows, through the same check as the lines. Writes stay on the server. Do not log `body`. `social_cards_source_url_len` — `source_url` is empty or 1–500 characters. It is an inspiration link, not the Instagram post. Do not log it. Do not log the object key. `publish_error` is null, `not_connected`, or `meta_rejected`. `instagram_media_id` is the id from a send. Pasting a URL does not set it. `thumb_path` is the small picture kept after the file is removed. Do not log either.
 
 **Link code:** `link_code` is unique when set. No expiry and no conversation. It is not a `visit_page_links` row. Do not log the value.
 
@@ -869,6 +870,12 @@ accepted_at              TIMESTAMPTZ NOT NULL DEFAULT now()
 
 ---
 
+### `clinic_staff` (migrations 200, 235, 237, 278)
+
+An editor is a `clinic_staff` row with role `editor`. Desk rows hold `front_desk`, `vitals`, `history`, `internal_labs`, and `papers`. An editor holds `write`, `cut`, and `schedule`, or an empty list that is read as `cut`. An editor does not take a desk seat. One login still belongs to one doctor. Deleting that auth user removes the link. The table is not a patient record. RLS stays deny-all, service-role only. Do not log `display_name`. Migration `281` widens the check from `278`. It does not add a policy. `rounds_included` (migration `286`) is empty, or a whole number from 1 to 10, and only on an editor. It is copied onto a card at handoff. Do not log it.
+
+---
+
 ## 🔒 Column Type Guidelines
 
 ### UUID vs TEXT
@@ -968,6 +975,24 @@ CREATE INDEX idx_appointments_doctor_date ON appointments(doctor_id, appointment
 -- ❌ REMOVED - Single-column index on status (low cardinality)
 -- ✅ REPLACED WITH - Composite index for realistic query patterns (see indexes section above)
 ```
+
+---
+
+## Halo Sense
+
+Three records per doctor. None of them holds a question, an answer, a page name, or a summary. Migration `287` is the agreement and the daily count. Migration `288` is the profile. Applied 21 Nov 2026.
+
+### `liora_agreements`
+
+One row per doctor. `doctor_id` references `auth.users` and is removed with the account. `agreed_version` is a date stamp the server chooses, not text from the doctor. `agreed_at` is when they agreed. `withdrawn_at` is when they turned Halo Sense off. The earlier agreement stays. A new wording version does not count as agreed.
+
+### `liora_daily_usage`
+
+One row per doctor per practice day. The primary key is `(doctor_id, day)`, so today's count is one lookup. `asks`, `tokens_sent`, and `tokens_received` are numbers. The day comes from the practice timezone. Do not scan `audit_logs` for this count. `liora_count_ask` adds one ask in a single statement so two asks at the same moment both count. The function is granted to `service_role` only.
+
+### `liora_profiles`
+
+One row per doctor. `doctor_id` references `auth.users` and is removed with the account. `city` is optional and at most 80 characters. `languages` is at most 8 lines of 40 characters. `claims` is at most 12 lines of 160 characters. Specialty stays in `doctor_settings`. These three fields are their own table so clearing the profile does not clear the agreement or the daily count, and turning Halo Sense off does not clear them. `liora_profile_limits` checks the lists on write and is granted to `service_role` only.
 
 ---
 

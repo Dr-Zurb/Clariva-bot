@@ -53,6 +53,9 @@ export async function requireDashboardAuth(): Promise<{ user: User; token: strin
 export async function requireAdminAuth(): Promise<{ user: User; token: string }> {
   const { user, token } = await requireDashboardAuth();
   const role = user.app_metadata?.role;
+  if (role === "editor") {
+    redirect("/editor");
+  }
   if (role !== "admin") {
     redirect("/dashboard");
   }
@@ -72,5 +75,21 @@ export async function requireDeskAuth(): Promise<{ user: User; token: string }> 
   if (user.app_metadata?.role === "admin") {
     redirect("/admin");
   }
+  if (user.app_metadata?.role === "editor") {
+    redirect("/editor");
+  }
+  return { user, token };
+}
+
+/**
+ * Editor home. The JWT role is a hint. The page then asks the API whether
+ * the staff row is still active.
+ */
+export async function requireEditorAuth(): Promise<{ user: User; token: string }> {
+  const { user, token } = await requireDashboardAuth();
+  const role = user.app_metadata?.role;
+  if (role === "admin") redirect("/admin");
+  if (role === "receptionist") redirect("/desk");
+  if (role !== "editor") redirect("/dashboard");
   return { user, token };
 }

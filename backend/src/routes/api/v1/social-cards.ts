@@ -29,7 +29,15 @@ import {
   reuseSocialCardHandler,
   updateSocialCardHandler,
   listSocialCardTurnsHandler,
+  markSocialCardReadHandler,
   addSocialCardTurnHandler,
+  updateSocialCardFrameMarksHandler,
+  listSocialCardChangesHandler,
+  addSocialCardChangeHandler,
+  patchSocialCardChangeHandler,
+  removeSocialCardChangeHandler,
+  sendSocialCardRoundHandler,
+  listSocialCardTimelineHandler,
 } from '../../../controllers/social-card-controller';
 
 const router = Router();
@@ -56,6 +64,14 @@ router.post('/:id/restore', authenticateToken, restoreSocialCardHandler);
 router.post('/:id/duplicate', authenticateToken, duplicateSocialCardHandler);
 router.get('/:id/turns', authenticateToken, listSocialCardTurnsHandler);
 router.post('/:id/turns', authenticateToken, addSocialCardTurnHandler);
+router.patch('/:id/turns/:turnId', authenticateToken, updateSocialCardFrameMarksHandler);
+router.get('/:id/changes', authenticateToken, listSocialCardChangesHandler);
+router.post('/:id/changes', authenticateToken, addSocialCardChangeHandler);
+router.patch('/:id/changes/:changeId', authenticateToken, patchSocialCardChangeHandler);
+router.delete('/:id/changes/:changeId', authenticateToken, removeSocialCardChangeHandler);
+router.post('/:id/rounds', authenticateToken, sendSocialCardRoundHandler);
+router.get('/:id/timeline', authenticateToken, listSocialCardTimelineHandler);
+router.post('/:id/read', authenticateToken, markSocialCardReadHandler);
 router.patch('/:id', authenticateToken, updateSocialCardHandler);
 router.delete('/:id', authenticateToken, deleteSocialCardHandler);
 

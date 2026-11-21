@@ -6,6 +6,7 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { IdeaNoteHandoff } from "./IdeaNoteHandoff";
 import {
   DndContext,
   PointerSensor,
@@ -21,6 +22,9 @@ import { ArrowLeft, Bookmark, Check, ChevronDown, ChevronLeft, ChevronRight, Cop
 import { getInstagramStatus } from "@/lib/api";
 import { makeLine, makeTone } from "./make-plan";
 import { SocialCardReview } from "./SocialCardReview";
+import { RoundSummary } from "./RoundSummary";
+import { roundsIncludedLabel } from "./round-status";
+import { useCardFollow } from "./use-card-follow";
 import {
   FILE_ACCEPT,
   IdeaNote,
@@ -61,11 +65,23 @@ import {
   removeSocialCardScrap,
   socialFileIssue,
   socialFileKind,
+  CARD_FILE_ACCEPT,
   cardFileAccept,
   cardFileIssue,
+  addEditorCardTurn,
+  saveEditorCardFrameMarks,
+  editorCardFileUrl,
+  editorCardFrameUrl,
+  editorCardScrapUrl,
+  listEditorCardThread,
+  listSocialCardThread,
+  uploadEditorCardFile,
+  saveEditorCard,
+  uploadEditorReviewStill,
   referenceFileIssue,
   MEDIA_FILE_ACCEPT,
   postsByHand,
+  listHandoffEditors,
   updateSocialCard,
   type SocialCard,
   type SocialFrame,
@@ -74,6 +90,8 @@ import {
   type SocialCardCrop,
   type SocialCardWords,
 } from "./social-cards";
+import { firstUnreadTurnId } from "./review-thread";
+import { setReviewSheetCard } from "./review-sheet";
 
 const SEND_POLL_MS = 1500;
 const SEND_WAIT_MS = 7 * 60 * 1000;
@@ -388,12 +406,18 @@ export function SocialCardPanel({
   onDelete,
   onClose,
   onSaved,
+  viewer = "doctor",
+  powers,
 }: {
   token: string;
   card: SocialCard;
   columns: readonly PanelColumn[];
   topics?: readonly string[];
   readyDrop: ReadyDrop;
+  /** Editor reads this sheet. The thread uses the editor calls. */
+  viewer?: "doctor" | "editor";
+  /** Which parts of the editor sheet are open. Omitted means Cut, the login that already exists. */
+  powers?: { write: boolean; cut: boolean; schedule: boolean };
   /** The preview column only. Set when the file was already made. */
   made?: boolean;
   /** The chosen file is still going up. */
@@ -403,6 +427,20 @@ export function SocialCardPanel({
   onClose: () => void;
   onSaved: () => Promise<void>;
 }): JSX.Element {
+  const editor = viewer === "editor";
+  const editorPowers = editor
+    ? {
+        write: powers?.write ?? false,
+        cut: powers?.cut ?? true,
+        schedule: powers?.schedule ?? false,
+      }
+    : null;
+  const canCut = !editor || editorPowers.cut;
+  const canWrite = editorPowers?.write === true;
+  const canSchedule = editorPowers?.schedule === true;
+  const [cutOn, setCutOn] = useState(false);
+  const [cutKind, setCutKind] = useState<SocialCard["fileKind"]>(null);
+  const [cutting, setCutting] = useState(false);
   const [title, setTitle] = useState(card.title);
   const [format, setFormat] = useState<SocialCardFormat | "">(card.format ?? "");
   const [topic, setTopic] = useState(card.topic ?? "");
@@ -446,6 +484,14 @@ export function SocialCardPanel({
     setMakeAt(toLocalInput(card.makeAt));
   }, [card.id, card.makeAt]);
   const [busy, setBusy] = useState(false);
+  const [readyAsk, setReadyAsk] = useState(false);
+  useEffect(() => {
+    setReadyAsk(false);
+  }, [card.id]);
+  useEffect(() => {
+    setReviewSheetCard(card.id);
+    return () => setReviewSheetCard(null);
+  }, [card.id]);
   const [sending, setSending] = useState(false);
   const [starting, setStarting] = useState(false);
   const [sent, setSent] = useState<{ url: string | null } | null>(null);
@@ -461,7 +507,7 @@ export function SocialCardPanel({
   wordsRef.current = words;
   const savedHandNote = useRef((card.words.handNote ?? "").trim());
   useEffect(() => {
-    if (card.stage !== "ready") return;
+    if (editor || card.stage !== "ready") return;
     const value = (words.handNote ?? "").trim();
     if (value === savedHandNote.current) return;
     const id = window.setTimeout(() => {
@@ -478,7 +524,7 @@ export function SocialCardPanel({
       });
     }, 400);
     return () => window.clearTimeout(id);
-  }, [card.stage, card.id, words.handNote, token, format, note]);
+  }, [editor, card.stage, card.id, words.handNote, token, format, note]);
   const draftRef = useRef({ title, topic, note, links });
   draftRef.current = { title, topic, note, links };
   const [handle, setHandle] = useState("");
@@ -487,7 +533,7 @@ export function SocialCardPanel({
     card.stage === "thoughts" || card.stage === "chosen" || card.stage === "custom";
   const isStudio = card.stage === "making" || card.stage === "ready";
   useEffect(() => {
-    if (!isStudio) return;
+    if (editor || !isStudio) return;
     let gone = false;
     getInstagramStatus(token)
       .then((res) => {
@@ -501,12 +547,14 @@ export function SocialCardPanel({
     return () => {
       gone = true;
     };
-  }, [isStudio, token]);
+  }, [editor, isStudio, token]);
+  const hasPiece = cutOn || card.hasFile;
   useEffect(() => {
-    if ((!isThought && !isStudio) || !card.hasFile) return;
+    if ((!isThought && !isStudio) || !hasPiece || (editor && !canCut)) return;
     let cancelled = false;
+    const load = editor ? editorCardFileUrl : getSocialCardFileUrl;
     void Promise.resolve()
-      .then(() => getSocialCardFileUrl(token, card.id))
+      .then(() => load(token, card.id))
       .then((url) => {
         if (!cancelled && url) setPreview(url);
       })
@@ -514,13 +562,14 @@ export function SocialCardPanel({
     return () => {
       cancelled = true;
     };
-  }, [isThought, isStudio, card.hasFile, card.id, token, pictureTick]);
+  }, [editor, canCut, isThought, isStudio, hasPiece, card.id, token, pictureTick]);
   const scrapKey = extra.map((scrap) => scrap.id).join(",");
   useEffect(() => {
-    if ((!isThought && !isStudio) || extra.length === 0) return;
+    if ((!isThought && !isStudio) || extra.length === 0 || (editor && !canCut)) return;
     let cancelled = false;
+    const loadScrap = editor ? editorCardScrapUrl : getSocialCardScrapUrl;
     for (const scrap of extra) {
-      void getSocialCardScrapUrl(token, card.id, scrap.id)
+      void loadScrap(token, card.id, scrap.id)
         .then((url) => {
           if (cancelled) return;
           setScrapUrls((current) => {
@@ -534,7 +583,7 @@ export function SocialCardPanel({
     return () => {
       cancelled = true;
     };
-  }, [isThought, isStudio, scrapKey, card.id, token, extra]);
+  }, [editor, canCut, isThought, isStudio, scrapKey, card.id, token, extra]);
   const frameKey = frames.map((frame) => frame.id).join(",");
   useEffect(() => {
     setFrames(card.frames ?? []);
@@ -562,18 +611,19 @@ export function SocialCardPanel({
     []
   );
   useEffect(() => {
-    if (!isStudio || frames.length === 0) return;
+    if (!isStudio || frames.length === 0 || (editor && !canCut)) return;
     for (const frame of frames) {
       if (frameUrlsRef.current[frame.id] || askingFrames.current.has(frame.id)) continue;
       askingFrames.current.add(frame.id);
-      void getSocialCardFrameUrl(token, card.id, frame.id)
+      const loadFrame = editor ? editorCardFrameUrl : getSocialCardFrameUrl;
+      void loadFrame(token, card.id, frame.id)
         .then((url) => {
           setFrameUrls((current) => (current[frame.id] ? current : { ...current, [frame.id]: url }));
         })
         .catch(() => undefined)
         .finally(() => askingFrames.current.delete(frame.id));
     }
-  }, [isStudio, frameKey, card.id, token, frames]);
+  }, [editor, canCut, isStudio, frameKey, card.id, token, frames]);
   const asksForWords =
     card.stage === "making" || card.stage === "ready" || card.stage === "posted";
   const currentColumnId =
@@ -582,14 +632,24 @@ export function SocialCardPanel({
       : (columns.find((column) => column.kind === card.stage)?.id ?? "");
 
   function setWord(key: keyof SocialCardWords, value: string): void {
+    if (editor) {
+      const scriptKey = key === "hook" || key === "script";
+      const captionKey = key === "caption" || key === "line";
+      if ((scriptKey && canWrite) || (captionKey && canSchedule)) {
+        setWords((current) => ({ ...current, [key]: value }));
+      }
+      return;
+    }
     setWords((current) => ({ ...current, [key]: value }));
   }
 
   function setFlag(key: "aiGenerated" | "shareToFeed" | "shareToStory" | "commentsOff", value: boolean): void {
+    if (editor) return;
     setWords((current) => ({ ...current, [key]: value }));
   }
 
   async function choosePoster(byHand: boolean): Promise<void> {
+    if (editor) return;
     const locked = postsByHand({ ...words, byHand: false });
     const nextHand = locked || byHand;
     const next: SocialCardWords = { ...words };
@@ -608,6 +668,7 @@ export function SocialCardPanel({
   }
 
   async function markPosted(): Promise<void> {
+    if (editor) return;
     if (busy) return;
     setBusy(true);
     setError(null);
@@ -623,6 +684,7 @@ export function SocialCardPanel({
   }
 
   async function persist(): Promise<boolean> {
+    if (editor) return false;
     const nextTitle = title.trim();
     const typedLink = link.trim();
     const nextLink = typedLink ? normalizeLink(typedLink) ?? "" : "";
@@ -669,6 +731,7 @@ export function SocialCardPanel({
   }
 
   function saveThought(): Promise<boolean> {
+    if (editor) return Promise.resolve(true);
     if (!isThought) return Promise.resolve(true);
     const key = thoughtKey(draftRef.current);
     if (savedKey.current === key) return Promise.resolve(true);
@@ -726,6 +789,7 @@ export function SocialCardPanel({
   }, [isThought, title, topic, note, links]);
 
   function changeNote(value: string): void {
+    if (editor) return;
     setNote(value);
     setLinks((current) => linksInNote(value, current));
   }
@@ -756,11 +820,25 @@ export function SocialCardPanel({
     });
   }
 
-  async function markReady(): Promise<void> {
+  async function markReady(force = false): Promise<void> {
+    if (editor) return;
     const ready = columns.find((column) => column.kind === "ready");
     if (!ready || readyDrop !== "move" || busy) return;
     const nextTitle = title.trim();
     if (!nextTitle) return;
+    if (!force && card.handoff === "with_editor") {
+      try {
+        const thread = await listSocialCardThread(token, card.id);
+        if (firstUnreadTurnId(thread.turns, "doctor", thread.reads.doctor)) {
+          setReadyAsk(true);
+          return;
+        }
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : "Could not check the review");
+        return;
+      }
+    }
+    setReadyAsk(false);
     setBusy(true);
     setError(null);
     try {
@@ -778,7 +856,7 @@ export function SocialCardPanel({
   }
 
   async function chooseFormat(nextFormat: SocialCardFormat): Promise<void> {
-    if (busy) return;
+    if (editor || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -793,7 +871,7 @@ export function SocialCardPanel({
   }
 
   async function attach(file: File | undefined): Promise<void> {
-    if (!file || busy) return;
+    if (editor || !file || busy) return;
     const issue = cardFileIssue(file, format);
     if (issue) {
       setError(issue);
@@ -817,7 +895,7 @@ export function SocialCardPanel({
   }
 
   async function placeReference(id: string): Promise<void> {
-    if (id === "piece" || busy) return;
+    if (editor || id === "piece" || busy) return;
     const scrap = extra.find((item) => item.id === id);
     if (!scrap) return;
     if (!scrap.postable) {
@@ -890,7 +968,7 @@ export function SocialCardPanel({
   }
 
   async function addPicture(file: File | undefined): Promise<void> {
-    if (!file || busy) return;
+    if (editor || !file || busy) return;
     if (!card.hasFile) {
       await attach(file);
       return;
@@ -939,11 +1017,14 @@ export function SocialCardPanel({
   }
 
   function refreshPicture(id: string): void {
+    if (editor && !canCut) return;
     const last = retried.current.get(id) ?? 0;
     if (Date.now() - last < 20_000) return;
     retried.current.set(id, Date.now());
     const isFile = id === "piece" || id === fileIdRef.current;
-    const request = isFile ? getSocialCardFileUrl(token, card.id) : getSocialCardFrameUrl(token, card.id, id);
+    const request = isFile
+      ? (editor ? editorCardFileUrl : getSocialCardFileUrl)(token, card.id)
+      : (editor ? editorCardFrameUrl : getSocialCardFrameUrl)(token, card.id, id);
     void request
       .then((url) => {
         if (!url) return;
@@ -954,6 +1035,7 @@ export function SocialCardPanel({
   }
 
   function hidePicture(id: string): void {
+    if (editor) return;
     const coverId = fileIdRef.current ?? "piece";
     const visible = arrangedSlides(
       [
@@ -985,7 +1067,7 @@ export function SocialCardPanel({
   }
 
   async function flushDrops(): Promise<void> {
-    if (dropBusy.current) return;
+    if (editor || dropBusy.current) return;
     const cardId = card.id;
     dropBusy.current = true;
     try {
@@ -1055,6 +1137,7 @@ export function SocialCardPanel({
   }
 
   async function flushOrder(): Promise<void> {
+    if (editor) return;
     if (orderBusy.current || !orderQueue.current) return;
     orderBusy.current = true;
     const ids = translateOrder(orderQueue.current);
@@ -1083,6 +1166,7 @@ export function SocialCardPanel({
   }
 
   function reorderSlides(ids: string[], nextSeen: number): void {
+    if (editor) return;
     setSlideOrder((current) => (current && current.join("\0") === ids.join("\0") ? current : ids));
     setSeen((current) => (current === nextSeen ? current : nextSeen));
     orderQueue.current = ids;
@@ -1090,8 +1174,35 @@ export function SocialCardPanel({
     void flushOrder();
   }
 
+  async function saveEditorWord(
+    key: "hook" | "script" | "caption" | "line",
+    value: string
+  ): Promise<void> {
+    if (!editor) return;
+    if ((key === "hook" || key === "script") && !canWrite) return;
+    if ((key === "caption" || key === "line") && !canSchedule) return;
+    try {
+      await saveEditorCard(token, card.id, { [key]: value });
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not save the card");
+    }
+  }
+
   async function saveTime(): Promise<void> {
     if (!postAt || busy) return;
+    if (editor) {
+      if (!canSchedule) return;
+      setBusy(true);
+      setError(null);
+      try {
+        await saveEditorCard(token, card.id, { scheduledAt: fromLocalInput(postAt) });
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : "Could not save the time");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -1108,7 +1219,7 @@ export function SocialCardPanel({
   }
 
   async function postNow(): Promise<void> {
-    if (busy || sending) return;
+    if (editor || busy || sending) return;
     if (postsByHand(words)) {
       setError("Halo Aid will not publish this. You publish it from the phone.");
       return;
@@ -1173,6 +1284,7 @@ export function SocialCardPanel({
   }
 
   async function saveMake(): Promise<void> {
+    if (editor) return;
     const current = toLocalInput(card.makeAt);
     if (makeAt === current || busy) return;
     setBusy(true);
@@ -1190,7 +1302,7 @@ export function SocialCardPanel({
   }
 
   async function clearMake(): Promise<void> {
-    if (busy) return;
+    if (editor || busy) return;
     setBusy(true);
     setError(null);
     setMakeAt("");
@@ -1206,7 +1318,7 @@ export function SocialCardPanel({
   }
 
   async function clearTime(): Promise<void> {
-    if (busy) return;
+    if (editor || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -1255,7 +1367,7 @@ export function SocialCardPanel({
   }
 
   async function addFiles(list: File[], at: number | null): Promise<void> {
-    if (busy) return;
+    if (editor || busy) return;
     const counts = { photo: 0, video: 0, audio: 0, document: 0 };
     if (card.hasFile) counts[card.fileKind ?? "photo"] += 1;
     for (const scrap of extra) counts[scrap.fileKind ?? "photo"] += 1;
@@ -1337,6 +1449,7 @@ export function SocialCardPanel({
   }
 
   async function removeItem(id: string): Promise<void> {
+    if (editor) return;
     if (pending.some((item) => item.id === id)) {
       dropPending(id);
       return;
@@ -1376,9 +1489,30 @@ export function SocialCardPanel({
     return undefined;
   }
 
-  const pieceKind = card.fileKind;
+  async function putCut(file: File | undefined): Promise<void> {
+    if (!editor || !canCut || !file) return;
+    const issue = cardFileIssue(file, "reel");
+    if (issue) {
+      setError(issue);
+      return;
+    }
+    setCutting(true);
+    setError(null);
+    try {
+      const saved = await uploadEditorCardFile(token, card.id, file);
+      setCutKind(saved.fileKind);
+      setCutOn(true);
+      setPictureTick((current) => current + 1);
+    } catch {
+      setError("The upload did not land.");
+    } finally {
+      setCutting(false);
+    }
+  }
+
+  const pieceKind = cutKind ?? card.fileKind;
   const pile: ShelfFile[] = [
-    ...(card.hasFile
+    ...(hasPiece
       ? [
           {
             id: "piece",
@@ -1415,8 +1549,12 @@ export function SocialCardPanel({
 
   if (isThought || isStudio) {
     return (
+      <>
+        {card.stage === "thoughts" && !editor ? (
+          <IdeaNoteHandoff title={title} topic={topic} note={note} onInsert={changeNote} />
+        ) : null}
       <Composer
-        card={card}
+        card={{ ...card, hasFile: hasPiece, fileKind: pieceKind }}
         title={title}
         note={note}
         format={format}
@@ -1462,6 +1600,9 @@ export function SocialCardPanel({
         onMove={onMove}
         onWarn={setError}
         onMarkReady={() => void markReady()}
+        readyAsk={readyAsk}
+        onConfirmReady={() => void markReady(true)}
+        onCancelReady={() => setReadyAsk(false)}
         onAttach={(file) => void attach(file)}
         frames={frames}
         frameUrls={frameUrls}
@@ -1489,10 +1630,27 @@ export function SocialCardPanel({
         token={token}
         onSaved={onSaved}
         scraps={extra}
+        viewer={viewer}
+        editorPowers={editorPowers}
+        onEditorWord={(key, value) => void saveEditorWord(key, value)}
+        cutting={cutting}
+        onNextCut={(file) => void putCut(file)}
+        onIncomingDraft={(patch) => {
+          if (patch.words) setWords((current) => ({ ...current, ...patch.words }));
+          if (patch.note !== undefined) setNote(patch.note);
+        }}
+        onIncomingFile={(file) => {
+          setCutKind(file.fileKind);
+          setCutOn(file.hasFile);
+          takeFileId(file.fileId);
+          setPictureTick((current) => current + 1);
+        }}
       />
+      </>
     );
   }
 
+  if (typeof document === "undefined") return null;
   return createPortal(
     <div
       className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4"
@@ -1752,6 +1910,8 @@ function WordFields({
   onFlag,
   onByHand,
   pinMore = false,
+  editorLocks,
+  heldWord = null,
 }: {
   format: SocialCardFormat | "";
   words: SocialCardWords;
@@ -1761,22 +1921,58 @@ function WordFields({
   onByHand: (byHand: boolean) => void;
   /** Making leaves who-posts for the time screen. */
   pinMore?: boolean;
+  editorLocks?: {
+    script: boolean;
+    caption: boolean;
+    onBlur?: (key: "hook" | "script" | "caption" | "line", value: string) => void;
+  };
+  heldWord?: { label: string; onLoad: () => void } | null;
 }): JSX.Element | null {
   const locked = postsByHand({ ...words, byHand: false });
   const byHand = postsByHand(words);
   if (!format) return null;
   return (
     <div className="space-y-2">
+      {heldWord ? (
+        <p role="status" className="flex items-center justify-between gap-2 text-sm text-foreground">
+          <span>{`The other person changed the ${heldWord.label}.`}</span>
+          <button type="button" onClick={heldWord.onLoad} className="h-8 shrink-0 rounded-md border border-border px-2">
+            Load
+          </button>
+        </p>
+      ) : null}
+      {editorLocks ? (
+        <>
+          <WordInput
+            label="Hook"
+            hint="The first line of the script."
+            value={words.hook ?? ""}
+            locked={editorLocks.script}
+            onChange={(value) => onWord("hook", value)}
+            onBlur={(value) => editorLocks.onBlur?.("hook", value)}
+          />
+          <WordInput
+            label="Script"
+            hint="What is said in the reel."
+            value={words.script ?? ""}
+            locked={editorLocks.script}
+            onChange={(value) => onWord("script", value)}
+            onBlur={(value) => editorLocks.onBlur?.("script", value)}
+          />
+        </>
+      ) : null}
       {format === "story" ? (
-        <WordInput label="Line" hint="The words on the story. A story has no caption." value={words.line ?? ""} onChange={(value) => onWord("line", value)} onLift={(value) => onWord("line", value)} />
+        <WordInput label="Line" hint="The words on the story. A story has no caption." value={words.line ?? ""} locked={editorLocks?.caption} onChange={(value) => onWord("line", value)} onLift={(value) => onWord("line", value)} onBlur={(value) => editorLocks?.onBlur?.("line", value)} />
       ) : (
-        <CaptionField value={words.caption ?? ""} onChange={(value) => onWord("caption", value)} onLift={(value) => onWord("caption", value)} />
+        <CaptionField value={words.caption ?? ""} locked={editorLocks?.caption} onChange={(value) => onWord("caption", value)} onLift={(value) => onWord("caption", value)} onBlur={(value) => editorLocks?.onBlur?.("caption", value)} />
       )}
+      <div className={editorLocks ? "pointer-events-none opacity-60" : undefined}>
       {pinMore ? null : (
         <PostingChoice byHand={byHand} locked={locked} busy={busy} onChange={onByHand} />
       )}
       <SendableFields format={format} words={words} onWord={onWord} onFlag={onFlag} />
       {byHand && !pinMore ? <MoreFields format={format} words={words} onWord={onWord} /> : null}
+      </div>
     </div>
   );
 }
@@ -1796,10 +1992,14 @@ function CaptionField({
   value,
   onChange,
   onLift,
+  locked = false,
+  onBlur,
 }: {
   value: string;
   onChange: (value: string) => void;
   onLift: (value: string) => void;
+  locked?: boolean;
+  onBlur?: (value: string) => void;
 }): JSX.Element {
   const remaining = 2200 - value.length;
   const fieldRef = useFitField(value);
@@ -1818,7 +2018,13 @@ function CaptionField({
         value={value}
         rows={1}
         maxLength={2200}
-        onChange={(event) => onChange(event.target.value)}
+        readOnly={locked}
+        aria-disabled={locked || undefined}
+        onBlur={locked ? undefined : (event) => onBlur?.(event.target.value)}
+        onChange={(event) => {
+          if (locked) return;
+          onChange(event.target.value);
+        }}
         onDragOver={(event) => {
           if (Array.from(event.dataTransfer.types).includes(LIFT_DRAG)) event.preventDefault();
         }}
@@ -1828,7 +2034,7 @@ function CaptionField({
           event.preventDefault();
           onLift(text.slice(0, 2200));
         }}
-        className="mt-1 w-full resize-none overflow-hidden rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+        className={`mt-1 w-full resize-none overflow-hidden rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground ${locked ? "opacity-60" : ""}`}
       />
     </div>
   );
@@ -2054,12 +2260,16 @@ function WordInput({
   value,
   onChange,
   onLift,
+  locked = false,
+  onBlur,
 }: {
   label: string;
   hint?: string;
   value: string;
   onChange: (value: string) => void;
   onLift?: (value: string) => void;
+  locked?: boolean;
+  onBlur?: (value: string) => void;
 }): JSX.Element {
   const fieldRef = useFitField(value);
   const drop = onLift
@@ -2086,8 +2296,14 @@ function WordInput({
         aria-label={label}
         value={value}
         rows={1}
-        onChange={(event) => onChange(event.target.value)}
-        className="mt-1 w-full resize-none overflow-hidden rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+        readOnly={locked}
+        aria-disabled={locked || undefined}
+        onBlur={locked ? undefined : (event) => onBlur?.(event.target.value)}
+        onChange={(event) => {
+          if (locked) return;
+          onChange(event.target.value);
+        }}
+        className={`mt-1 w-full resize-none overflow-hidden rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground ${locked ? "opacity-60" : ""}`}
         {...drop}
       />
     </div>
@@ -3249,6 +3465,7 @@ function wordsForFormat(format: SocialCardFormat | "", words: SocialCardWords): 
   const music = keep(words.music);
   const productTag = keep(words.productTag);
   const handNote = keep(words.handNote);
+  const brief = keep(words.brief);
   if (note) next.note = note;
   if (caption) next.caption = caption;
   if (altText) next.altText = altText;
@@ -3268,6 +3485,7 @@ function wordsForFormat(format: SocialCardFormat | "", words: SocialCardWords): 
   if (music) next.music = music;
   if (productTag) next.productTag = productTag;
   if (handNote) next.handNote = handNote;
+  if (brief) next.brief = brief;
   if (shots.length > 0) next.shots = shots;
   if (words.byHand || music || productTag) next.byHand = true;
   return next;
@@ -3552,6 +3770,7 @@ function InstaPreview({
       <video
         ref={clip}
         src={preview}
+        crossOrigin="anonymous"
         className="h-full w-full object-cover"
         muted={!heard}
         playsInline
@@ -4314,6 +4533,9 @@ function Composer({
   onMove,
   onWarn,
   onMarkReady,
+  readyAsk = false,
+  onConfirmReady,
+  onCancelReady,
   onAttach,
   frames,
   frameUrls,
@@ -4341,6 +4563,13 @@ function Composer({
   token,
   onSaved,
   scraps,
+  viewer = "doctor",
+  editorPowers = null,
+  onEditorWord,
+  cutting = false,
+  onNextCut,
+  onIncomingDraft,
+  onIncomingFile,
 }: {
   card: SocialCard;
   title: string;
@@ -4388,6 +4617,9 @@ function Composer({
   onMove: (columnId: string) => void;
   onWarn: (message: string) => void;
   onMarkReady: () => void;
+  readyAsk?: boolean;
+  onConfirmReady?: () => void;
+  onCancelReady?: () => void;
   onAttach: (file: File | undefined) => void;
   frames: SocialFrame[];
   frameUrls: Record<string, string>;
@@ -4415,27 +4647,73 @@ function Composer({
   token: string;
   onSaved: () => Promise<void>;
   scraps: readonly SocialScrap[];
+  viewer?: "doctor" | "editor";
+  editorPowers?: { write: boolean; cut: boolean; schedule: boolean } | null;
+  onEditorWord?: (key: "hook" | "script" | "caption" | "line", value: string) => void;
+  cutting?: boolean;
+  onNextCut?: (file: File) => void;
+  onIncomingDraft?: (patch: { words?: Partial<SocialCardWords>; note?: string }) => void;
+  onIncomingFile?: (file: { fileKind: SocialCard["fileKind"]; hasFile: boolean }) => void;
 }): JSX.Element {
-  const [screen, setScreen] = useState<"draft" | "review">(card.editorName ? "review" : "draft");
+  const canCut = viewer !== "editor" || editorPowers?.cut !== false;
+  const canWrite = viewer === "editor" && editorPowers?.write === true;
+  const canSchedule = viewer === "editor" && editorPowers?.schedule === true;
+  const [screen, setScreen] = useState<"draft" | "review">(
+    card.editorName || viewer === "editor" ? "review" : "draft"
+  );
   const [asking, setAsking] = useState(false);
-  const [handName, setHandName] = useState("");
+  const [editors, setEditors] = useState<
+    { id: string; displayName: string; roundsIncluded: number | null }[] | null
+  >(null);
+  const [editorId, setEditorId] = useState("");
   const [handedName, setHandedName] = useState<string | null>(card.editorName);
   const [handError, setHandError] = useState<string | null>(null);
+  const follow = useCardFollow({
+    token,
+    cardId: card.id,
+    viewer: viewer ?? "doctor",
+    enabled: viewer === "editor" || card.handoff === "with_editor" || Boolean(handedName),
+    words,
+    note,
+    fileId,
+    onDraft: (patch) => onIncomingDraft?.(patch),
+    onFile: (file) => onIncomingFile?.(file),
+  });
   useEffect(() => {
     setHandedName(card.editorName);
-    setScreen(card.editorName ? "review" : "draft");
+    setScreen(card.editorName || viewer === "editor" ? "review" : "draft");
     setAsking(false);
+    setEditors(null);
+    setEditorId("");
   }, [card.id, card.editorName]);
+  useEffect(() => {
+    if (!asking) return;
+    let gone = false;
+    void listHandoffEditors(token)
+      .then((rows) => {
+        if (!gone) setEditors(rows);
+      })
+      .catch(() => {
+        if (!gone) setEditors([]);
+      });
+    return () => {
+      gone = true;
+    };
+  }, [asking, token]);
   async function handToEditor(): Promise<void> {
-    const name = handName.trim();
-    if (!name) return;
+    if (!editorId) return;
+    const chosen = editors?.find((editor) => editor.id === editorId);
     setHandError(null);
     try {
-      const saved = await updateSocialCard(token, card.id, { editorName: name });
-      setHandedName(saved.editorName ?? name);
+      const nextWords = wordsForFormat(format, withNote(words, note));
+      const saved = await updateSocialCard(token, card.id, {
+        editorStaffId: editorId,
+        ...(Object.keys(nextWords).length > 0 ? { words: nextWords } : {}),
+      });
+      setHandedName(saved.editorName ?? chosen?.displayName ?? null);
       setScreen("review");
       setAsking(false);
-      setHandName("");
+      setEditorId("");
       await onSaved();
     } catch (err: unknown) {
       setHandError(err instanceof Error ? err.message : "Could not hand the card over");
@@ -4450,9 +4728,11 @@ function Composer({
   const [offer, setOffer] = useState<{ text: string; top: number; left: number } | null>(null);
   const offerRef = useRef<HTMLDivElement>(null);
   const targets = liftTargets(format);
+  const cutRef = useRef<HTMLInputElement>(null);
   const { over, dropProps } = useSheetFileDrop((next) => onAddFiles(next, null));
   const release = card.stage === "ready";
   const [viewport, setViewport] = useState(0);
+  const [portalOn, setPortalOn] = useState(false);
   const [heldNote, setHeldNote] = useState(!release);
   const [heldPlan, setHeldPlan] = useState(release);
   const [fade, setFade] = useState(release);
@@ -4467,6 +4747,9 @@ function Composer({
     titleRef.current?.focus();
     titleRef.current?.select();
   }, [card.id, card.title]);
+  useLayoutEffect(() => {
+    setPortalOn(true);
+  }, []);
   useLayoutEffect(() => {
     const measure = () => {
       const next = viewWidth();
@@ -4657,6 +4940,7 @@ function Composer({
     : fade
       ? "grid-template-rows 200ms cubic-bezier(0.4, 0, 1, 1), grid-template-columns 200ms cubic-bezier(0.4, 0, 1, 1), opacity 200ms cubic-bezier(0.4, 0, 1, 1)"
       : `grid-template-rows 340ms ${curve} 560ms, grid-template-columns 340ms ${curve} 560ms, opacity 340ms ${curve} 560ms`;
+  if (!portalOn) return null;
   return createPortal(
     <div
       className="fixed inset-0 z-[60] flex items-center bg-black/50 p-4"
@@ -4679,8 +4963,30 @@ function Composer({
           event.preventDefault();
           onSubmit();
         }}
-        {...dropProps}
+        {...(viewer === "editor" ? {} : dropProps)}
       >
+        {viewer !== "editor" && (card.stage === "ready" || card.stage === "posted") ? (
+          <RoundSummary
+            token={token}
+            cardId={card.id}
+            stage={card.stage}
+            editorName={card.editorName}
+          />
+        ) : null}
+        {viewer === "editor" && canCut ? (
+          <input
+            ref={cutRef}
+            type="file"
+            accept={CARD_FILE_ACCEPT}
+            aria-label="Next cut file"
+            className="sr-only"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) onNextCut?.(file);
+            }}
+          />
+        ) : null}
         <>
         <div
           className="relative z-0 h-full shrink-0"
@@ -4699,13 +5005,19 @@ function Composer({
               pointerEvents: slim || fade ? "none" : undefined,
             }}
           >
+            {viewer === "editor" && !canCut ? (
+              <p className="px-3 pt-3 text-sm text-muted-foreground" role="status">
+                Locked
+              </p>
+            ) : null}
             <ScrapShelf
               folded={fade}
+              locked={viewer === "editor"}
               onExpanded={setShelfOpen}
-              items={files}
+              items={viewer === "editor" && !canCut ? [] : files}
               links={links}
-              dropping={over}
-              dropProps={dropProps}
+              dropping={viewer === "editor" ? false : over}
+              dropProps={viewer === "editor" ? undefined : dropProps}
               onAdd={() => {
                 insertAt.current = null;
                 fileRef.current?.click();
@@ -4720,15 +5032,33 @@ function Composer({
           className={`relative z-10 flex h-full min-w-0 flex-1 overflow-hidden bg-card rounded-r-xl ${fade ? "rounded-l-xl" : ""} ${over ? "ring-2 ring-primary" : ""}`}
           style={{ transition: ease === "none" ? "none" : `border-radius 520ms ${curve} 200ms` }}
         >
-          {card.stage === "making" && handedName && screen === "review" ? (
+          {card.stage === "making" && (handedName || viewer === "editor") && screen === "review" ? (
             <SocialCardReview
               token={token}
+              viewer={viewer}
               card={{ ...card, editorName: handedName, handoff: "with_editor" }}
               fileUrl={preview}
               scraps={scraps}
               busy={busy}
+              loadTurns={viewer === "editor" ? listEditorCardThread : undefined}
+              sendTurn={viewer === "editor" ? addEditorCardTurn : undefined}
+              uploadStill={viewer === "editor" ? uploadEditorReviewStill : undefined}
+              saveFrameMarks={viewer === "editor" ? saveEditorCardFrameMarks : undefined}
               onShowDraft={() => setScreen("draft")}
-              onMarkReady={onMarkReady}
+              onMarkReady={viewer === "editor" ? undefined : onMarkReady}
+              readyAsk={readyAsk}
+              onConfirmReady={onConfirmReady}
+              onCancelReady={onCancelReady}
+              locked={viewer === "editor" && !canCut}
+              onPickCut={viewer === "editor" && canCut ? () => cutRef.current?.click() : undefined}
+              cutting={cutting}
+              notice={viewer === "editor" ? error : null}
+              onUnplayable={() => onBroken(fileId ?? "piece")}
+              pendingCutId={follow.pendingCutId}
+              onTakeCut={follow.takeFile}
+              returned={follow.returned}
+              onLeave={onClose}
+              onMissing={viewer === "editor" ? follow.markReturned : undefined}
             />
           ) : (
           <>
@@ -4742,7 +5072,7 @@ function Composer({
           >
             <div className="flex items-center gap-2 px-5 py-3">
               <StageTrack columns={columns} currentId={currentColumnId} onPick={pickColumn} />
-              {card.stage === "making" && handedName ? (
+              {card.stage === "making" && (handedName || viewer === "editor") ? (
                 <div className="ml-2 flex gap-1" role="group" aria-label="Card screen">
                   <button
                     type="button"
@@ -4796,6 +5126,16 @@ function Composer({
                     </div>
                   </div>
                 ) : null}
+                {viewer === "editor" && canCut ? (
+                  <button
+                    type="button"
+                    disabled={cutting}
+                    onClick={() => cutRef.current?.click()}
+                    className="h-8 rounded-md bg-primary px-3 text-sm text-primary-foreground disabled:opacity-50"
+                  >
+                    {cutting ? "Uploading…" : "Next cut"}
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   aria-label="Close"
@@ -4833,10 +5173,17 @@ function Composer({
                   setNoteFocus((current) => current + 1);
                 }}
                 placeholder="A short title"
+                readOnly={viewer === "editor"}
                 maxLength={200}
                 className="w-full bg-transparent text-3xl font-semibold leading-9 text-foreground outline-none placeholder:text-muted-foreground/40"
               />
-              <div ref={noteRef} aria-label="Thought note" onMouseUp={onSelect} onKeyUp={onSelect}>
+              <div
+                ref={noteRef}
+                aria-label="Thought note"
+                className={viewer === "editor" ? "pointer-events-none" : undefined}
+                onMouseUp={onSelect}
+                onKeyUp={onSelect}
+              >
                 <IdeaNote
                   value={note}
                   onChange={onNote}
@@ -4930,9 +5277,11 @@ function Composer({
               ) : null}
             </div>
             <div className="flex items-center gap-3 border-t border-border px-4 py-3">
+              {viewer === "editor" ? null : (
               <button type="button" onClick={onDelete} className="text-sm text-destructive">
                 Delete
               </button>
+              )}
               {studio ? (
                 <span className="text-xs text-muted-foreground">Kept in the bin for 30 days.</span>
               ) : (
@@ -4969,6 +5318,7 @@ function Composer({
                   }}
                 >
                   <div className="min-w-0 overflow-hidden">
+                    {viewer === "editor" ? null : (
                     <button
                       type="submit"
                       disabled={busy || fade || title.trim().length === 0}
@@ -4976,6 +5326,7 @@ function Composer({
                     >
                       Save
                     </button>
+                    )}
                   </div>
                 </div>
               ) : studio ? null : (
@@ -5079,6 +5430,10 @@ function Composer({
                 <Loader2 className="h-8 w-8 animate-spin" aria-hidden="true" />
                 <p className="text-sm">Uploading</p>
               </div>
+            ) : viewer === "editor" && !canCut ? (
+              <p role="status" className="flex min-h-64 flex-1 items-center justify-center text-sm text-muted-foreground">
+                Locked
+              </p>
             ) : (
             <div className="relative">
             <InstaPreview
@@ -5169,7 +5524,7 @@ function Composer({
                 }}
               >
               <div className="min-h-0 overflow-hidden pb-2">
-              {hasPictures && (format === "reel" || (format === "story" && video)) ? (
+              {viewer === "editor" ? null : hasPictures && (format === "reel" || (format === "story" && video)) ? (
                 <div className="mt-2 flex justify-end">
                   <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={onRemoveFile}>
                     Remove file
@@ -5185,6 +5540,16 @@ function Composer({
                 onFlag={onFlag}
                 onByHand={onByHand}
                 pinMore
+                editorLocks={
+                  viewer === "editor"
+                    ? { script: !canWrite, caption: !canSchedule, onBlur: onEditorWord }
+                    : undefined
+                }
+                heldWord={
+                  follow.held
+                    ? { label: follow.held.label, onLoad: follow.loadHeld }
+                    : null
+                }
               />
             ) : null}
               </div>
@@ -5196,10 +5561,50 @@ function Composer({
           </div>
           {card.stage === "making" ? (
             <div className="space-y-3 px-3 py-3">
+              <label className="block text-xs text-muted-foreground">
+                Brief
+                <textarea
+                  aria-label="Brief"
+                  value={words.brief ?? ""}
+                  maxLength={2000}
+                  rows={3}
+                  readOnly={viewer === "editor"}
+                  disabled={busy}
+                  onChange={(event) => onWord("brief", event.target.value)}
+                  className="mt-1 w-full resize-none rounded-md border border-border bg-background px-2 py-1.5 text-sm text-foreground"
+                />
+              </label>
+              <p className="text-xs text-muted-foreground">The editor sees this. The note stays on this card.</p>
+              {viewer === "editor" ? (
+                <label className="block text-xs text-muted-foreground">
+                  Publish at
+                  <input
+                    aria-label="Publish at"
+                    type="datetime-local"
+                    value={postAt}
+                    disabled={!canSchedule || busy}
+                    onChange={(event) => {
+                      if (!canSchedule) return;
+                      onPostAt(event.target.value);
+                    }}
+                    className="mt-1 h-10 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground disabled:opacity-60"
+                  />
+                </label>
+              ) : null}
+              {viewer === "editor" && canSchedule ? (
+                <button
+                  type="button"
+                  disabled={busy || postAt.length === 0}
+                  onClick={onSaveTime}
+                  className="h-10 w-full rounded-md border border-border text-sm text-foreground hover:bg-muted disabled:opacity-50"
+                >
+                  Save time
+                </button>
+              ) : null}
               <StartScheduleButton
                 value={makeAt}
                 savedValue={toLocalInput(card.makeAt)}
-                busy={busy}
+                busy={busy || viewer === "editor"}
                 onChange={onMakeAt}
                 onSave={onSaveMake}
                 onClear={onClearMake}
@@ -5210,35 +5615,54 @@ function Composer({
                   {makeLine(card.makeAt, "making")}
                 </p>
               ) : null}
-              {!handedName ? (
+              {viewer === "editor" || handedName ? null : (
                 asking ? (
                   <div className="space-y-2">
-                    <label className="block text-xs text-muted-foreground">
-                      Name
-                      <input
-                        aria-label="Editor name"
-                        value={handName}
-                        maxLength={80}
-                        onChange={(event) => setHandName(event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.key !== "Enter") return;
-                          event.preventDefault();
-                          event.stopPropagation();
-                          void handToEditor();
-                        }}
-                        className="mt-1 h-9 w-full rounded-md border border-border px-2 text-sm text-foreground"
-                      />
-                    </label>
+                    {editors === null ? (
+                      <p className="text-xs text-muted-foreground">Loading editors</p>
+                    ) : editors.length === 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        Create a login in{" "}
+                        <a className="underline" href="/dashboard/settings/front-desk">
+                          Staff
+                        </a>
+                        . Then you can hand this card over.
+                      </p>
+                    ) : (
+                      <label className="block text-xs text-muted-foreground">
+                        Editor
+                        <select
+                          aria-label="Editor"
+                          value={editorId}
+                          onChange={(event) => setEditorId(event.target.value)}
+                          className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm text-foreground"
+                        >
+                          <option value="">Choose</option>
+                          {editors.map((editor) => (
+                            <option key={editor.id} value={editor.id}>
+                              {editor.displayName}
+                            </option>
+                          ))}
+                        </select>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {roundsIncludedLabel(
+                            editors.find((editor) => editor.id === editorId)?.roundsIncluded
+                          )}
+                        </p>
+                      </label>
+                    )}
                     <p className="text-xs text-muted-foreground">The note stays on this card.</p>
                     {handError ? <p className="text-sm text-destructive">{handError}</p> : null}
-                    <button
-                      type="button"
-                      disabled={busy || handName.trim().length === 0}
-                      onClick={() => void handToEditor()}
-                      className="h-10 w-full rounded-md border border-border text-sm disabled:opacity-50"
-                    >
-                      Hand to editor
-                    </button>
+                    {editors && editors.length > 0 ? (
+                      <button
+                        type="button"
+                        disabled={busy || editorId.length === 0}
+                        onClick={() => void handToEditor()}
+                        className="h-10 w-full rounded-md border border-border text-sm disabled:opacity-50"
+                      >
+                        Hand to editor
+                      </button>
+                    ) : null}
                   </div>
                 ) : (
                   <button
@@ -5250,7 +5674,29 @@ function Composer({
                     Hand to editor
                   </button>
                 )
-              ) : null}
+              )}
+              {viewer === "editor" ? null : readyAsk ? (
+                <div className="space-y-2">
+                  <p className="text-sm text-foreground">
+                    The editor sent lines you have not read. Mark ready anyway?
+                  </p>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={onConfirmReady}
+                    className="h-10 w-full rounded-md bg-primary text-sm text-primary-foreground disabled:opacity-50"
+                  >
+                    Mark ready
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onCancelReady}
+                    className="h-10 w-full rounded-md border border-border text-sm"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
               <button
                 type="button"
                 disabled={busy || uploading || !format || readyDrop !== "move"}
@@ -5259,6 +5705,7 @@ function Composer({
               >
                 {readyButton(format, readyDrop)}
               </button>
+              )}
             </div>
           ) : null}
           </div>

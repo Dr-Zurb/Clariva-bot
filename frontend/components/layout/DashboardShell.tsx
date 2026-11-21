@@ -1,7 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { HaloSenseHandoffProvider } from "@/components/liora/HaloSenseHandoff";
+import {
+  HaloSenseIdeaBridgeProvider,
+  HaloSenseIdeaPageProvider,
+  type HaloSenseIdeaBridge,
+} from "@/components/liora/idea-page";
+import { HaloSensePanel } from "@/components/liora/HaloSensePanel";
+import { useHaloSensePanel } from "@/components/liora/useHaloSensePanel";
+import { useHaloSenseServer } from "@/components/liora/useHaloSenseServer";
+import { isHaloSenseEnabled } from "@/lib/liora/enabled";
 import { Header } from "./Header";
 import { Sidebar } from "./Sidebar";
 import { GlobalCommandPalette } from "./GlobalCommandPalette";
@@ -90,6 +100,22 @@ function DashboardShellInner({
   // task-ui-B4 — Cmd-K palette open state. Lifted here so the header
   // search trigger and the global keyboard listener can both flip it.
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const router = useRouter();
+  const serverOn = useHaloSenseServer(token ?? "", isHaloSenseEnabled());
+  const [onIdea, setOnIdea] = useState(false);
+  const [ideaBridge, setIdeaBridge] = useState<HaloSenseIdeaBridge | null>(null);
+  const ideaOpen = onIdea && (pathname?.startsWith("/dashboard/social") ?? false);
+  const haloSense = useHaloSensePanel(ideaOpen ? "/dashboard/social/idea" : pathname, serverOn);
+
+  const openHaloSenseFromSearch = useCallback((text: string) => {
+    const nodes = document.querySelectorAll<HTMLElement>(
+      "[data-halo-sense-search]",
+    );
+    const visible = Array.from(nodes).find(
+      (node) => node.getClientRects().length > 0,
+    );
+    haloSense.openPanel(text, visible ?? nodes[0] ?? null);
+  }, [haloSense]);
 
   // Hydrate from localStorage after mount (SSR-safe).
   useEffect(() => {
@@ -159,6 +185,9 @@ function DashboardShellInner({
   }, []);
 
   return (
+    <HaloSenseHandoffProvider>
+    <HaloSenseIdeaPageProvider onChange={setOnIdea}>
+    <HaloSenseIdeaBridgeProvider onChange={setIdeaBridge}>
     <div
       id={DASHBOARD_SHELL_ID}
       className="flex h-dvh max-h-dvh flex-col overflow-hidden"
@@ -173,6 +202,13 @@ function DashboardShellInner({
           isAdmin={isAdmin}
           onMenuToggle={() => setMobileMenuOpen((prev) => !prev)}
           onOpenSearch={handleOpenPalette}
+          onOpenHaloSense={
+            haloSense.offered
+              ? (opener) => {
+                  if (!haloSense.open) haloSense.openPanel(haloSense.draft, opener);
+                }
+              : undefined
+          }
         />
       )}
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -207,6 +243,20 @@ function DashboardShellInner({
             {children}
           </div>
         </main>
+        {haloSense.open ? (
+          <HaloSensePanel
+            pageName={haloSense.pageName}
+            pageKey={haloSense.pageKey}
+            pageKind={haloSense.pageKind}
+            draft={haloSense.draft}
+            token={token ?? ""}
+            onDraftChange={haloSense.setDraft}
+            onClose={haloSense.closePanel}
+            onOpenPage={(key) => router.push(key)}
+            ideaTitles={haloSense.pageKey === "/dashboard/social" ? ideaBridge?.titles : undefined}
+            onAddIdeas={ideaBridge?.add}
+          />
+        ) : null}
       </div>
       {/* task-ui-B4 — Cmd-K palette mounted at the shell level so it
           floats above all dashboard pages. The keyboard listener above
@@ -215,7 +265,11 @@ function DashboardShellInner({
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
         token={token ?? ""}
+        onAskHaloSense={haloSense.offered ? openHaloSenseFromSearch : undefined}
       />
     </div>
+    </HaloSenseIdeaBridgeProvider>
+    </HaloSenseIdeaPageProvider>
+    </HaloSenseHandoffProvider>
   );
 }

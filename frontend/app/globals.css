@@ -230,6 +230,26 @@
   transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.halo-tab-progress {
+  transform-origin: left center;
+  animation: halo-tab-progress 9s linear forwards;
+}
+
+@keyframes halo-tab-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .halo-tab-progress {
+    animation: none;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .group:hover .halo-step-pop,
   .group:focus-within .halo-step-pop {

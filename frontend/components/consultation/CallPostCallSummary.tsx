@@ -154,7 +154,7 @@ export default function CallPostCallSummary({
     | { phase: "idle" }
     | { phase: "loading" }
     | { phase: "ready"; replayUrl: string; expiresAt: string }
-    | { phase: "error"; message: string }
+    | { phase: "error"; message: string; code?: string }
   >({ phase: "idle" });
 
   const fetchReplayUrl = useCallback(async () => {
@@ -165,7 +165,11 @@ export default function CallPostCallSummary({
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Could not load recording";
-      setReplayMint({ phase: "error", message });
+      const code =
+        err && typeof err === "object" && "code" in err
+          ? String((err as { code?: unknown }).code ?? "")
+          : undefined;
+      setReplayMint({ phase: "error", message, code });
     }
   }, [bearerJwt, sessionId]);
 
@@ -237,8 +241,10 @@ export default function CallPostCallSummary({
   const callerRole: "doctor" | "patient" =
     summary.counterparty.role === "patient" ? "doctor" : "patient";
   const recordingPlayable = summary.recording.status === "available";
+  const recordingPreparing = summary.recording.status === "processing";
+  const canListen = recordingPlayable || recordingPreparing;
   const recordingHasVideo = Boolean(summary.recording.hasVideo);
-  const useAudioPlaybackPlayer = recordingPlayable && !recordingHasVideo;
+  const useAudioPlaybackPlayer = canListen && !recordingHasVideo;
   const playLabel = recordingHasVideo ? "Watch recording" : "Listen to recording";
   const recordingTooltip = recordingListenTooltip(summary.recording.status);
   const recordingTitle = `Recording — ${counterpartyDisplay}${
@@ -296,10 +302,10 @@ export default function CallPostCallSummary({
               </span>
               <button
                 type="button"
-                disabled={!recordingPlayable}
-                title={recordingTooltip}
+                disabled={!canListen}
+                title={canListen ? undefined : recordingTooltip}
                 onClick={() => {
-                  if (!recordingPlayable) return;
+                  if (!canListen) return;
                   if (playerOpen) {
                     setPlayerOpen(false);
                     setReplayMint({ phase: "idle" });
@@ -310,17 +316,17 @@ export default function CallPostCallSummary({
                     void fetchReplayUrl();
                   }
                 }}
-                aria-expanded={recordingPlayable ? playerOpen : undefined}
+                aria-expanded={canListen ? playerOpen : undefined}
                 aria-controls={
-                  recordingPlayable ? `replay-${sessionId}-mount` : undefined
+                  canListen ? `replay-${sessionId}-mount` : undefined
                 }
                 className="rounded-md border border-gray-300 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {recordingPlayable && playerOpen ? "Hide player" : playLabel}
+                {canListen && playerOpen ? "Hide player" : playLabel}
               </button>
             </div>
           </div>
-          {recordingPlayable && playerOpen ? (
+          {canListen && playerOpen ? (
             <div id={`replay-${sessionId}-mount`} className="mt-3">
               {useAudioPlaybackPlayer ? (
                 <>
@@ -337,8 +343,23 @@ export default function CallPostCallSummary({
                     </p>
                   ) : null}
                   {replayMint.phase === "error" ? (
-                    <div className="flex flex-col gap-2" role="alert">
-                      <p className="text-sm text-red-700">{replayMint.message}</p>
+                    <div
+                      className="flex flex-col gap-2"
+                      role={
+                        replayMint.code === "artifact_not_ready"
+                          ? "status"
+                          : "alert"
+                      }
+                    >
+                      <p
+                        className={
+                          replayMint.code === "artifact_not_ready"
+                            ? "text-sm text-amber-800"
+                            : "text-sm text-red-700"
+                        }
+                      >
+                        {replayMint.message}
+                      </p>
                       <button
                         type="button"
                         onClick={() => void fetchReplayUrl()}

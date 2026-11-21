@@ -1,76 +1,49 @@
-import { CalendarCheck } from "lucide-react";
-
-type BoardMockProps = {
-  /**
-   * Show only Making and Ready. When omitted, Ideas and Chosen hide below
-   * the `sm` breakpoint and return from there up.
-   */
-  compact?: boolean;
-};
+type Chip = { label: string; filled: boolean };
 
 type PostCard = {
-  kind: "post";
   title: string;
   format: "Reel" | "Post" | "Story";
-  booking?: boolean;
+  chip?: Chip;
 };
-
-type BarCard = { kind: "bars"; widths: readonly string[] };
-
-type BoardCard = PostCard | BarCard;
 
 type BoardColumn = {
   label: string;
-  optional: boolean;
-  cards: readonly BoardCard[];
+  cards: readonly PostCard[];
 };
 
 const COLUMNS: readonly BoardColumn[] = [
   {
     label: "Ideas",
-    optional: true,
-    cards: [
-      { kind: "post", title: "Fees and timings", format: "Post" },
-      { kind: "bars", widths: ["78%", "52%"] },
-      { kind: "bars", widths: ["64%", "40%"] },
-    ],
+    cards: [{ title: "Fees and timings", format: "Post" }],
   },
   {
     label: "Chosen",
-    optional: true,
-    cards: [
-      { kind: "post", title: "Clinic tour", format: "Story" },
-      { kind: "bars", widths: ["70%", "46%"] },
-    ],
+    cards: [{ title: "Clinic tour", format: "Story" }],
   },
   {
     label: "Making",
-    optional: false,
     cards: [
-      { kind: "post", title: "Post-op care", format: "Reel" },
-      { kind: "bars", widths: ["72%", "48%"] },
+      {
+        title: "Post-op care",
+        format: "Reel",
+        chip: { label: "With your editor", filled: true },
+      },
     ],
   },
   {
     label: "Ready",
-    optional: false,
     cards: [
       {
-        kind: "post",
         title: "Acne reel",
         format: "Reel",
-        booking: true,
+        chip: { label: "Mon, 7:00 PM", filled: false },
       },
-      { kind: "post", title: "Morning stiffness", format: "Post" },
     ],
   },
 ];
 
-/**
- * Drawn content board. Column names match the product: Ideas, Chosen,
- * Making, Ready. No patient names.
- */
-export function BoardMock({ compact = false }: BoardMockProps) {
+/** Drawn content board. Column names match the product. */
+export function BoardMock() {
   return (
     <div>
       <div className="mb-3 flex items-center justify-between gap-3">
@@ -81,19 +54,11 @@ export function BoardMock({ compact = false }: BoardMockProps) {
           + Add idea
         </span>
       </div>
-      <div
-        className={
-          compact
-            ? "grid grid-cols-2 gap-3"
-            : "grid grid-cols-2 gap-3 sm:grid-cols-4"
-        }
-      >
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {COLUMNS.map((column) => (
           <div
             key={column.label}
-            className={`min-w-0 flex-col rounded-xl bg-[hsl(var(--halo-mist))] p-2.5 ${
-              column.optional ? (compact ? "hidden" : "hidden sm:flex") : "flex"
-            }`}
+            className="flex min-w-0 flex-col rounded-xl bg-[hsl(var(--halo-mist))] p-2.5"
           >
             <div className="mb-2 flex items-center justify-between gap-1">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-[hsl(var(--halo-ink))]/50">
@@ -104,16 +69,9 @@ export function BoardMock({ compact = false }: BoardMockProps) {
               </span>
             </div>
             <div className="flex flex-col gap-2">
-              {column.cards.map((card, index) =>
-                card.kind === "bars" ? (
-                  <BarCardView
-                    key={`${column.label}-bars-${index}`}
-                    card={card}
-                  />
-                ) : (
-                  <PostCardView key={card.title} card={card} />
-                )
-              )}
+              {column.cards.map((card) => (
+                <PostCardView key={card.title} card={card} />
+              ))}
             </div>
           </div>
         ))}
@@ -126,7 +84,7 @@ function PostCardView({ card }: { card: PostCard }) {
   return (
     <div
       className={
-        card.booking
+        card.chip
           ? "rounded-lg border-2 border-[hsl(var(--halo-blue))]/30 bg-white p-2.5 shadow-sm"
           : "rounded-lg border border-[hsl(var(--halo-navy))]/10 bg-white p-2.5 shadow-sm"
       }
@@ -137,25 +95,17 @@ function PostCardView({ card }: { card: PostCard }) {
       <p className="mt-1 text-[10px] font-medium uppercase tracking-wide text-[hsl(var(--halo-ink))]/45">
         {card.format}
       </p>
-      {card.booking ? (
-        <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-[hsl(var(--halo-blue))] px-2 py-0.5 text-[10px] font-semibold text-white">
-          <CalendarCheck className="h-3 w-3" aria-hidden />1 booking
+      {card.chip ? (
+        <p
+          className={
+            card.chip.filled
+              ? "mt-2 inline-flex rounded-full bg-[hsl(var(--halo-blue))] px-2 py-0.5 text-[10px] font-semibold text-white"
+              : "mt-2 inline-flex rounded-full border border-[hsl(var(--halo-blue))]/30 px-2 py-0.5 text-[10px] font-semibold text-[hsl(var(--halo-blue))]"
+          }
+        >
+          {card.chip.label}
         </p>
       ) : null}
-    </div>
-  );
-}
-
-function BarCardView({ card }: { card: BarCard }) {
-  return (
-    <div className="rounded-lg border border-[hsl(var(--halo-navy))]/10 bg-white p-2.5 shadow-sm">
-      {card.widths.map((width) => (
-        <div
-          key={width}
-          className="mt-2 h-2 rounded-full bg-[hsl(var(--halo-ink))]/10 first:mt-0"
-          style={{ width }}
-        />
-      ))}
     </div>
   );
 }

@@ -60,6 +60,7 @@ jest.mock('../../../src/services/notification-service', () => ({
     .mockResolvedValue({ skipped: true, reason: 'test_stub' }),
 }));
 
+import { env } from '../../../src/config/env';
 import * as database from '../../../src/config/database';
 import * as sessionSvc from '../../../src/services/consultation-session-service';
 import * as retentionSvc from '../../../src/services/regulatory-retention-service';
@@ -942,6 +943,32 @@ describe('rec-04 replay resolves from the index', () => {
       correlationId: 'cid-transcript',
     });
     expect(out.signedUrl).toContain('CJabc123');
+  });
+
+  it('raw audio tracks with compose-on-demand are not-ready, not missing', async () => {
+    (env as { RECORDING_COMPOSE_ON_DEMAND?: boolean }).RECORDING_COMPOSE_ON_DEMAND = true;
+    try {
+      const { client } = buildAdminMock({
+        actualEndedAt: '2026-04-15T12:00:00Z',
+        artifactRows: [
+          {
+            storage_uri: 'twilio-recording:RTaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+            artifact_kind: 'audio_track',
+          },
+        ],
+      });
+      mockedDb.getSupabaseAdminClient.mockReturnValue(client as never);
+      mockedSessionSvc.findSessionById.mockResolvedValue(makeSession({ modality: 'video' }) as never);
+
+      const avail = await getReplayAvailability({
+        sessionId: 'sess-1',
+        requestingUserId: 'doc-1',
+        requestingRole: 'doctor',
+      });
+      expect(avail).toEqual({ available: false, reason: 'artifact_not_ready' });
+    } finally {
+      (env as { RECORDING_COMPOSE_ON_DEMAND?: boolean }).RECORDING_COMPOSE_ON_DEMAND = false;
+    }
   });
 
   it('video consult with empty index and no transcript is artifact_not_found (finding #1 404)', async () => {

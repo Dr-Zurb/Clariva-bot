@@ -524,6 +524,50 @@ auth.jwt() ->> 'role' = 'admin'
 
 ---
 
+## `social_card_reads` (migration 283)
+
+**RLS Enabled:** ✅ Yes
+
+**Policies:**
+- `social_card_reads_select` — `SELECT` where `doctor_id = auth.uid()` or `editor_can_read_social_card_turn(card_id)`. That function is the check from migration 282: the active editor this Making card was handed to, when that login can cut. An empty capability list counts as cut.
+
+**Writes:** No insert, update, or delete policy. The service role writes the time. The row holds a time, not words and not a name.
+
+**Realtime:** The table is in `supabase_realtime` so an open sheet hears the other side’s read. The client asks the server. It does not trust the pushed row.
+
+## `social_card_pings` (migration 284)
+
+**RLS Enabled:** ✅ Yes
+
+**Policies:**
+- `social_card_pings_select` — `SELECT` where `doctor_id = auth.uid()` or `editor_user_id = auth.uid()`. The editor login is written on the row when the wake is written. This does not use `editor_can_read_social_card_turn`, because that check is false after the handoff ends and the editor’s open sheet still has to hear it.
+
+**Writes:** No insert, update, or delete policy. The service role writes the wake. The row holds a kind and a time. No words, no path, and no title. Rows older than a day are deleted by the nudge job. Deleting the card deletes them.
+
+**Realtime:** The table is in `supabase_realtime`. The client asks the server for the card. It does not show the pushed row.
+
+## `social_card_changes` (migration 285)
+
+**RLS Enabled:** ✅ Yes
+
+**Policies:**
+- `social_card_changes_select` — `SELECT` where `doctor_id = auth.uid()` or `editor_can_read_social_card_turn(card_id)`. That function is the check from migration 282. It is not rewritten here.
+
+**Writes:** No insert, update, or delete policy. The service role writes the row. A round holds at most 30 rows, drafts counted together, and a card holds at most 150 (migration `286`). A turn pointer, when set, is a turn on the same card. Deleting that turn clears the pointer. Deleting the card deletes the rows.
+
+## `social_card_timeline` (migration 286)
+
+**RLS Enabled:** ✅ Yes
+
+**Policies:**
+- `social_card_timeline_select` — `SELECT` where `doctor_id = auth.uid()` or `editor_can_read_social_card_turn(card_id)`. That function is the check from migration 282. It is not rewritten here.
+
+**Writes:** No insert, update, or delete policy. The service role writes the step. A step is a kind, numbers, a role, and a time. No words, no name, and no file path. Deleting the card deletes the steps. Ending a handoff and **Mark ready** do not.
+
+**Realtime:** The table is in `supabase_realtime`. The client asks the server for the card. It does not show the pushed row.
+
+**Realtime:** The table is in `supabase_realtime`. The client asks the server for the list. It does not show the pushed row. The line is not logged.
+
 ## Storage — `social-card-files` (migration 247)
 
 Private bucket for a marketing file on a social card. Path starts with `{doctor_id}/`. Doctors get SELECT-own on that first folder. No INSERT, UPDATE, or DELETE policies. The service role mints the signed upload URL and deletes the object when the card or the file is removed. The original file name is not stored.
@@ -531,6 +575,33 @@ Private bucket for a marketing file on a social card. Path starts with `{doctor_
 ## Storage — `clinic-branding` (migration 212)
 
 Private bucket. Path `{doctor_id}/logo.{png|jpg}`. Doctors get SELECT-own on the first folder segment (`auth.uid()`). No INSERT/UPDATE/DELETE policies — writes go through the service-role backend (signed upload URL + register). Public patients read via the HMAC-gated `/api/v1/public/prescriptions/:id/logo` route, never `getPublicUrl`.
+
+## `liora_agreements` (migration 287)
+
+**RLS Enabled:** ✅ Yes
+
+**Policies:**
+- `liora_agreements_select_own` — `SELECT` where `doctor_id = auth.uid()`.
+
+**Writes:** No insert, update, or delete policy. The service role writes the version and the times. The row holds a date stamp and two times. No message. A desk login is not the doctor, so it reads nothing. Deleting the account deletes the row.
+
+## `liora_daily_usage` (migration 287)
+
+**RLS Enabled:** ✅ Yes
+
+**Policies:**
+- `liora_daily_usage_select_own` — `SELECT` where `doctor_id = auth.uid()`.
+
+**Writes:** No insert, update, or delete policy. The service role adds the day's numbers through `liora_count_ask`. The row holds counts and token totals. No words. A desk login reads nothing. Deleting the account deletes the rows.
+
+## `liora_profiles` (migration 288)
+
+**RLS Enabled:** ✅ Yes
+
+**Policies:**
+- `liora_profiles_select_own` — `SELECT` where `doctor_id = auth.uid()`.
+
+**Writes:** No insert, update, or delete policy. The service role writes city, languages, and claims. Specialty is not in this table. A desk login reads nothing. Deleting the account deletes the row. Migration `288` applied 21 Nov 2026.
 
 ## 🚫 Never Do These
 

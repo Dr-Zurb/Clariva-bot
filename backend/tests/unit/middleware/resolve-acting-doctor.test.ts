@@ -183,4 +183,17 @@ describe('resolveActingDoctor', () => {
     expect(error).toBeInstanceOf(UnauthorizedError);
     expect(findStaffLink).not.toHaveBeenCalled();
   });
+
+  it('does not treat an editor as the acting doctor', async () => {
+    const req = {
+      user: { id: STAFF_ID, app_metadata: { role: 'editor' } },
+      correlationId: 'cid',
+    } as unknown as Request;
+
+    const { error } = await run(req);
+
+    expect(error).toBeInstanceOf(ForbiddenError);
+    expect(req.actingDoctorId).toBeUndefined();
+    expect(findStaffLink).not.toHaveBeenCalled();
+  });
 });

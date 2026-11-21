@@ -717,7 +717,7 @@ Day list (derived): latest attested Rx has ≥1 investigation order. `report_upl
 
 Doctor-owned marketing cards. Authenticated. No patient fields. The file is a photo, a video, audio, or a document in the `social-card-files` bucket. The card response says `hasFile`, `fileKind` (`photo`, `video`, `audio`, `document`, or null), and `postable`. It does not return the object key. `postable` is true only for JPEG, PNG, WebP, MP4, and MOV.
 
-`GET /api/v1/social/cards`  
+`GET /api/v1/social/cards` returns each card with `unread`. It is how many lines the editor wrote after the doctor’s read time, and only on a Making card handed to an editor login. Every other card is 0. No read row counts every editor line. The count is a number. The list does not include the words of a line.  
 `POST /api/v1/social/cards`  
 `PATCH /api/v1/social/cards/:id`  
 `POST /api/v1/social/cards/:id/reuse` returns `201` with `{ card }`.  
@@ -736,7 +736,7 @@ Doctor-owned marketing cards. Authenticated. No patient fields. The file is a ph
 `POST /api/v1/social/cards/:id/file/upload` is the same mint for a card that already exists.  
 `POST /api/v1/social/cards/:id/file` body `{ path }` attaches that object and leaves the column as it is.  
 `DELETE /api/v1/social/cards/:id/file` removes the object. A Ready card moves to `making`. Any other column stays. Returns `{ card }`.  
-`GET /api/v1/social/cards/:id/file` returns `{ downloadUrl }` for the owner. Another doctor gets nothing.
+`GET /api/v1/social/cards/:id/file` returns `{ downloadUrl }` for the owner. Another doctor gets nothing. A QuickTime file is kept as an MP4 first, so the preview can play it. The path is not logged.
 
 A thought can also keep reference files. These are not the file that posts. Photos, videos, audio, and documents each have their own cap of ten.  
 `POST /api/v1/social/cards/:id/scraps` body `{ path }` returns `201` with `{ scrap }`. An eleventh file of that kind is refused with `The pile is full`.  
@@ -792,7 +792,7 @@ The path is not logged and is not in the response.
 
 `format` is `post`, `reel`, or `story`, or null. A post does not need `shots`.
 
-`words` may include `note`, `caption`, `altText`, `firstComment`, `hook`, `script`, `coverLine`, `shots` (up to three strings), `line`, `location`, `collaborator`, `crop` (`original`, `square`, `portrait`, or `landscape`), `storyPlace` (`fill` or `fit`). `portrait` is 4:5, `square` is 1:1, `landscape` is 16:9, and `original` is the photo's own ratio inside 4:5 to 1.91:1, `aiGenerated`, `shareToFeed`, `shareToStory`, `commentsOff`, `music`, `stickers`, `productTag`, and `handNote`. `altText` is the optional description of a picture, up to 500 characters. `music` or `productTag` means the card is finished on the phone. An older `stickers` value is ignored. `handNote` is a reminder for a card the doctor posts from the phone, up to 500 characters. It is not sent. `note` is the idea on a thought, up to 4000 characters. It is not the caption. `caption` may be 2200 characters. Saving a different format keeps the words of the formats that are hidden. Lines wrap. A heading line starts with `# `. A to-do line starts with `- [ ] ` or `- [x] `; an older line that starts with `- ` is an unticked to-do. A bullet line starts with `* `. A numbered line starts with `1. ` and the numbers are rewritten in order. A quote line starts with `> `. A whole line `!hr` is a divider. Two columns are a whole line `!cols`, the left lines, a whole line `!|`, the right lines, then a whole line `!/`. A whole line `!file:` plus a scrap id points at one reference already on that card. `!file:piece` points at the card’s own file. Deleting that line does not delete the file. A whole line `!link:` plus a link id points at one inspiration link on that card. Unknown keys are rejected, including `patientId`, `patientName`, `phone`, `name`, `complaint`, and `diagnosis`.
+`words` may include `note`, `caption`, `altText`, `firstComment`, `hook`, `script`, `coverLine`, `shots` (up to three strings), `line`, `location`, `collaborator`, `crop` (`original`, `square`, `portrait`, or `landscape`), `storyPlace` (`fill` or `fit`). `portrait` is 4:5, `square` is 1:1, `landscape` is 16:9, and `original` is the photo's own ratio inside 4:5 to 1.91:1, `aiGenerated`, `shareToFeed`, `shareToStory`, `commentsOff`, `music`, `stickers`, `productTag`, and `handNote`. `altText` is the optional description of a picture, up to 500 characters. `music` or `productTag` means the card is finished on the phone. An older `stickers` value is ignored. `handNote` is a reminder for a card the doctor posts from the phone, up to 500 characters. It is not sent. `brief` is the line the editor reads on a handed card, up to 2000 characters. It is not the note, and it is not sent. `note` is the idea on a thought, up to 4000 characters. It is not the caption. `caption` may be 2200 characters. Saving a different format keeps the words of the formats that are hidden. Lines wrap. A heading line starts with `# `. A to-do line starts with `- [ ] ` or `- [x] `; an older line that starts with `- ` is an unticked to-do. A bullet line starts with `* `. A numbered line starts with `1. ` and the numbers are rewritten in order. A quote line starts with `> `. A whole line `!hr` is a divider. Two columns are a whole line `!cols`, the left lines, a whole line `!|`, the right lines, then a whole line `!/`. A whole line `!file:` plus a scrap id points at one reference already on that card. `!file:piece` points at the card’s own file. Deleting that line does not delete the file. A whole line `!link:` plus a link id points at one inspiration link on that card. Unknown keys are rejected, including `patientId`, `patientName`, `phone`, `name`, `complaint`, and `diagnosis`.
 
 `scraps` is an array of `{ id, fileKind, postable, face }`, at most ten of each kind. `fileKind` and `postable` use the same meanings as on the card. `face` is `sheet` for a spreadsheet, `slides` for a deck, `page` for another document, or null. The array is empty when the card has no reference files. Ready still posts the single card file, not a scrap.
 
@@ -804,9 +804,11 @@ The path is not logged and is not in the response.
 
 `makeAt` is an ISO time, or null. It is when to start making the card. PATCH may set it only while the card is Chosen or Making. Null clears it. Moving the card off Chosen and Making clears it. Starting a Chosen card, by moving it to Making, also clears it. A time set again on Making is when to work on that card. It is not the publish time, and storing it does not publish. The card stays in its column when the time arrives. On the day the tag reads start today. After the time passes it reads late, and a late or today card sorts to the top of Chosen. The Schedule shows the card on that day. If that day arrives and the card is still Chosen or Making, it stays there.
 
-`editorName` is a display name, or null. It is not a login. PATCH `{ editorName }` on a Making card sets `handoff` to `with_editor`. Null clears both. Any other column is refused. Moving the card off Making clears the name, the handoff, and that card’s review messages. The note is not copied. The name is not logged. `handoff` is `with_editor` or null.
+`editorName` is the display name of the editor this Making card was handed to, or null. PATCH `{ editorStaffId }` on a Making card sets `handoff` to `with_editor`. The id is that editor’s staff link. The name on the card is their current display name. A typed name is refused. A receptionist, an editor of another practice, and a suspended editor are refused. Null clears the name, the handoff, and the staff link. Moving the card off Making does the same and clears that card’s review messages. A card saved earlier with only a typed name keeps that label and is not matched to a login. The note is not copied. The name is not logged. `handoff` is `with_editor` or null.
 
-`GET /api/v1/social/cards/:id/turns` returns `{ turns }` for that doctor. `POST` body `{ text, atMs, endMs, scrapId }` adds one message and returns `{ turn }`. `text` is 1–500 characters. `atMs` is a moment on the file under review, in milliseconds, or omitted. `endMs` is the end of a stretch and must be later than `atMs`. `scrapId` points at one Resource already on that card. The message does not change the file that posts. The text is not logged. A card that has not been handed over is refused.
+`GET /api/v1/social/cards/:id/turns` returns `{ turns }` for that doctor. An optional `after` query, an ISO time, returns lines saved at that time or later. Omit it for the whole thread. A bad `after` is refused. `POST` body `{ text, marks, atMs, endMs, atIndex, scrapId, stillPath, stillMs, stillMarks, stills }` adds one message and returns `{ turn }`. `writer` on that turn is `doctor`. A body that names anyone else is refused. Omitting `writer` still saves the line as the doctor’s. The editor does not use this route. `text` is 1–500 characters. `marks` is the list of times in that message, at most 20, in the order they sit in the sentence. Each mark is `{ atMs, endMs, atIndex }`. `atMs` is a moment on the file under review, in milliseconds. `endMs` is the end of a stretch and must be later than that mark’s `atMs`, or null. `atIndex` is the character offset of that time in `text`, and it is at most the length of `text`. A message with no times omits `marks`. The turn’s `atMs`, `endMs`, and `atIndex` repeat the first mark, so a message saved with one time still reads the same way. `scrapId` points at one Resource already on that card. `stillPath` is a JPEG already uploaded for this card. `stillMs` is that frame’s time in milliseconds. A still needs `stillMs`, or a time already on the message. `stills` is optional, at most six. Each item is `{ stillPath, stillMs, stillMarks }`. A message can keep several frames. The first is also stored as `stillPath` and `stillMs`, so an older message with one frame still reads the same way. `stillMarks` is optional and only comes with a still. It is `{ marks }`, at most 30. Each mark is an arrow `{ type, color, x1, y1, x2, y2, head, weight }`, a circle, box, rounded box (`round`), or triangle `{ type, color, x, y, w, h, weight }`, a highlight `{ type, color, x, y, w, h }`, a pen `{ type, color, points, weight }` of 2–80 points, or a label `{ type: "text", color, x, y, size, text, angle, bold, highlight }`. A line is an arrow with `head` false. `weight` is `thin`, `medium`, or `thick`. A missing weight is medium. `text` is 1–2000 characters and at most 20 lines. `size` is the text height as a fraction of the frame, from 0.01 to 0.2. `angle` is degrees from -180 to 180. A missing angle is 0. `bold` is optional. `highlight` is optional. When it is true the words sit on a plate of `color`. `color` is `#rrggbb`. Older notes used `red`, `yellow`, `white`, and `black`, and those are read back as hex. Each other number is from 0 to 1, as a fraction of the frame. An empty list is omitted. The JPEG stays clean. The response gives `stillUrl`, `stillMs`, and `stillMarks` for the first frame, and `stills` for every frame. Each item in `stills` is `{ url, ms, marks }`. A still saved earlier as one circle and one arrow is read back as this list. `stillUrl` is null when there is no picture. The path is not in the response and is not logged. The still is a note about this cut. It is not a Resource and it does not post. The message does not change the file that posts. The text is not logged. A card that has not been handed over is refused. `PATCH /api/v1/social/cards/:id/turns/:turnId` replaces the drawing on one frame already on that line. The editor uses `PATCH /api/v1/editor/cards/:id/turns/:turnId`. The body is `{ index, stillMarks }`. `index` is which frame on the line, from 0, and it defaults to 0. `stillMarks` is the same `{ marks }` list as on a new line, or null to clear that frame. The words, the time, and the picture stay. The response is `{ turn }`. A card that has not been handed over is refused. The marks are not logged. Each mark may include `by`, `doctor` or `editor`. A missing `by` belongs to the person who sent the line. A save cannot change the other person's marks. Moving the card off Making deletes the messages, their stills, and that card’s read times. The response also includes `reads`: `{ doctor, editor }`. Each value is an ISO time or null. It is when that side last had the thread open at the bottom. It holds no words. `POST /api/v1/social/cards/:id/read` body `{ at }` moves the doctor’s time. `at` is an ISO time. A bad `at` is refused. A `reader` in the body is ignored. The stored time is the earlier of `at` and the newest line on the card, and it never moves backward. A card that has not been handed over is refused.
+
+`GET /api/v1/social/cards/:id/changes` and `GET /api/v1/editor/cards/:id/changes` return `{ changes }` for a Making card handed to an editor. The editor’s route uses the same Cut check as sending a line. Each item is `{ id, text, by, turnId, atMs, endMs, stillIndex, doneBy, doneAt, cut, round, createdAt }`. `by` and `doneBy` are `doctor` or `editor`. `cut` is null while the row is current, and a number once **Next cut** has folded it. `round` is null while the row is a draft, `0` for the brief, and `1` or more once it belongs to a sent round. Current rows come first, oldest first. Folded rows follow, oldest cut first. `POST` body `{ text, turnId? }` adds one row and returns `{ change }`. `text` is 1–200 characters and one line. The route sets `by`. A `by` in the body is refused. When `turnId` is set, it is a line on this card, and the server copies that line’s time and, when the line has one frame, frame index 0. The client cannot send the time. A round holds at most 30 rows, drafts counted together, and a card holds at most 150. `PATCH` body `{ text }` rewords a draft row, and only the person who added it. A row that already has a round cannot be reworded or removed. `PATCH` body `{ done }` ticks or opens a current row. Either side may tick. `done: true` stores who and when. `done: false` clears both. Text and a tick do not travel together. `DELETE` removes a current row, and only the person who added it. A folded row cannot be reworded, ticked, or removed. The words are not logged. Moving the card off Making deletes the rows with the review lines. The editor’s **Next cut**, when it replaces a file already on the card, folds every ticked current row under the cut that just ended. The first file folds nothing. A doctor’s file replace does not fold the list. Open rows stay current. A handed Making card carries `round`: `{ holder, since, cut, sent, included, extra }`. `holder` is `doctor` or `editor`. `since` is when that side received the card. `cut` is the latest cut number, or null before Cut 1. `sent` is how many rounds were sent in this handoff. `included` is the number copied from the editor at handoff, or null. `extra` is how many of those sent rounds were past that number. A card that is not handed omits `round`. The editor’s list carries the same `round` once the card has a step. A new line stores `cut`, the cut that was on the card, and omits it before Cut 1. `POST /api/v1/social/cards/:id/rounds` sends the open rows as one round and returns the card. The body is empty, or `{ extra: true }` and nothing else. The card must be with the doctor. While it is with the editor the route answers 409. No open row answers 400: add a change first. Past the number copied at handoff, the route answers 409 unless `extra` is true, and that round is stored as extra. Draft rows take the new round. An open row that already has a round keeps it. A second send of the same round answers 409. The editor has no such route. No email is sent. `GET /api/v1/social/cards/:id/timeline` returns `{ steps }` for the doctor’s own card at any stage. `GET /api/v1/editor/cards/:id/timeline` returns the same shape for the current handoff only, and uses the same Cut check as a line. After the handoff ends the editor is refused. A step is `{ step, number, requested, extra, who, when, handoff }`. `who` is `doctor` or `editor`. No staff id is returned. `PATCH /api/v1/editor/settings` body `{ roundsIncluded }` stores null or an integer 1–10 on the signed-in editor only. `GET /api/v1/clinic-staff/editor-session` includes `roundsIncluded`. The doctor’s staff list includes `roundsIncluded` on an editor. The doctor’s staff PATCH refuses `roundsIncluded`. A Ready or Posted card shows the doctor one summary line from the timeline. The editor does not receive that line.
 
 `scheduledAt` is an ISO time, or null. PATCH may set it only when the card is Ready and has a file. Null clears it and leaves the card Ready. Storing the time does not publish. `postNow: true` sets the time to now, clears `publishError`, and starts sending that one card in the background. The response returns before Instagram answers; the client reads the card list until the card is Posted or has a `publishError`. `postNow` may come with `words`, which are saved first. A card the doctor will post, or one with music or a product tag, is refused. A card already being sent (claimed in the last 10 minutes with no error) is refused with 409. Setting a time gives the card one durable code if it does not have one. Clearing the time does not retire that code. A posted card keeps its time and stays on that day in Schedule, marked Posted. Deleting the card does.
 
@@ -823,6 +825,14 @@ The path is not logged and is not in the response.
 `GET /api/v1/social/analytics?from&to` reads one doctor’s clinic numbers for an inclusive period of at most 90 days. `from` and `to` are `YYYY-MM-DD`. The response is counts, the doctor’s titles, the caption’s first line, and a short-lived picture address when a send kept one. Enquiries are new Instagram chats. Bookings are appointments from those chats, plus bookings from a card’s page link, each appointment once. A cancelled appointment is left out. Conversion is omitted when the period has no enquiries. A post’s own bookings are the link bookings for that card, plus a chat booking whose comment lead names that post, still one appointment once. Days follow the doctor’s timezone. The response has no patient, no phone, no appointment id, no comment, and no Instagram media id. When this account has granted insights, the same response adds `instagram.tiles` for views, reach, interactions, and followers gained, a `views` number on each day, and views, likes, comments, and saves on each post in the period. A missing measurement is null. An account that has not granted insights omits `instagram`. Those numbers are read from stored rows. Opening the tab does not call Instagram. `sentence` is one line computed from those same counts. `sentence.title` is set only when the line names a format or a topic. The line does not call a model, and it is not logged.
 
 List and create wrap the card as `{ cards }` and `{ card }`. Update returns `{ card }`.
+
+---
+
+## Editor login
+
+`POST /api/v1/clinic-staff/editors` with `{ email, displayName, capabilities? }` creates an editor login for this doctor and returns `temporaryPassword` once when the account is new. `capabilities` is any non-empty mix of `write`, `cut`, and `schedule`. Omitted means `cut`. A desk job is refused. An editor row that already has an empty list is read as `cut` and is not rewritten just to show that. List, suspend, and delete stay on the existing staff calls. `PATCH /api/v1/clinic-staff/:id` with `capabilities` updates those three checks on an editor, and still updates desk jobs on a desk login. The password, the email, and the name are not logged. `GET /api/v1/clinic-staff/editor-session` returns `{ ready: true, capabilities }` for an active editor. A suspended or missing link is refused. That call does not return cards.
+
+`GET /api/v1/editor/cards` returns `{ cards }` for the signed-in editor. Each card is `{ id, title, hasFile, unread }` and is a Making card handed to that login. `unread` is how many of the doctor’s lines were saved after the editor’s read time. A line with no writer counts as the doctor’s. No read row counts every one of those lines. The editor’s own lines do not count. The number is not the words. A typed name with no login is not included. The note, the caption, and the thread are not in the response. `GET /api/v1/editor/cards/:id` returns `{ card }` in the same shape as the doctor’s card: stage, title, format, topic, words, the file, scraps, frames, and links. `words` includes the note and the caption so Draft can show them. The note stays uneditable. `PATCH /api/v1/editor/cards/:id` may send `hook` and `script` when the login has `write`, and `caption`, `line`, and `scheduledAt` when it has `schedule`. The card stays in Making. A time on Making does not send. The list above still leaves the note, the caption, and the thread out. A card handed to someone else is refused. `GET /api/v1/editor/cards/:id/file`, `GET /api/v1/editor/cards/:id/scraps/:scrapId`, and `GET /api/v1/editor/cards/:id/frames/:frameId` return `{ downloadUrl }` for that same card when the login has `cut`. Without `cut`, no file address is returned. The thread, the next cut, and a review frame also require `cut`. An empty capabilities list still counts as `cut`. The path is not logged. `GET /api/v1/editor/cards/:id/turns` returns `{ turns, reads }` for a card handed to this editor. `reads` is `{ doctor, editor }`, each an ISO time or null, the same as the doctor’s list. An optional `after` query, an ISO time, returns lines saved at that time or later. Omit it for the whole thread. A bad `after` is refused. `POST /api/v1/editor/cards/:id/read` body `{ at }` moves the editor’s time. The same rules as the doctor’s read route apply, and the body cannot choose the side. The login needs `cut`. An empty capabilities list still counts as `cut`. A card handed to someone else is refused. `POST /api/v1/editor/cards/:id/turns` uses the same message body as the doctor’s route and omits `writer`. The saved line’s `writer` is `editor`. A body that names the doctor is refused. `POST /api/v1/editor/cards/:id/stills` with `{ contentType: "image/jpeg" }` returns `{ path, token }` for one frame. It does not set the card’s file. A video is refused. `POST /api/v1/editor/cards/:id/file/upload` with `{ contentType }` of JPEG, PNG, WebP, MP4, or MOV returns `{ path, token }` for the next file on a card handed to this editor. `POST /api/v1/editor/cards/:id/file` with `{ path }` makes that object the card’s file and returns `{ card }` in the same shape as the open page. The card stays in Making. The caption, the schedule, the handoff, the review lines, and Resources stay. The previous object is removed. The path is not logged and is not in the response. A WebM, a path from another card, and a card handed to someone else are refused. A card handed to someone else is the same not-found as opening the card. Do not log the message or the path. Mark ready and Post stay off this login. The path, the note, the caption, and the script are not logged.
 
 ---
 
@@ -852,9 +862,141 @@ The header bell and the sidebar badges read this response. They poll every 30 se
 
 ---
 
+## Halo Sense
+
+Doctor only. `authenticateToken` refuses a desk login and an editor login. The server switch `LIORA_ENABLED` defaults off. When it is off, status says so and the other routes return 403 `Halo Sense is off.` Profile routes do not require the agreement. They do require the switch and a doctor login.
+
+No route stores or logs the question or the answer.
+
+### `GET /api/v1/liora/status`
+
+```json
+{
+  "success": true,
+  "data": {
+    "enabled": true,
+    "agreed": false,
+    "agreementVersion": "2026-11-18",
+    "asksLeft": 50,
+    "asksLimit": 50,
+    "resetsAt": "2026-11-18T18:30:00.000Z",
+    "earlierLimit": 6
+  }
+}
+```
+
+`resetsAt` is the next local midnight in the practice timezone, or null when she is off. `asksLeft` is how many model asks remain today.
+
+### `POST /api/v1/liora/agreement`
+
+Empty body. Records the current wording version.
+
+```json
+{ "success": true, "data": { "agreed": true, "agreementVersion": "2026-11-18" } }
+```
+
+### `DELETE /api/v1/liora/agreement`
+
+Records that the doctor turned her off. The next ask is refused until they agree again.
+
+```json
+{ "success": true, "data": { "agreed": false } }
+```
+
+### `POST /api/v1/liora/ask`
+
+```json
+{
+  "question": "Where do I set my fee?",
+  "pageKey": "/dashboard/settings",
+  "pageSummary": "Pricing: one fee",
+  "earlier": [{ "role": "doctor", "text": "What is a slot?" }]
+}
+```
+
+`question` is 1–2000 characters. `pageKey` is a key from the server page list. `pageSummary` is optional and at most 500 characters. `earlier` is at most 20 messages; the server sends only the configured count (default 6). Each message `text` is at most 2000 characters. `role` is `doctor` or `assistant`. `titles` is optional, at most 40 strings, each at most 200 characters. On the Social board those are titles already in Ideas.
+
+A one-patient page key, including an unknown key, returns 403 `Halo Sense is not on this page.` before the switch, the agreement, and the model. No agreement, or an older wording version, returns 403 `Agree before asking Halo Sense.` Over the daily limit returns 429 with the reset time, and nothing is sent to the model. A model failure returns 503 `Halo Sense could not answer just now.` That ask is counted. An ask that never reaches the model is not counted.
+
+```json
+{
+  "success": true,
+  "data": {
+    "reply": {
+      "kind": "link",
+      "text": "Fees are on Pricing.",
+      "pageKey": "/dashboard/settings/practice-setup/services-catalog",
+      "pageName": "Practice setup → Pricing"
+    },
+    "asksLeft": 49,
+    "resetsAt": "2026-11-18T18:30:00.000Z"
+  }
+}
+```
+
+`reply.kind` is `text`, `draft`, `link`, or `titles`. A draft also has `draft`. A link also has `pageKey` and `pageName`. A reply outside the skill's kinds comes back as text: `Halo Sense cannot help with that here.`
+
+On the Social board, a question that asks for post titles returns `kind: "titles"` and a `titles` array. One reply holds at most 20 titles. Asking for more returns 20, and `text` says another ask can do the rest. An unnamed count is 5. A question about the app, including where Ideas is, stays app help. The open idea sheet stays a note draft. This reply does not create a card.
+
+### `POST /api/v1/liora/idea-titles`
+
+A counted list of idea titles. The same switch, agreement, and daily limit as an ask. One request is one ask. It does not create, edit, or delete a card.
+
+```json
+{ "count": 3, "steer": "parents", "titles": ["Winter skin"] }
+```
+
+`count` is optional and 1–20. The quick control still sends 1–5. `steer` is optional and at most 80 characters. `titles` is optional, at most 40 strings, each at most 200 characters. Those are titles already in Ideas. `question` is optional, 1–2000 characters. `earlier` is the same shape as an ask. A count or a question is required. When a question is present, the count named in it wins, and a request past 20 comes back as 20 with `capped: true`. A note, a file, or a patient is rejected. The response titles, the topic, the question, and the earlier lines are not logged.
+
+```json
+{
+  "success": true,
+  "data": {
+    "titles": ["What to bring", "Fees in one line", "A day in clinic"],
+    "asksLeft": 49,
+    "resetsAt": "2026-11-20T18:30:00.000Z",
+    "capped": false
+  }
+}
+```
+
+A care question in the steer returns 403 `Halo Sense helps with the app, not with patient care.` and is not counted. A failed profile read still returns titles. Over the daily limit returns 429 and nothing is sent to the model. A model failure returns 503 `Halo Sense could not answer just now.` That ask is counted.
+
+### `GET /api/v1/liora/profile`
+
+```json
+{
+  "success": true,
+  "data": {
+    "specialty": "Dermatology",
+    "city": null,
+    "languages": [],
+    "claims": []
+  }
+}
+```
+
+`specialty` is read from Practice setup. It is not stored on this record and cannot be changed here. `city` is null or a string of at most 80 characters. `languages` is at most 8 strings, each 1–40 characters. `claims` is at most 12 strings, each 1–160 characters. A missing row returns the empty lists and a null city.
+
+### `PATCH /api/v1/liora/profile`
+
+Send one or more of `city`, `languages`, and `claims`. A field left out stays as it is. `city` may be null. The body is strict: `specialty` is rejected.
+
+```json
+{ "city": "Pune", "languages": ["English", "Hindi"] }
+```
+
+The response is the same shape as the GET.
+
+### `DELETE /api/v1/liora/profile`
+
+Clears city, languages, and claims. Specialty stays. The response is the same shape as the GET.
+
+---
+
 ## 📝 Version
 
-**Last Updated:** 2026-09-13  
+**Last Updated:** 2026-11-21  
 **Version:** 1.2.0
 
 ---

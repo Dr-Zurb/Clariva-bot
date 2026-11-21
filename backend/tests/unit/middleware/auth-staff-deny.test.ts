@@ -157,4 +157,32 @@ describe('authenticateToken — staff deny (DL-2)', () => {
     expect(mockLogAuditEvent).toHaveBeenCalledTimes(1);
     expect(mockLogSecurityEvent).not.toHaveBeenCalled();
   });
+
+  it('rejects an editor JWT even when allowStaff ran first', async () => {
+    const req = makeReq(
+      `Bearer ${signToken({ app_metadata: { role: 'editor' } }, STAFF_ID)}`
+    );
+    allowStaff(req, {} as Response, () => undefined);
+
+    const { error } = await run(authenticateToken, req);
+
+    expect(error).toBeInstanceOf(ForbiddenError);
+    expect((error as ForbiddenError).message).toBe(
+      'Staff access is not permitted on this endpoint'
+    );
+    expect(mockLogAuditEvent).not.toHaveBeenCalled();
+  });
+
+  it('allows an editor JWT only on the editor session marker', async () => {
+    const req = makeReq(
+      `Bearer ${signToken({ app_metadata: { role: 'editor' } }, STAFF_ID)}`
+    );
+    req.editorAllowed = true;
+
+    const { error } = await run(authenticateToken, req);
+
+    expect(error).toBeUndefined();
+    expect(req.user?.id).toBe(STAFF_ID);
+    expect(mockLogSecurityEvent).not.toHaveBeenCalled();
+  });
 });

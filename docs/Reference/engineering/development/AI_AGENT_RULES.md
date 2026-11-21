@@ -40,6 +40,7 @@ If you change behavior, schema, or contracts, update the matching doc in the **s
 - Rule change → [STANDARDS.md](./STANDARDS.md)
 - Schema change → [DB_SCHEMA.md](../architecture/DB_SCHEMA.md)
 - Contract change → [CONTRACTS.md](../architecture/CONTRACTS.md) (requires explicit approval)
+- A page, a setting, or a label change also updates the Halo Sense guide in `backend/src/services/liora/guide/guide.ts`
 
 ---
 

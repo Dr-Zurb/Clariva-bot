@@ -48,6 +48,7 @@
 | F4   | Page loading/error states     | Data fetch UI states |
 | F5   | `cn()` for Tailwind classes   | Conditional/merged classes |
 | F6   | Env usage in Next.js          | Safe env access (client vs server) |
+| F7   | Halo Sense page handoff       | A page offers a summary or a draft field |
 
 ---
 
@@ -213,5 +214,24 @@ const secret = process.env.SOME_SECRET;
 
 ---
 
-**Last Updated:** 2026-01-30  
-**Version:** 1.0.0
+## F7 – Halo Sense page handoff
+
+**When:** A page wants Halo Sense to see a short summary, or to drop a draft into a field. The open idea sheet hands the title, the topic, and the note. The note is the draft field. Insert does not save the card.
+
+**Rules:**
+
+- Call `useHaloSenseHandoff` from a page inside the dashboard shell.
+- Pass the page kind. `patient-list` and `one-patient` throw if they pass a summary or a field.
+- Build the summary with `buildHaloSenseSummary` from the fields the page lists. Do not pass the rest of the page.
+- A field has the label the doctor sees, `getValue`, and `insert`. Insert writes into the field. The doctor saves the way they already do.
+- If the field already has text, the panel asks before replacing it.
+- Leaving the page clears the summary and the field.
+- On the Social board, **Add to Ideas** creates idea cards from a title list. That is not a draft insert. An open idea sheet still drafts the note.
+- Do not write the summary, the draft, or the question to storage or the console.
+
+The backend skill recipe is RECIPES §21.
+
+---
+
+**Last Updated:** 2026-11-21  
+**Version:** 1.1.0

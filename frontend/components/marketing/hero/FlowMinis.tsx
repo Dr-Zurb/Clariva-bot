@@ -175,19 +175,12 @@ export const consultPiece: FlowPiece = {
     <span className="flex w-full flex-col gap-1">
       <span className="grid grid-cols-3 gap-0.5">
         {["Text", "Voice", "Video"].map((label) => (
-          <span
-            key={label}
-            className={VISIT}
-          >
+          <span key={label} className={VISIT}>
             {label}
           </span>
         ))}
       </span>
-      <span
-        className={VISIT}
-      >
-        In-clinic visits
-      </span>
+      <span className={VISIT}>In-clinic visits</span>
     </span>
   ),
 };
@@ -240,62 +233,52 @@ export const recordPiece: FlowPiece = {
   ),
 };
 
+const ANALYSIS_ROWS = [
+  ["Acne reel", "31", "100%"],
+  ["Clinic tour", "4", "28%"],
+  ["Fees", "1", "12%"],
+] as const;
+
 export const analysisPiece: FlowPiece = {
   tile: (
-    <div className="flex h-full flex-col justify-between bg-white px-1.5 py-1.5">
-      <span>
-        <span className="block text-[10px] leading-none text-[hsl(var(--halo-ink))]/55">
-          Page opens
-        </span>
-        <span className="mt-1 block h-1.5 w-full rounded-full bg-[hsl(var(--halo-ink))]/10" />
-      </span>
-      <span>
-        <span className="block text-[10px] leading-none text-[hsl(var(--halo-ink))]/55">
-          Bookings
-        </span>
-        <span className="mt-1 flex items-center gap-1.5">
-          <span className="h-1.5 w-1/3 rounded-full bg-[hsl(var(--halo-blue))]" />
-          <span className="text-[11px] font-semibold leading-none text-[hsl(var(--halo-navy))]">
-            1
+    <div className="flex h-full flex-col justify-center gap-2.5 bg-white px-1.5">
+      {ANALYSIS_ROWS.map(([name, count, width]) => (
+        <span key={name}>
+          <span className="flex items-baseline justify-between gap-1">
+            <span className="truncate text-[10px] leading-none text-[hsl(var(--halo-ink))]/70">
+              {name}
+            </span>
+            <span className="text-[12px] font-semibold leading-none text-[hsl(var(--halo-navy))]">
+              {count}
+            </span>
+          </span>
+          <span className="mt-1 block h-1.5 rounded-full bg-[hsl(var(--halo-ink))]/10">
+            <span
+              className="block h-1.5 rounded-full bg-[hsl(var(--halo-blue))]"
+              style={{ width }}
+            />
           </span>
         </span>
-      </span>
-      <span className="block h-px bg-[hsl(var(--halo-ink))]/10" />
-      <span>
-        <span className="block text-[10px] leading-none text-[hsl(var(--halo-ink))]/55">
-          Booked
-        </span>
-        <span className="mt-1 block whitespace-nowrap text-[10px] font-semibold leading-none text-[hsl(var(--halo-navy))]">
-          Thursday, 4:30 PM
-        </span>
-      </span>
+      ))}
     </div>
   ),
   compact: (
-    <div className="flex h-full flex-col justify-center gap-1 px-1.5">
-      <span>
-        <span className="block text-[9px] leading-none text-[hsl(var(--halo-ink))]/55">
-          Page opens
-        </span>
-        <span className="mt-0.5 block h-1 w-full rounded-full bg-[hsl(var(--halo-ink))]/10" />
-      </span>
-      <span>
-        <span className="block text-[9px] leading-none text-[hsl(var(--halo-ink))]/55">
-          Bookings
-        </span>
-        <span className="mt-0.5 flex items-center gap-1">
-          <span className="h-1 w-5 rounded-full bg-[hsl(var(--halo-blue))]" />
-          <span className="text-[10px] font-semibold leading-none text-[hsl(var(--halo-navy))]">
-            1
+    <div className="flex h-full flex-col justify-center gap-1 bg-white px-1">
+      {ANALYSIS_ROWS.map(([name, count]) => (
+        <span key={name} className="flex items-center justify-between gap-0.5">
+          <span className="truncate text-[8px] leading-none text-[hsl(var(--halo-ink))]/70">
+            {name}
+          </span>
+          <span className="text-[8px] font-semibold leading-none text-[hsl(var(--halo-navy))]">
+            {count}
           </span>
         </span>
-      </span>
+      ))}
     </div>
   ),
   footer: (
     <span className="inline-flex items-center gap-1 whitespace-nowrap text-[10px] font-medium text-[hsl(var(--halo-navy))]">
-      <Play className="h-3 w-3 fill-[hsl(var(--halo-navy))]" aria-hidden />
-      Acne reel
+      This month
     </span>
   ),
 };

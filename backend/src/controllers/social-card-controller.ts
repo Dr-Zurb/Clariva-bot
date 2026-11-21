@@ -27,7 +27,16 @@ import {
   listBinnedSocialCards,
   listSocialCards,
   listSocialCardTurns,
+  markSocialCardRead,
   addSocialCardTurn,
+  updateSocialCardFrameMarks,
+  listSocialCardChanges,
+  addSocialCardChange,
+  sendSocialCardRound,
+  listSocialCardTimeline,
+  rewordSocialCardChange,
+  tickSocialCardChange,
+  removeSocialCardChange,
   listSocialColumns,
   orderSocialCardFrames,
   createSocialColumn,
@@ -71,6 +80,7 @@ const wordsSchema = z
     productTag: z.string().trim().min(1).max(200).optional(),
     byHand: z.boolean().optional(),
     handNote: z.string().trim().min(1).max(500).optional(),
+    brief: z.string().trim().min(1).max(2000).optional(),
   })
   .strict();
 
@@ -106,7 +116,7 @@ export const updateSocialCardSchema = z
       .optional(),
     scheduledAt: z.string().datetime({ offset: true }).nullable().optional(),
     makeAt: z.string().datetime({ offset: true }).nullable().optional(),
-    editorName: z.string().trim().min(1).max(80).nullable().optional(),
+    editorStaffId: z.string().uuid().nullable().optional(),
     postNow: z.literal(true).optional(),
     instagramUrl: z
       .string()
@@ -130,17 +140,234 @@ export const updateSocialCardSchema = z
 
 const turnMs = z.number().int().nonnegative();
 
+const turnMarkSchema = z
+  .object({
+    atMs: turnMs,
+    endMs: turnMs.nullable(),
+    atIndex: z.number().int().nonnegative(),
+  })
+  .strict()
+  .refine((mark) => mark.endMs == null || mark.endMs > mark.atMs, {
+    message: 'The end is after the start',
+  });
+
+const stillUnit = z.number().min(0).max(1);
+
+const stillColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+const stillWeight = z.enum(['thin', 'medium', 'thick']).optional();
+const stillBy = z.enum(['doctor', 'editor']).optional();
+
+const stillPointSchema = z
+  .object({
+    x: stillUnit,
+    y: stillUnit,
+  })
+  .strict();
+
+const stillArrowMarkSchema = z
+  .object({
+    type: z.literal('arrow'),
+    color: stillColor,
+    x1: stillUnit,
+    y1: stillUnit,
+    x2: stillUnit,
+    y2: stillUnit,
+    head: z.boolean(),
+    weight: stillWeight,
+    by: stillBy,
+  })
+  .strict();
+
+const stillShapeFields = {
+  color: stillColor,
+  x: stillUnit,
+  y: stillUnit,
+  w: z.number().positive().max(1),
+  h: z.number().positive().max(1),
+  weight: stillWeight,
+  by: stillBy,
+};
+
+const stillCircleMarkSchema = z
+  .object({
+    type: z.literal('circle'),
+    ...stillShapeFields,
+  })
+  .strict();
+
+const stillBoxMarkSchema = z
+  .object({
+    type: z.literal('box'),
+    ...stillShapeFields,
+  })
+  .strict();
+
+const stillRoundMarkSchema = z
+  .object({
+    type: z.literal('round'),
+    ...stillShapeFields,
+  })
+  .strict();
+
+const stillTriangleMarkSchema = z
+  .object({
+    type: z.literal('triangle'),
+    ...stillShapeFields,
+  })
+  .strict();
+
+const stillHighlightMarkSchema = z
+  .object({
+    type: z.literal('highlight'),
+    color: stillColor,
+    x: stillUnit,
+    y: stillUnit,
+    w: z.number().positive().max(1),
+    h: z.number().positive().max(1),
+    by: stillBy,
+  })
+  .strict();
+
+const stillPenMarkSchema = z
+  .object({
+    type: z.literal('pen'),
+    color: stillColor,
+    weight: stillWeight,
+    points: z.array(stillPointSchema).min(2).max(80),
+    by: stillBy,
+  })
+  .strict();
+
+const stillTextMarkSchema = z
+  .object({
+    type: z.literal('text'),
+    color: stillColor,
+    x: stillUnit,
+    y: stillUnit,
+    size: z.number().min(0.01).max(0.2),
+    text: z.string().trim().min(1).max(2000),
+    angle: z.number().min(-180).max(180).optional(),
+    bold: z.boolean().optional(),
+    highlight: z.boolean().optional(),
+    by: stillBy,
+  })
+  .strict();
+
+const stillMarksSchema = z
+  .object({
+    marks: z
+      .array(
+        z.discriminatedUnion('type', [
+          stillArrowMarkSchema,
+          stillCircleMarkSchema,
+          stillBoxMarkSchema,
+          stillRoundMarkSchema,
+          stillTriangleMarkSchema,
+          stillHighlightMarkSchema,
+          stillPenMarkSchema,
+          stillTextMarkSchema,
+        ])
+      )
+      .min(1)
+      .max(30),
+  })
+  .strict();
+
+export const frameMarksSchema = z
+  .object({
+    index: z.number().int().min(0).max(5).optional(),
+    stillMarks: stillMarksSchema.nullable(),
+  })
+  .strict();
+
+export const turnParamsSchema = z.object({
+  id: z.string().uuid(),
+  turnId: z.string().uuid(),
+});
+
+const changeTextSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .refine((value) => !/[\r\n]/.test(value), 'Keep a change on one line');
+
+export const addSocialCardChangeSchema = z
+  .object({
+    text: changeTextSchema,
+    turnId: z.string().uuid().optional(),
+  })
+  .strict();
+
+export const sendSocialCardRoundSchema = z
+  .object({
+    extra: z.literal(true).optional(),
+  })
+  .strict();
+
+export const patchSocialCardChangeSchema = z.union([
+  z.object({ text: changeTextSchema }).strict(),
+  z.object({ done: z.boolean() }).strict(),
+]);
+
+export const changeParamsSchema = z.object({
+  id: z.string().uuid(),
+  changeId: z.string().uuid(),
+});
+
+const stillFrameSchema = z
+  .object({
+    stillPath: z.string().trim().min(1).max(500),
+    stillMs: turnMs,
+    stillMarks: stillMarksSchema.nullable().optional(),
+  })
+  .strict();
+
 export const socialCardTurnSchema = z
   .object({
     text: z.string().trim().min(1).max(500),
     atMs: turnMs.nullable().optional(),
     endMs: turnMs.nullable().optional(),
+    atIndex: z.number().int().nonnegative().nullable().optional(),
+    marks: z.array(turnMarkSchema).min(1).max(20).optional(),
     scrapId: z.string().uuid().nullable().optional(),
+    stillPath: z.string().trim().min(1).max(500).nullable().optional(),
+    stillMs: turnMs.nullable().optional(),
+    stillMarks: stillMarksSchema.nullable().optional(),
+    stills: z.array(stillFrameSchema).min(1).max(6).optional(),
+    writer: z.literal('doctor').optional(),
   })
   .strict()
   .refine((body) => body.endMs == null || (body.atMs != null && body.endMs > body.atMs), {
     message: 'The end is after the start',
-  });
+  })
+  .refine(
+    (body) => body.atIndex == null || (body.atMs != null && body.atIndex <= body.text.length),
+    {
+      message: 'The time sits inside the message',
+    }
+  )
+  .refine(
+    (body) => body.marks == null || body.marks.every((mark) => mark.atIndex <= body.text.length),
+    { message: 'The time sits inside the message' }
+  )
+  .refine(
+    (body) =>
+      body.stillPath == null ||
+      body.stillMs != null ||
+      body.atMs != null ||
+      (body.marks?.length ?? 0) > 0,
+    { message: 'A still needs a moment' }
+  )
+  .refine(
+    (body) =>
+      body.stillPath != null ||
+      body.stills != null ||
+      (body.stillMs == null && body.stillMarks == null),
+    {
+      message: 'The marks belong on a frame',
+    }
+  );
 
 export const socialCardUploadSchema = z
   .object({
@@ -158,6 +385,14 @@ export const attachSocialCardFileSchema = z
 
 const idSchema = z.object({
   id: z.string().uuid(),
+});
+
+export const turnsAfterSchema = z.object({
+  after: z.string().datetime({ offset: true }).optional(),
+});
+
+export const readAtSchema = z.object({
+  at: z.string().datetime({ offset: true }),
 });
 
 function getUserId(req: Request): string {
@@ -216,8 +451,18 @@ export const listSocialCardTurnsHandler = asyncHandler(async (req: Request, res:
   const doctorId = getUserId(req);
   const correlationId = req.correlationId || 'unknown';
   const { id } = idSchema.parse(req.params);
-  const turns = await listSocialCardTurns(id, correlationId, doctorId);
-  res.status(200).json(successResponse({ turns }, req));
+  const { after } = turnsAfterSchema.parse(req.query);
+  const thread = await listSocialCardTurns(id, correlationId, doctorId, after);
+  res.status(200).json(successResponse({ turns: thread.turns, reads: thread.reads }, req));
+});
+
+export const markSocialCardReadHandler = asyncHandler(async (req: Request, res: Response) => {
+  const doctorId = getUserId(req);
+  const correlationId = req.correlationId || 'unknown';
+  const { id } = idSchema.parse(req.params);
+  const { at } = readAtSchema.parse(req.body ?? {});
+  const reads = await markSocialCardRead(id, at, correlationId, doctorId);
+  res.status(200).json(successResponse({ reads }, req));
 });
 
 export const addSocialCardTurnHandler = asyncHandler(async (req: Request, res: Response) => {
@@ -227,6 +472,77 @@ export const addSocialCardTurnHandler = asyncHandler(async (req: Request, res: R
   const body = socialCardTurnSchema.parse(req.body);
   const turn = await addSocialCardTurn(id, body, correlationId, doctorId);
   res.status(201).json(successResponse({ turn }, req));
+});
+
+export const listSocialCardChangesHandler = asyncHandler(async (req: Request, res: Response) => {
+  const doctorId = getUserId(req);
+  const correlationId = req.correlationId || 'unknown';
+  const { id } = idSchema.parse(req.params);
+  const changes = await listSocialCardChanges(id, correlationId, doctorId);
+  res.status(200).json(successResponse({ changes }, req));
+});
+
+export const addSocialCardChangeHandler = asyncHandler(async (req: Request, res: Response) => {
+  const doctorId = getUserId(req);
+  const correlationId = req.correlationId || 'unknown';
+  const { id } = idSchema.parse(req.params);
+  const body = addSocialCardChangeSchema.parse(req.body);
+  const change = await addSocialCardChange(id, body.text, body.turnId, correlationId, doctorId);
+  res.status(201).json(successResponse({ change }, req));
+});
+
+export const sendSocialCardRoundHandler = asyncHandler(async (req: Request, res: Response) => {
+  const doctorId = getUserId(req);
+  const correlationId = req.correlationId || 'unknown';
+  const { id } = idSchema.parse(req.params);
+  const body = sendSocialCardRoundSchema.parse(req.body ?? {});
+  const saved = await sendSocialCardRound(id, body.extra === true, correlationId, doctorId);
+  const card = await withPagePath(saved, doctorId, correlationId);
+  res.status(200).json(successResponse({ card }, req));
+});
+
+export const listSocialCardTimelineHandler = asyncHandler(async (req: Request, res: Response) => {
+  const doctorId = getUserId(req);
+  const correlationId = req.correlationId || 'unknown';
+  const { id } = idSchema.parse(req.params);
+  const steps = await listSocialCardTimeline(id, correlationId, doctorId);
+  res.status(200).json(successResponse({ steps }, req));
+});
+
+export const patchSocialCardChangeHandler = asyncHandler(async (req: Request, res: Response) => {
+  const doctorId = getUserId(req);
+  const correlationId = req.correlationId || 'unknown';
+  const { id, changeId } = changeParamsSchema.parse(req.params);
+  const body = patchSocialCardChangeSchema.parse(req.body);
+  const change =
+    'text' in body
+      ? await rewordSocialCardChange(id, changeId, body.text, correlationId, doctorId)
+      : await tickSocialCardChange(id, changeId, body.done, correlationId, doctorId);
+  res.status(200).json(successResponse({ change }, req));
+});
+
+export const removeSocialCardChangeHandler = asyncHandler(async (req: Request, res: Response) => {
+  const doctorId = getUserId(req);
+  const correlationId = req.correlationId || 'unknown';
+  const { id, changeId } = changeParamsSchema.parse(req.params);
+  await removeSocialCardChange(id, changeId, correlationId, doctorId);
+  res.status(200).json(successResponse(null, req));
+});
+
+export const updateSocialCardFrameMarksHandler = asyncHandler(async (req: Request, res: Response) => {
+  const doctorId = getUserId(req);
+  const correlationId = req.correlationId || 'unknown';
+  const { id, turnId } = turnParamsSchema.parse(req.params);
+  const body = frameMarksSchema.parse(req.body);
+  const turn = await updateSocialCardFrameMarks(
+    id,
+    turnId,
+    body.index ?? 0,
+    body.stillMarks,
+    correlationId,
+    doctorId
+  );
+  res.status(200).json(successResponse({ turn }, req));
 });
 
 export const updateSocialCardHandler = asyncHandler(async (req: Request, res: Response) => {

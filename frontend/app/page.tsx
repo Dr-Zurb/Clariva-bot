@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 
 import { EdgeBand } from "@/components/marketing/EdgeBand";
-import { FeatureGrid } from "@/components/marketing/FeatureGrid";
 import { FinalCtaBand } from "@/components/marketing/FinalCtaBand";
 import { Hero } from "@/components/marketing/Hero";
 import { HowItWorks } from "@/components/marketing/HowItWorks";
@@ -43,7 +42,6 @@ export default function HomePage() {
         </div>
         <HowItWorks />
         <EdgeBand />
-        <FeatureGrid />
         <TrustAndPrice />
         <FinalCtaBand
           title="Your next post can bring the next visit."

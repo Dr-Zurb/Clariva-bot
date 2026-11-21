@@ -9,7 +9,7 @@
 
 import { randomBytes } from 'crypto';
 import type { User } from '@supabase/supabase-js';
-import { isStaffRole } from '../auth/staff-roles';
+import { EDITOR_ROLE, assertStaffRoleAssignable, isEditorRole, isStaffRole } from '../auth/staff-roles';
 import { getSupabaseAdminClient } from '../config/database';
 import {
   normalizeStaffCapabilities,
@@ -20,6 +20,7 @@ import {
   listActiveStaffForDoctor,
   setClinicStaffStatus,
   upsertClinicStaffLink,
+  upsertEditorStaffLink,
 } from './clinic-staff-service';
 import type { ClinicStaffLink } from '../types/clinic-staff';
 import { ConflictError, InternalError, NotFoundError, ValidationError } from '../utils/errors';
@@ -61,7 +62,8 @@ export async function findAuthUserByEmail(
 
 async function createStaffUser(
   email: string,
-  correlationId: string
+  correlationId: string,
+  role: 'receptionist' | 'editor' = 'receptionist'
 ): Promise<{ user: User; password: string }> {
   const admin = getSupabaseAdminClient();
   if (!admin) {
@@ -73,7 +75,7 @@ async function createStaffUser(
     email,
     password,
     email_confirm: true,
-    app_metadata: { role: 'receptionist' },
+    app_metadata: { role },
   });
 
   if (!created.error && created.data.user) {
@@ -152,6 +154,69 @@ export async function provisionClinicStaff(
       displayName: input.displayName,
       status,
       capabilities,
+    },
+    correlationId
+  );
+
+  return {
+    link: createdLink,
+    created: true,
+    temporaryPassword: password,
+  };
+}
+
+/**
+ * Create an editor login for one doctor. No desk capability. The password
+ * is returned only when the auth user is new. Email, name, and password
+ * are not logged.
+ */
+export async function provisionEditor(
+  input: { email: string; doctorId: string; displayName: string; powers?: string[] },
+  correlationId: string
+): Promise<{ link: ClinicStaffLink; created: boolean; temporaryPassword?: string }> {
+  const email = input.email.trim().toLowerCase();
+  if (!email.includes('@')) {
+    throw new ValidationError('A valid email is required');
+  }
+  const displayName = input.displayName.trim();
+  if (!displayName) {
+    throw new ValidationError('A display name is required');
+  }
+
+  const existing = await findAuthUserByEmail(email, correlationId);
+  if (existing) {
+    assertStaffRoleAssignable(existingRole(existing));
+    const link = await findStaffLink(existing.id, correlationId);
+    if (link && link.doctorId !== input.doctorId) {
+      throw new ConflictError('Staff account is already linked to another practice');
+    }
+    if (link && link.role !== EDITOR_ROLE) {
+      throw new ConflictError('That email already has an account');
+    }
+    if (!link && !isEditorRole(existingRole(existing))) {
+      throw new ConflictError('That email already has an account');
+    }
+    const relinked = await upsertEditorStaffLink(
+      {
+        doctorId: input.doctorId,
+        staffUserId: existing.id,
+        displayName,
+        status: link?.status ?? 'active',
+        ...(input.powers !== undefined ? { powers: input.powers } : {}),
+      },
+      correlationId
+    );
+    return { link: relinked, created: false };
+  }
+
+  const { user, password } = await createStaffUser(email, correlationId, 'editor');
+  const createdLink = await upsertEditorStaffLink(
+    {
+      doctorId: input.doctorId,
+      staffUserId: user.id,
+      displayName,
+      status: 'active',
+      ...(input.powers !== undefined ? { powers: input.powers } : {}),
     },
     correlationId
   );

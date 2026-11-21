@@ -4,7 +4,7 @@
  * Social shell. Content is the board. Schedule is the week.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -37,6 +37,12 @@ export function SocialClient({
   const [tab, setTab] = useState<SocialTab>("content");
   const [openCardId, setOpenCardId] = useState<string | null>(opened ?? null);
   const [boardRevision, setBoardRevision] = useState(0);
+
+  useEffect(() => {
+    if (!opened) return;
+    setTab("content");
+    setOpenCardId(opened);
+  }, [opened]);
 
   return (
     <div className="flex h-full min-h-full flex-1 flex-col gap-4 md:min-h-0 md:overflow-hidden">

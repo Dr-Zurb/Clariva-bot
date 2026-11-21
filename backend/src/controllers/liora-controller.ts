@@ -1,0 +1,142 @@
+/**
+ * Halo Sense routes. Zod runs here. The service holds the rules.
+ * Staff and editor logins are refused by authenticateToken. These routes do not opt in.
+ */
+
+import { Request, Response } from 'express';
+import { z } from 'zod';
+
+import { env } from '../config/env';
+import { answerHaloSense } from '../services/liora/answer';
+import { agreeHaloSense, haloSenseStatus, withdrawHaloSense } from '../services/liora/ask';
+import { suggestIdeaTitles } from '../services/liora/idea-titles';
+import {
+  IDEA_AVOID_MAX,
+  IDEA_STEER_LIMIT,
+  IDEA_TITLE_COUNT_MAX,
+  IDEA_TITLE_LIMIT,
+  ideaTitleCountFromQuestion,
+} from '../services/liora/skills/idea-titles';
+import {
+  clearHaloSenseProfile,
+  getHaloSenseProfile,
+  HALO_SENSE_CITY_LIMIT,
+  HALO_SENSE_CLAIM_COUNT,
+  HALO_SENSE_CLAIM_LIMIT,
+  HALO_SENSE_LANGUAGE_COUNT,
+  HALO_SENSE_LANGUAGE_LIMIT,
+  patchHaloSenseProfile,
+} from '../services/liora/profile';
+import { asyncHandler } from '../utils/async-handler';
+import { UnauthorizedError } from '../utils/errors';
+import { successResponse } from '../utils/response';
+
+const messageSchema = z.object({
+  role: z.enum(['doctor', 'assistant']),
+  text: z.string().max(2000),
+});
+
+export const askBodySchema = z.object({
+  question: z.string().trim().min(1).max(2000),
+  pageKey: z.string().trim().min(1).max(200),
+  pageSummary: z.string().max(500).optional(),
+  earlier: z.array(messageSchema).max(20).optional(),
+  titles: z.array(z.string().trim().min(1).max(IDEA_TITLE_LIMIT)).max(IDEA_AVOID_MAX).optional(),
+});
+
+function profileLine(limit: number): z.ZodString {
+  return z.string().trim().min(1).max(limit);
+}
+
+export const profilePatchSchema = z
+  .object({
+    city: z.union([z.string().trim().max(HALO_SENSE_CITY_LIMIT), z.null()]).optional(),
+    languages: z.array(profileLine(HALO_SENSE_LANGUAGE_LIMIT)).max(HALO_SENSE_LANGUAGE_COUNT).optional(),
+    claims: z.array(profileLine(HALO_SENSE_CLAIM_LIMIT)).max(HALO_SENSE_CLAIM_COUNT).optional(),
+  })
+  .strict()
+  .refine(
+    (body) => body.city !== undefined || body.languages !== undefined || body.claims !== undefined,
+    { message: 'Nothing to update' }
+  );
+
+function doctorId(req: Request): string {
+  const id = req.user?.id;
+  if (!id) throw new UnauthorizedError();
+  return id;
+}
+
+export const lioraStatus = asyncHandler(async (req: Request, res: Response) => {
+  const data = await haloSenseStatus(doctorId(req));
+  res.status(200).json(successResponse(data, req));
+});
+
+export const lioraAgree = asyncHandler(async (req: Request, res: Response) => {
+  const data = await agreeHaloSense(doctorId(req));
+  res.status(200).json(successResponse(data, req));
+});
+
+export const lioraWithdraw = asyncHandler(async (req: Request, res: Response) => {
+  const data = await withdrawHaloSense(doctorId(req));
+  res.status(200).json(successResponse(data, req));
+});
+
+export const lioraAsk = asyncHandler(async (req: Request, res: Response) => {
+  const body = askBodySchema.parse(req.body);
+  const earlierLimit = env.LIORA_EARLIER_MESSAGES;
+  const data = await answerHaloSense({
+    doctorId: doctorId(req),
+    correlationId: req.correlationId || 'unknown',
+    question: body.question,
+    pageKey: body.pageKey,
+    pageSummary: body.pageSummary,
+    earlier: (body.earlier ?? []).slice(-earlierLimit),
+    avoid: body.titles,
+  });
+  res.status(200).json(successResponse(data, req));
+});
+
+export const lioraProfile = asyncHandler(async (req: Request, res: Response) => {
+  const data = await getHaloSenseProfile(doctorId(req));
+  res.status(200).json(successResponse(data, req));
+});
+
+export const lioraProfileUpdate = asyncHandler(async (req: Request, res: Response) => {
+  const body = profilePatchSchema.parse(req.body);
+  const data = await patchHaloSenseProfile(doctorId(req), body);
+  res.status(200).json(successResponse(data, req));
+});
+
+export const lioraProfileClear = asyncHandler(async (req: Request, res: Response) => {
+  const data = await clearHaloSenseProfile(doctorId(req));
+  res.status(200).json(successResponse(data, req));
+});
+
+export const ideaTitlesSchema = z
+  .object({
+    count: z.number().int().min(1).max(IDEA_TITLE_COUNT_MAX).optional(),
+    steer: z.string().trim().max(IDEA_STEER_LIMIT).optional(),
+    titles: z.array(z.string().trim().min(1).max(IDEA_TITLE_LIMIT)).max(IDEA_AVOID_MAX).optional(),
+    question: z.string().trim().min(1).max(2000).optional(),
+    earlier: z.array(messageSchema).max(20).optional(),
+  })
+  .strict()
+  .refine((body) => body.count !== undefined || Boolean(body.question), { message: 'Nothing to ask' });
+
+export const lioraIdeaTitles = asyncHandler(async (req: Request, res: Response) => {
+  const body = ideaTitlesSchema.parse(req.body);
+  const aim = body.question
+    ? ideaTitleCountFromQuestion(body.question)
+    : { count: body.count as number, capped: false };
+  const data = await suggestIdeaTitles({
+    doctorId: doctorId(req),
+    correlationId: req.correlationId || 'unknown',
+    count: aim.count,
+    capped: aim.capped,
+    steer: body.steer ?? '',
+    avoid: body.titles ?? [],
+    question: body.question,
+    earlier: (body.earlier ?? []).slice(-env.LIORA_EARLIER_MESSAGES),
+  });
+  res.status(200).json(successResponse(data, req));
+});

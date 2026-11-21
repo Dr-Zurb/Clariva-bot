@@ -876,6 +876,18 @@ const envSchema = z.object({
     }),
 
   /**
+   * Email when a review line has sat unread for 10 minutes.
+   * Unset → on in production only. POST /cron/social-card-nudge still runs the job.
+   */
+  SOCIAL_CARD_NUDGE_WORKER_ENABLED: z
+    .string()
+    .optional()
+    .transform((v) => {
+      if (v === undefined || v === '') return undefined;
+      return v === 'true' || v === '1';
+    }),
+
+  /**
    * Hourly Instagram insights pull. Unset → on in production only.
    */
   SOCIAL_INSIGHTS_WORKER_ENABLED: z
@@ -940,6 +952,46 @@ const envSchema = z.object({
     .transform((v) => {
       const n = parseInt(v, 10);
       return Math.max(1, Number.isNaN(n) ? 7 : n);
+    }),
+
+  /**
+   * Halo Sense, the doctor's in-app assistant. Off unless this is exactly
+   * "true" or "1". Production stays off until the gate is accepted.
+   */
+  LIORA_ENABLED: z
+    .string()
+    .default('false')
+    .transform((v) => v === 'true' || v === '1'),
+
+  /** Halo Sense model. Not the reply-tier OPENAI_MODEL. */
+  OPENAI_LIORA_MODEL: z.string().default('gpt-4o-mini'),
+
+  /** Max completion tokens for one Halo Sense reply. */
+  OPENAI_LIORA_MAX_TOKENS: z
+    .string()
+    .default('400')
+    .transform((v) => {
+      const n = parseInt(v, 10);
+      return Math.max(1, Number.isNaN(n) ? 400 : n);
+    }),
+
+  /** Asks per practice day. Provisional. */
+  LIORA_DAILY_ASKS: z
+    .string()
+    .default('50')
+    .transform((v) => {
+      const n = parseInt(v, 10);
+      return Math.max(1, Number.isNaN(n) ? 50 : n);
+    }),
+
+  /** Earlier messages sent with one ask. */
+  LIORA_EARLIER_MESSAGES: z
+    .string()
+    .default('6')
+    .transform((v) => {
+      const n = parseInt(v, 10);
+      const value = Number.isNaN(n) ? 6 : n;
+      return Math.min(20, Math.max(0, value));
     }),
 });
 

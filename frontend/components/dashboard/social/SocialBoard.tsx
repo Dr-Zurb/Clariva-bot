@@ -69,7 +69,18 @@ import {
 } from "./idea-composer";
 import { SocialCardPanel, readyLine, readyStatus, type ReadyStatus } from "./SocialCardPanel";
 import { makeLine, makeRank, makeTone } from "./make-plan";
+import { IdeaTitleAdd } from "./IdeaTitleAdd";
 import { loadSocialBoard, peekSocialCards } from "./social-board-cache";
+import {
+  ideaAvoidTitles,
+  leaveIdeaStack,
+  liftIdeaStack,
+  pushIdeaStack,
+  showsIdeaSense,
+} from "./idea-stack";
+import { useHaloSenseIdeaBridge, useHaloSenseIdeaPage } from "@/components/liora/idea-page";
+import { isHaloSenseEnabled } from "@/lib/liora/enabled";
+import { suggestHaloSenseTitles } from "@/lib/liora/api";
 import {
   attachSocialCardFile,
   cardFileAccept,
@@ -88,6 +99,7 @@ import {
   type SocialCard,
   type SocialCardFormat,
 } from "./social-cards";
+import { boardRoundLabel } from "./round-status";
 
 type ColumnSort = "latest" | "az" | "free";
 type ReadyFilter = "all" | ReadyStatus;
@@ -736,6 +748,8 @@ function CardFace({
   onDuplicate,
   onMove,
   onAdvance,
+  onRefresh,
+  refreshing,
   dragging,
   quiet,
   handle,
@@ -751,6 +765,8 @@ function CardFace({
   onDuplicate: () => void;
   onMove: (columnId: string) => void;
   onAdvance: () => void;
+  onRefresh?: () => void;
+  refreshing?: boolean;
   dragging?: boolean;
   quiet?: boolean;
   handle?: {
@@ -830,6 +846,22 @@ function CardFace({
             >
               {card.title}
             </button>
+            {onRefresh ? (
+              <button
+                type="button"
+                aria-label={`Refresh ${card.title}`}
+                disabled={refreshing}
+                onPointerDown={holdStill}
+                onMouseDown={holdStill}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onRefresh();
+                }}
+                className="mt-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
+              >
+                Refresh
+              </button>
+            ) : null}
             {card.stage === "ready" ? (
               <p className="mt-1 text-xs text-muted-foreground">{readyLine(card.scheduledAt, Date.now(), postsByHand(card.words))}</p>
             ) : null}
@@ -943,7 +975,9 @@ function CardFace({
 }
 
 function CardMarks({ card }: { card: SocialCard }): JSX.Element | null {
-  if (!card.topic && !card.hasFile && !card.sourceUrl && !(card.stage === "making" && card.editorName)) return null;
+  const unread = card.unread ?? 0;
+  const withEditor = card.stage === "making" && Boolean(card.editorName);
+  if (!card.topic && !card.hasFile && !card.sourceUrl && !withEditor && unread === 0) return null;
   return (
     <div className="mt-2 flex items-center gap-1.5">
       {card.topic ? (
@@ -961,9 +995,14 @@ function CardMarks({ card }: { card: SocialCard }): JSX.Element | null {
           <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
         </span>
       ) : null}
-      {card.stage === "making" && card.editorName ? (
+      {withEditor ? (
         <span className="inline-flex rounded-full bg-muted px-2 py-0.5 text-xs text-foreground">
-          {`With ${card.editorName}`}
+          {card.round ? boardRoundLabel(card.editorName ?? "", card.round) : `With ${card.editorName}`}
+        </span>
+      ) : null}
+      {unread > 0 ? (
+        <span className="inline-flex rounded-full bg-muted px-2 py-0.5 text-xs text-foreground">
+          {`${unread} new`}
         </span>
       ) : null}
     </div>
@@ -1002,6 +1041,8 @@ function BoardCard({
   onDuplicate,
   onMove,
   onAdvance,
+  onRefresh,
+  refreshing,
   lifting,
   quiet,
 }: {
@@ -1016,6 +1057,8 @@ function BoardCard({
   onDuplicate: () => void;
   onMove: (columnId: string) => void;
   onAdvance: () => void;
+  onRefresh?: () => void;
+  refreshing?: boolean;
   lifting?: boolean;
   quiet?: boolean;
 }): JSX.Element {
@@ -1038,6 +1081,8 @@ function BoardCard({
       onDuplicate={onDuplicate}
       onMove={onMove}
       onAdvance={onAdvance}
+      onRefresh={onRefresh}
+      refreshing={refreshing}
       dragging={lifting || isDragging}
       quiet={quiet}
       handle={{
@@ -1140,6 +1185,10 @@ export function SocialBoard({
   revision?: number;
 }): JSX.Element {
   const [cards, setCards] = useState<SocialCard[]>([]);
+  const [ideaStack, setIdeaStack] = useState<string[]>([]);
+  const [senseBusy, setSenseBusy] = useState(false);
+  const setIdeaPage = useHaloSenseIdeaPage();
+  const setIdeaBridge = useHaloSenseIdeaBridge();
   const columns = OPENING_COLUMNS;
   const [adding, setAdding] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(openCardId);
@@ -1234,6 +1283,14 @@ export function SocialBoard({
       cancelled = true;
     };
   }, [token, revision]);
+
+  useEffect(() => {
+    const onFocus = () => {
+      void load();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [load]);
 
   function openAdd(columnId: string) {
     const column = columns.find((item) => item.id === columnId);
@@ -1409,6 +1466,7 @@ export function SocialBoard({
     const column = columns.find((item) => item.id === columnId);
     const previous = cards.find((item) => item.id === id);
     if (!column || !previous) return false;
+    setIdeaStack((current) => leaveIdeaStack(current, id));
     const ticket = (moveTicket.current[id] ?? 0) + 1;
     moveTicket.current[id] = ticket;
     const leaving = cardNode(id);
@@ -1522,10 +1580,13 @@ export function SocialBoard({
       sort,
       orders[column.id]
     );
-    if (sort !== "latest") return ordered;
-    if (column.kind === "ready") return orderReady(ordered);
-    if (column.kind === "chosen") return orderChosen(ordered);
-    return ordered;
+    let ranked = ordered;
+    if (sort === "latest") {
+      if (column.kind === "ready") ranked = orderReady(ordered);
+      else if (column.kind === "chosen") ranked = orderChosen(ordered);
+    }
+    if (column.kind === "thoughts") return liftIdeaStack(ranked, ideaStack);
+    return ranked;
   }
 
   function overColumn(current: Lanes, overId: UniqueIdentifier): string | null {
@@ -1607,6 +1668,7 @@ export function SocialBoard({
     const sameOrder =
       next.length === resting.length && next.every((id, index) => id === resting[index]);
     if (drop === "stay" && sameOrder) return;
+    setIdeaStack((current) => leaveIdeaStack(current, card.id));
     setSorts((value) => ({ ...value, [target.id]: "free" }));
     setOrders((value) => ({ ...value, [target.id]: next }));
     setError(null);
@@ -1663,6 +1725,10 @@ export function SocialBoard({
   }
 
   const open = cards.find((card) => card.id === openId) ?? null;
+  useEffect(() => {
+    setIdeaPage(open?.stage === "thoughts");
+    return () => setIdeaPage(false);
+  }, [open?.stage, setIdeaPage]);
   const addingColumn = columns.find((column) => column.id === adding) ?? null;
   const expandedColumn = columns.find((column) => column.id === expanded) ?? null;
   const expandedView = expandedColumn ? viewFor(expandedColumn) : null;
@@ -1782,6 +1848,115 @@ export function SocialBoard({
     animation.oncancel = finish;
   }, [cards]);
 
+  function openCard(id: string): void {
+    setMadeId(null);
+    setOpenId(id);
+    setIdeaStack((current) => leaveIdeaStack(current, id));
+  }
+
+  async function placeIdeaCards(titles: string[]): Promise<void> {
+    if (titles.length === 0) return;
+    setSenseBusy(true);
+    setError(null);
+    const created: SocialCard[] = [];
+    try {
+      for (const title of titles) {
+        created.push(await createSocialCard(token, title, "thoughts"));
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not add the ideas");
+      if (created.length === 0) {
+        throw err instanceof Error ? err : new Error("Could not add the ideas");
+      }
+    } finally {
+      if (created.length > 0) {
+        setCards((current) => [...created, ...current]);
+        setIdeaStack((current) => pushIdeaStack(current, created.map((card) => card.id)));
+      }
+      setSenseBusy(false);
+    }
+  }
+
+  async function addIdeaTitles(count: number, steer: string): Promise<void> {
+    setSenseBusy(true);
+    setError(null);
+    try {
+      const result = await suggestHaloSenseTitles(token, {
+        count,
+        steer: steer || undefined,
+        titles: ideaAvoidTitles(cards, ideaStack),
+      });
+      setSenseBusy(false);
+      await placeIdeaCards(result.data.titles);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Halo Sense could not answer just now.");
+      setSenseBusy(false);
+    }
+  }
+
+  async function refreshIdeaTitle(id: string): Promise<void> {
+    if (!ideaStack.includes(id)) return;
+    setSenseBusy(true);
+    setError(null);
+    try {
+      const result = await suggestHaloSenseTitles(token, {
+        count: 1,
+        titles: ideaAvoidTitles(cards, ideaStack),
+      });
+      const title = result.data.titles[0];
+      if (!title) throw new Error("Halo Sense could not answer just now.");
+      const updated = await updateSocialCard(token, id, { title });
+      setCards((current) => current.map((item) => (item.id === id ? updated : item)));
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Halo Sense could not answer just now.");
+    } finally {
+      setSenseBusy(false);
+    }
+  }
+
+  async function undoIdeaTitles(): Promise<void> {
+    const ids = [...ideaStack];
+    if (ids.length === 0) return;
+    setSenseBusy(true);
+    setError(null);
+    const dropped: string[] = [];
+    try {
+      for (const id of ids) {
+        await deleteSocialCard(token, id);
+        dropped.push(id);
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not undo the ideas");
+    } finally {
+      if (dropped.length > 0) {
+        setCards((current) => current.filter((card) => !dropped.includes(card.id)));
+        setIdeaStack((current) => current.filter((id) => !dropped.includes(id)));
+      }
+      setSenseBusy(false);
+    }
+  }
+
+  const placeIdeaCardsRef = useRef(placeIdeaCards);
+  placeIdeaCardsRef.current = placeIdeaCards;
+
+  useEffect(() => {
+    if (!isHaloSenseEnabled()) return undefined;
+    setIdeaBridge({
+      titles: ideaAvoidTitles(cards, ideaStack),
+      add: (titles) => placeIdeaCardsRef.current(titles),
+    });
+    return () => setIdeaBridge(null);
+  }, [cards, ideaStack, setIdeaBridge]);
+
+  const senseControl = isHaloSenseEnabled() ? (
+    <IdeaTitleAdd
+      busy={senseBusy}
+      stackCount={ideaStack.length}
+      onGenerate={(count, steer) => void addIdeaTitles(count, steer)}
+      onUndo={() => void undoIdeaTitles()}
+    />
+  ) : null;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       {error && !addingColumn ? (
@@ -1864,6 +2039,7 @@ export function SocialBoard({
                     Close column
                   </button>
                 </div>
+                {showsIdeaSense(expandedColumn.kind) ? senseControl : null}
                 {selectionBar}
                 <div className="mt-3 flex flex-wrap gap-2">
                   {expandedColumn.kind === "ready" ? (
@@ -1974,10 +2150,13 @@ export function SocialBoard({
                                   columns={columns}
                                   selecting={picked !== null}
                                   picked={picked?.includes(card.id) ?? false}
-                                  onOpen={() => {
-                                    setMadeId(null);
-                                    setOpenId(card.id);
-                                  }}
+                                  onOpen={() => openCard(card.id)}
+                                  onRefresh={
+                                    showsIdeaSense(expandedColumn.kind) && ideaStack.includes(card.id)
+                                      ? () => void refreshIdeaTitle(card.id)
+                                      : undefined
+                                  }
+                                  refreshing={senseBusy}
                                   onToggle={() => togglePick(card.id)}
                                   onPick={() => startSelect(card.id)}
                                   onDelete={() => void removeCard(card.id)}
@@ -2064,6 +2243,7 @@ export function SocialBoard({
                     <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </div>
+                {showsIdeaSense(column.kind) ? senseControl : null}
                 {menuId === column.id ? (
                   <div className="space-y-2 border-t border-border/60 px-3 py-2">
                     {column.kind === "ready" ? (
@@ -2144,10 +2324,13 @@ export function SocialBoard({
                       picked={picked?.includes(card.id) ?? false}
                       lifting={draggingId === card.id}
                       quiet={flyingId === card.id}
-                      onOpen={() => {
-                        setMadeId(null);
-                        setOpenId(card.id);
-                      }}
+                      onOpen={() => openCard(card.id)}
+                      onRefresh={
+                        showsIdeaSense(column.kind) && ideaStack.includes(card.id)
+                          ? () => void refreshIdeaTitle(card.id)
+                          : undefined
+                      }
+                      refreshing={senseBusy}
                       onToggle={() => togglePick(card.id)}
                       onPick={() => startSelect(card.id)}
                       onDelete={() => void removeCard(card.id)}

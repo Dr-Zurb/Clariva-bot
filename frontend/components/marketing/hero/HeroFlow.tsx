@@ -37,6 +37,7 @@ const ARCH = "M10 104 Q50 -56 90 104";
 const STEPS: readonly {
   label: string;
   line: string;
+  detail?: string;
   icon: LucideIcon;
   drop: (typeof DROPS)[number];
   piece: FlowPiece;
@@ -72,6 +73,7 @@ const STEPS: readonly {
   {
     label: "Analysis",
     line: "See which post brought them",
+    detail: "Acne reel 31 bookings. Clinic tour 4. Fees and timings 1.",
     icon: BarChart3,
     drop: DROPS[4],
     piece: analysisPiece,
@@ -143,7 +145,11 @@ function Arch() {
             >
               <a
                 href="#how-it-works"
-                aria-label={`${step.label}. ${step.line}`}
+                aria-label={
+                  step.detail
+                    ? `${step.label}. ${step.line}. ${step.detail}`
+                    : `${step.label}. ${step.line}`
+                }
                 onClick={(event) => {
                   event.preventDefault();
                   openHowStep(index);
@@ -230,7 +236,11 @@ function Stack() {
           >
             <a
               href="#how-it-works"
-              aria-label={`${step.label}. ${step.line}`}
+              aria-label={
+                step.detail
+                  ? `${step.label}. ${step.line}. ${step.detail}`
+                  : `${step.label}. ${step.line}`
+              }
               onClick={(event) => {
                 event.preventDefault();
                 openHowStep(index);

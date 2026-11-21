@@ -10,7 +10,7 @@
 
 import type { NextFunction, Request, Response } from 'express';
 import { hasAnyStaffCapability } from '../auth/staff-capabilities';
-import { isStaffRole } from '../auth/staff-roles';
+import { isEditorRole, isStaffRole } from '../auth/staff-roles';
 import { findStaffLink } from '../services/clinic-staff-service';
 import { asyncHandler } from '../utils/async-handler';
 import { ForbiddenError, UnauthorizedError } from '../utils/errors';
@@ -24,6 +24,10 @@ export const resolveActingDoctor = asyncHandler(
 
     const correlationId = req.correlationId || 'unknown';
     const role = user.app_metadata?.role;
+
+    if (isEditorRole(role)) {
+      throw new ForbiddenError('Staff access is not permitted on this endpoint');
+    }
 
     if (!isStaffRole(role)) {
       req.actingDoctorId = user.id;

@@ -346,3 +346,41 @@ export const labExtractLimiter = rateLimit({
   legacyHeaders: false,
   skipSuccessfulRequests: false,
 });
+
+/**
+ * Halo Sense asks. Ten a minute per doctor. The key is the doctor id.
+ * The question is not read and not logged.
+ */
+export const lioraAskLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 10,
+  keyGenerator: (req: Request) => {
+    const userId = req.user?.id?.trim();
+    if (userId) return `liora:${userId}`;
+    return `liora:${ipKeyGenerator(req.ip || req.socket.remoteAddress || 'unknown', false)}`;
+  },
+  handler: async (req: Request, res: Response) => {
+    await logSecurityEvent(
+      req.correlationId || 'unknown',
+      req.user?.id,
+      'rate_limit_exceeded',
+      'medium',
+      req.ip,
+      'Halo Sense ask rate limit exceeded'
+    );
+    const error = new TooManyRequestsError('Too many asks. Wait a minute and try again.');
+    return res.status(429).json(
+      errorResponse(
+        {
+          code: 'TooManyRequestsError',
+          message: error.message,
+          statusCode: 429,
+        },
+        req
+      )
+    );
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: false,
+});

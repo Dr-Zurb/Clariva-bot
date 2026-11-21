@@ -7,7 +7,7 @@
  */
 
 import type { AuthUserLike } from "@/lib/auth/post-auth";
-import { isProfileCompleted, isReceptionistRole } from "@/lib/auth/post-auth";
+import { isEditorRole, isProfileCompleted, isReceptionistRole } from "@/lib/auth/post-auth";
 
 export type AuthGateResult = "allow" | { redirect: string };
 
@@ -22,16 +22,32 @@ export function resolveAuthGate(input: {
   const isDashboard = pathname.startsWith("/dashboard");
   const isAdmin = pathname.startsWith("/admin");
   const isDesk = pathname === "/desk" || pathname.startsWith("/desk/");
+  const isEditorHome = pathname === "/editor" || pathname.startsWith("/editor/");
 
   if (isCompleteProfile) {
     if (!user) return { redirect: "/login" };
+    if (isEditorRole(user)) return { redirect: "/editor" };
     if (isReceptionistRole(user)) return { redirect: "/desk" };
     if (isProfileCompleted(user)) return { redirect: "/dashboard" };
     return "allow";
   }
 
-  if ((isDashboard || isAdmin || isDesk) && !user) {
+  if ((isDashboard || isAdmin || isDesk || isEditorHome) && !user) {
     return { redirect: "/login" };
+  }
+
+  if (user && isEditorRole(user)) {
+    if (isEditorHome) return "allow";
+    if (isDashboard || isAdmin || isDesk) return { redirect: "/editor" };
+  }
+
+  if (isEditorHome && user && isReceptionistRole(user)) {
+    return { redirect: "/desk" };
+  }
+
+  if (isEditorHome && user) {
+    if (!isProfileCompleted(user)) return { redirect: "/complete-profile" };
+    return { redirect: "/dashboard" };
   }
 
   if (isDashboard && user && isReceptionistRole(user)) {

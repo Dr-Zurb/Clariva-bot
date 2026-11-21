@@ -3,11 +3,18 @@
  * The file goes to social-card-files. Visit documents are a different store.
  */
 
+import { listDoctorClinicStaff } from "@/lib/api";
 import { requireApiBaseUrl } from "@/lib/api-base";
 import { authorizedFetch } from "@/lib/auth/authorized-fetch";
 import { createClient } from "@/lib/supabase/client";
 
-export type SocialCardStage = "thoughts" | "chosen" | "making" | "ready" | "custom" | "posted";
+export type SocialCardStage =
+  | "thoughts"
+  | "chosen"
+  | "making"
+  | "ready"
+  | "custom"
+  | "posted";
 export type SocialCardFormat = "post" | "reel" | "story";
 export type SocialFileKind = "photo" | "video" | "audio" | "document";
 
@@ -50,9 +57,13 @@ export type SocialCardWords = {
   byHand?: boolean;
   /** A reminder for posting from the phone. It is not sent. */
   handNote?: string;
+  /** What the editor reads. It is not the note, and it is not posted. */
+  brief?: string;
 };
 
-export function postsByHand(words: SocialCardWords | null | undefined): boolean {
+export function postsByHand(
+  words: SocialCardWords | null | undefined
+): boolean {
   if (!words) return false;
   if (words.byHand) return true;
   return Boolean(words.music?.trim() || words.productTag?.trim());
@@ -84,6 +95,17 @@ export type SocialCard = {
   /** Display name while this Making card is handed over. */
   editorName: string | null;
   handoff: "with_editor" | null;
+  /** Whose turn a handed Making card is on. */
+  round?: {
+    holder: "doctor" | "editor";
+    since: string;
+    cut: number | null;
+    sent: number;
+    included: number | null;
+    extra: number;
+  } | null;
+  /** Lines from the other side after this side’s read time. */
+  unread?: number;
   publishError: string | null;
   instagramUrl: string | null;
   visitCount: number;
@@ -104,14 +126,19 @@ export type SocialCardPatch = {
   links?: { id: string; url: string }[];
   scheduledAt?: string | null;
   makeAt?: string | null;
-  editorName?: string | null;
+  editorStaffId?: string | null;
   postNow?: true;
   instagramUrl?: string;
   manualPosted?: true;
   columnId?: string;
 };
 
-export type SocialColumnKind = "thoughts" | "chosen" | "making" | "ready" | "custom";
+export type SocialColumnKind =
+  | "thoughts"
+  | "chosen"
+  | "making"
+  | "ready"
+  | "custom";
 
 export type SocialColumn = {
   id: string;
@@ -225,15 +252,32 @@ function canPost(file: File): boolean {
   if (kind !== "photo" && kind !== "video") return false;
   const ext = fileExtension(file.name);
   if (ext) return POSTABLE_EXT.has(ext);
-  return ["image/jpeg", "image/png", "image/webp", "video/mp4", "video/quicktime"].includes(file.type);
+  return [
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "video/mp4",
+    "video/quicktime",
+  ].includes(file.type);
 }
 
 function contentTypeFor(file: File): string {
-  if (PHOTO_TYPES.has(file.type) || VIDEO_TYPES.has(file.type) || AUDIO_TYPES.has(file.type) || DOCUMENT_TYPES.has(file.type)) {
+  if (
+    PHOTO_TYPES.has(file.type) ||
+    VIDEO_TYPES.has(file.type) ||
+    AUDIO_TYPES.has(file.type) ||
+    DOCUMENT_TYPES.has(file.type)
+  ) {
     return file.type === "audio/x-wav" ? "audio/wav" : file.type;
   }
   const ext = fileExtension(file.name);
-  return PHOTO_MIME[ext] || VIDEO_MIME[ext] || AUDIO_MIME[ext] || DOCUMENT_MIME[ext] || file.type;
+  return (
+    PHOTO_MIME[ext] ||
+    VIDEO_MIME[ext] ||
+    AUDIO_MIME[ext] ||
+    DOCUMENT_MIME[ext] ||
+    file.type
+  );
 }
 
 export function socialFileIssue(file: File, postable = false): string | null {
@@ -245,14 +289,17 @@ export function socialFileIssue(file: File, postable = false): string | null {
       : "Ready needs a photo or a video";
   }
   if (kind === "photo" && file.size > PHOTO_BYTES) return "Photo is over 10 MB";
-  if (kind === "video" && file.size > VIDEO_BYTES) return "Video is over 100 MB";
+  if (kind === "video" && file.size > VIDEO_BYTES)
+    return "Video is over 100 MB";
   if (kind === "audio" && file.size > AUDIO_BYTES) return "Audio is over 15 MB";
-  if (kind === "document" && file.size > DOCUMENT_BYTES) return "Document is over 10 MB";
+  if (kind === "document" && file.size > DOCUMENT_BYTES)
+    return "Document is over 10 MB";
   return null;
 }
 
 /** The file that goes on a post, reel, or story. A photo on a reel is held as a short video when it is sent. */
-export const CARD_FILE_ACCEPT = "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp,video/mp4,video/quicktime,.mp4,.mov";
+export const CARD_FILE_ACCEPT =
+  "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp,video/mp4,video/quicktime,.mp4,.mov";
 /** References on a post, reel, or story. Documents stay off these cards. */
 export const MEDIA_FILE_ACCEPT = "image/*,video/*";
 
@@ -260,17 +307,25 @@ export function cardFileAccept(_format: SocialCardFormat | ""): string {
   return CARD_FILE_ACCEPT;
 }
 
-export function cardFileIssue(file: File, _format: SocialCardFormat | ""): string | null {
+export function cardFileIssue(
+  file: File,
+  _format: SocialCardFormat | ""
+): string | null {
   const kind = socialFileKind(file);
   if (kind !== "photo" && kind !== "video") return "Use a photo or a video";
   if (!canPost(file)) return "Use a JPEG, PNG, WebP, MP4, or MOV";
   if (kind === "photo" && file.size > PHOTO_BYTES) return "Photo is over 10 MB";
-  if (kind === "video" && file.size > VIDEO_BYTES) return "Video is over 100 MB";
+  if (kind === "video" && file.size > VIDEO_BYTES)
+    return "Video is over 100 MB";
   return null;
 }
 
-export function referenceFileIssue(file: File, format: SocialCardFormat | ""): string | null {
-  if (format !== "post" && format !== "reel" && format !== "story") return socialFileIssue(file);
+export function referenceFileIssue(
+  file: File,
+  format: SocialCardFormat | ""
+): string | null {
+  if (format !== "post" && format !== "reel" && format !== "story")
+    return socialFileIssue(file);
   const kind = socialFileKind(file);
   if (kind !== "photo" && kind !== "video") return "Use a photo or a video";
   return socialFileIssue(file);
@@ -300,7 +355,9 @@ async function uploadBytes(
   const bucket = client.storage.from(BUCKET) as unknown as StorageHandle;
   const key = (client as unknown as { supabaseKey?: string }).supabaseKey;
   if (!bucket.url || !key) {
-    const { error } = await client.storage.from(BUCKET).uploadToSignedUrl(path, token, file);
+    const { error } = await client.storage
+      .from(BUCKET)
+      .uploadToSignedUrl(path, token, file);
     if (error) throw new Error("Could not upload the file");
     onProgress(1);
     return;
@@ -376,6 +433,260 @@ async function uploadFile(
   return minted.path;
 }
 
+export function uploadReviewStill(
+  token: string,
+  cardId: string,
+  file: File
+): Promise<string> {
+  return uploadFile(token, file, cardId);
+}
+
+export function listEditorCardThread(
+  token: string,
+  id: string,
+  after?: string
+): Promise<SocialCardThread> {
+  return socialRequest<{ turns: SocialCardTurn[]; reads?: SocialCardReads }>(
+    token,
+    turnsPath(`/api/v1/editor/cards/${id}/turns`, after)
+  ).then(asThread);
+}
+
+export function listEditorCardTurns(
+  token: string,
+  id: string,
+  after?: string
+): Promise<SocialCardTurn[]> {
+  return listEditorCardThread(token, id, after).then((data) => data.turns);
+}
+
+export function markEditorCardRead(token: string, id: string, at: string): Promise<void> {
+  return socialRequest(
+    token,
+    `/api/v1/editor/cards/${id}/read`,
+    { method: "POST", body: { at } }
+  ).then(() => undefined);
+}
+
+export function saveEditorCardFrameMarks(
+  token: string,
+  id: string,
+  turnId: string,
+  index: number,
+  stillMarks: SocialStillMarks | null
+): Promise<SocialCardTurn> {
+  return socialRequest<{ turn: SocialCardTurn }>(
+    token,
+    `/api/v1/editor/cards/${id}/turns/${turnId}`,
+    { method: "PATCH", body: { index, stillMarks } }
+  ).then((data) => data.turn);
+}
+
+export type SocialCardChange = {
+  id: string;
+  text: string;
+  by: "doctor" | "editor";
+  turnId: string | null;
+  atMs: number | null;
+  endMs: number | null;
+  stillIndex: number | null;
+  doneBy: "doctor" | "editor" | null;
+  doneAt: string | null;
+  cut: number | null;
+  /** Empty while the row is a draft. 0 is the brief. */
+  round?: number | null;
+  createdAt: string;
+};
+
+export type SocialCardTimelineStep = {
+  step: string;
+  number: number | null;
+  requested: boolean | null;
+  extra: boolean | null;
+  who: "doctor" | "editor";
+  when: string;
+  handoff: number;
+};
+
+function readChanges(token: string, path: string): Promise<SocialCardChange[]> {
+  return socialRequest<{ changes?: SocialCardChange[] }>(token, path).then(
+    (data) => data.changes ?? []
+  );
+}
+
+function postChange(
+  token: string,
+  path: string,
+  body: { text: string; turnId?: string }
+): Promise<SocialCardChange> {
+  return socialRequest<{ change: SocialCardChange }>(token, path, {
+    method: "POST",
+    body,
+  }).then((data) => data.change);
+}
+
+function patchChange(
+  token: string,
+  path: string,
+  body: { text: string } | { done: boolean }
+): Promise<SocialCardChange> {
+  return socialRequest<{ change: SocialCardChange }>(token, path, {
+    method: "PATCH",
+    body,
+  }).then((data) => data.change);
+}
+
+function deleteChange(token: string, path: string): Promise<void> {
+  return socialRequest(token, path, { method: "DELETE" }).then(() => undefined);
+}
+
+export function listEditorCardChanges(token: string, id: string): Promise<SocialCardChange[]> {
+  return readChanges(token, `/api/v1/editor/cards/${id}/changes`);
+}
+
+export function addEditorCardChange(
+  token: string,
+  id: string,
+  body: { text: string; turnId?: string }
+): Promise<SocialCardChange> {
+  return postChange(token, `/api/v1/editor/cards/${id}/changes`, body);
+}
+
+export function patchEditorCardChange(
+  token: string,
+  id: string,
+  changeId: string,
+  body: { text: string } | { done: boolean }
+): Promise<SocialCardChange> {
+  return patchChange(token, `/api/v1/editor/cards/${id}/changes/${changeId}`, body);
+}
+
+export function removeEditorCardChange(
+  token: string,
+  id: string,
+  changeId: string
+): Promise<void> {
+  return deleteChange(token, `/api/v1/editor/cards/${id}/changes/${changeId}`);
+}
+
+export function addEditorCardTurn(
+  token: string,
+  id: string,
+  body: {
+    text: string;
+    atMs?: number | null;
+    endMs?: number | null;
+    atIndex?: number | null;
+    marks?: SocialCardMark[];
+    scrapId?: string | null;
+    stillPath?: string | null;
+    stillMs?: number | null;
+    stillMarks?: SocialStillMarks | null;
+    stills?: {
+      stillPath: string;
+      stillMs: number;
+      stillMarks?: SocialStillMarks | null;
+    }[];
+  }
+): Promise<SocialCardTurn> {
+  return socialRequest<{ turn: SocialCardTurn }>(
+    token,
+    `/api/v1/editor/cards/${id}/turns`,
+    { method: "POST", body }
+  ).then((data) => data.turn);
+}
+
+export async function uploadEditorCardFile(
+  token: string,
+  cardId: string,
+  file: File
+): Promise<{ fileKind: SocialFileKind | null }> {
+  const issue = cardFileIssue(file, "reel");
+  if (issue) throw new Error(issue);
+  const minted = await socialRequest<{ path: string; token: string }>(
+    token,
+    `/api/v1/editor/cards/${cardId}/file/upload`,
+    { method: "POST", body: { contentType: contentTypeFor(file) } }
+  );
+  const { error } = await createClient()
+    .storage.from(BUCKET)
+    .uploadToSignedUrl(minted.path, minted.token, file);
+  if (error) throw new Error("Could not upload the file");
+  const saved = await socialRequest<{ card: { fileKind: SocialFileKind | null } }>(
+    token,
+    `/api/v1/editor/cards/${cardId}/file`,
+    { method: "POST", body: { path: minted.path } }
+  );
+  return { fileKind: saved.card.fileKind };
+}
+
+export async function saveEditorCard(
+  token: string,
+  id: string,
+  body: {
+    hook?: string;
+    script?: string;
+    caption?: string;
+    line?: string;
+    scheduledAt?: string | null;
+  }
+): Promise<void> {
+  await socialRequest(token, `/api/v1/editor/cards/${id}`, { method: "PATCH", body });
+}
+
+export function editorCardFileUrl(token: string, id: string): Promise<string> {
+  return loadMediaUrl(`editor-file:${id}`, token, () =>
+    socialRequest<{ downloadUrl: string }>(
+      token,
+      `/api/v1/editor/cards/${id}/file`
+    ).then((data) => data.downloadUrl)
+  );
+}
+
+export function editorCardScrapUrl(
+  token: string,
+  id: string,
+  scrapId: string
+): Promise<string> {
+  return loadMediaUrl(`editor-scrap:${id}:${scrapId}`, token, () =>
+    socialRequest<{ downloadUrl: string }>(
+      token,
+      `/api/v1/editor/cards/${id}/scraps/${scrapId}`
+    ).then((data) => data.downloadUrl)
+  );
+}
+
+export function editorCardFrameUrl(
+  token: string,
+  id: string,
+  frameId: string
+): Promise<string> {
+  return loadMediaUrl(`editor-frame:${id}:${frameId}`, token, () =>
+    socialRequest<{ downloadUrl: string }>(
+      token,
+      `/api/v1/editor/cards/${id}/frames/${frameId}`
+    ).then((data) => data.downloadUrl)
+  );
+}
+
+export async function uploadEditorReviewStill(
+  token: string,
+  cardId: string,
+  file: File
+): Promise<string> {
+  if (file.type !== "image/jpeg") throw new Error("Use a JPEG");
+  const minted = await socialRequest<{ path: string; token: string }>(
+    token,
+    `/api/v1/editor/cards/${cardId}/stills`,
+    { method: "POST", body: { contentType: "image/jpeg" } }
+  );
+  const { error } = await createClient()
+    .storage.from(BUCKET)
+    .uploadToSignedUrl(minted.path, minted.token, file);
+  if (error) throw new Error("Could not upload the file");
+  return minted.path;
+}
+
 export function listSocialCards(token: string): Promise<SocialCard[]> {
   return socialRequest<ListEnvelope>(token, "/api/v1/social/cards").then(
     (data) => data.cards
@@ -418,9 +729,20 @@ export type SocialAnalyticsReport = {
     conversion: SocialCountPair | null;
     posts: SocialCountPair;
   };
-  days: { date: string; posts: number; enquiries: number; bookings: number; views?: number | null }[];
+  days: {
+    date: string;
+    posts: number;
+    enquiries: number;
+    bookings: number;
+    views?: number | null;
+  }[];
   best: SocialAnalyticsPost[];
-  formats: { format: SocialCardFormat; posts: number; bookings: number; views?: number | null }[];
+  formats: {
+    format: SocialCardFormat;
+    posts: number;
+    bookings: number;
+    views?: number | null;
+  }[];
   instagram?: {
     tiles: SocialInstagramTiles;
   } | null;
@@ -439,16 +761,79 @@ export function getSocialAnalytics(
   to: string
 ): Promise<SocialAnalyticsReport> {
   const params = new URLSearchParams({ from, to });
-  return socialRequest<SocialAnalyticsReport>(token, `/api/v1/social/analytics?${params.toString()}`);
-}
-
-export function getSocialCardFileUrl(token: string, id: string): Promise<string> {
-  return socialRequest<{ downloadUrl: string }>(token, `/api/v1/social/cards/${id}/file`).then(
-    (data) => data.downloadUrl
+  return socialRequest<SocialAnalyticsReport>(
+    token,
+    `/api/v1/social/analytics?${params.toString()}`
   );
 }
 
-export function prepareSocialCardFile(token: string, file: File): Promise<string> {
+const FILE_URL_FRESH_MS = 50 * 60 * 1000;
+
+type CachedMediaUrl = { url: string; expiresAt: number; token: string };
+
+const mediaUrlCache = new Map<string, CachedMediaUrl>();
+const mediaUrlInflight = new Map<string, Promise<string>>();
+
+function loadMediaUrl(
+  key: string,
+  token: string,
+  load: () => Promise<string>
+): Promise<string> {
+  const hit = mediaUrlCache.get(key);
+  if (hit && hit.token === token && hit.expiresAt > Date.now()) {
+    return Promise.resolve(hit.url);
+  }
+  const pending = mediaUrlInflight.get(key);
+  if (pending) return pending;
+  const request = load()
+    .then((url) => {
+      mediaUrlCache.set(key, {
+        url,
+        token,
+        expiresAt: Date.now() + FILE_URL_FRESH_MS,
+      });
+      return url;
+    })
+    .finally(() => {
+      mediaUrlInflight.delete(key);
+    });
+  mediaUrlInflight.set(key, request);
+  return request;
+}
+
+/** Drop cached playback links after the card's file changes. */
+export function forgetSocialCardMedia(id: string): void {
+  const fileKey = `file:${id}`;
+  const scrapPrefix = `scrap:${id}:`;
+  const framePrefix = `frame:${id}:`;
+  for (const key of mediaUrlCache.keys()) {
+    if (key === fileKey || key.startsWith(scrapPrefix) || key.startsWith(framePrefix)) {
+      mediaUrlCache.delete(key);
+    }
+  }
+  for (const key of mediaUrlInflight.keys()) {
+    if (key === fileKey || key.startsWith(scrapPrefix) || key.startsWith(framePrefix)) {
+      mediaUrlInflight.delete(key);
+    }
+  }
+}
+
+export function getSocialCardFileUrl(
+  token: string,
+  id: string
+): Promise<string> {
+  return loadMediaUrl(`file:${id}`, token, () =>
+    socialRequest<{ downloadUrl: string }>(
+      token,
+      `/api/v1/social/cards/${id}/file`
+    ).then((data) => data.downloadUrl)
+  );
+}
+
+export function prepareSocialCardFile(
+  token: string,
+  file: File
+): Promise<string> {
   return uploadFile(token, file);
 }
 
@@ -456,7 +841,11 @@ export function createSocialCard(
   token: string,
   title: string,
   stage: Exclude<SocialCardStage, "posted" | "custom"> = "thoughts",
-  draft?: { words?: { note?: string }; sourceUrl?: string | null; filePath?: string },
+  draft?: {
+    words?: { note?: string };
+    sourceUrl?: string | null;
+    filePath?: string;
+  },
   options?: { keepalive?: boolean }
 ): Promise<SocialCard> {
   return socialRequest<CardEnvelope>(token, "/api/v1/social/cards", {
@@ -489,11 +878,27 @@ export async function createReadySocialCard(
   file: File
 ): Promise<SocialCard> {
   const filePath = await uploadFile(token, file);
-  const data = await socialRequest<CardEnvelope>(token, "/api/v1/social/cards", {
-    method: "POST",
-    body: { title, stage: "ready", filePath },
-  });
+  const data = await socialRequest<CardEnvelope>(
+    token,
+    "/api/v1/social/cards",
+    {
+      method: "POST",
+      body: { title, stage: "ready", filePath },
+    }
+  );
   return data.card;
+}
+
+export async function listHandoffEditors(
+  token: string
+): Promise<{ id: string; displayName: string; roundsIncluded: number | null }[]> {
+  const res = await listDoctorClinicStaff(token);
+  return res.data.items.flatMap((item) => {
+    if (item.role !== "editor" || item.status !== "active") return [];
+    const displayName = item.displayName?.trim();
+    if (!displayName) return [];
+    return [{ id: item.id, displayName, roundsIncluded: item.roundsIncluded ?? null }];
+  });
 }
 
 export function updateSocialCard(
@@ -507,30 +912,679 @@ export function updateSocialCard(
   }).then((data) => data.card);
 }
 
+export type SocialCardMark = {
+  atMs: number;
+  endMs: number | null;
+  atIndex: number;
+};
+
+/** A mark color is `#rrggbb`. Older notes used red, yellow, white, and black. */
+export type SocialMarkColor = string;
+
+/** A missing weight draws as medium. */
+export type StillWeight = "thin" | "medium" | "thick";
+
+export type SocialStillPoint = { x: number; y: number };
+
+export type MarkAuthor = "doctor" | "editor";
+
+export type SocialStillMark = { by?: MarkAuthor } & (
+  | {
+      type: "arrow";
+      color: SocialMarkColor;
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      head: boolean;
+      weight?: StillWeight;
+    }
+  | {
+      type: "circle" | "box" | "round" | "triangle";
+      color: SocialMarkColor;
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      weight?: StillWeight;
+    }
+  | {
+      type: "highlight";
+      color: SocialMarkColor;
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+    }
+  | {
+      type: "pen";
+      color: SocialMarkColor;
+      points: SocialStillPoint[];
+      weight?: StillWeight;
+    }
+  | {
+      type: "text";
+      color: SocialMarkColor;
+      x: number;
+      y: number;
+      size: number;
+      text: string;
+      angle?: number;
+      bold?: boolean;
+      highlight?: boolean;
+    }
+);
+
+export type SocialStillMarks = { marks: SocialStillMark[] };
+
+export type SocialCardStill = {
+  url: string;
+  ms: number;
+  marks: SocialStillMarks | null;
+};
+
+export type SocialCardReads = {
+  doctor: string | null;
+  editor: string | null;
+};
+
+export type SocialCardThread = {
+  turns: SocialCardTurn[];
+  reads: SocialCardReads;
+};
+
+const EMPTY_READS: SocialCardReads = { doctor: null, editor: null };
+
+function asThread(data: { turns: SocialCardTurn[]; reads?: SocialCardReads }): SocialCardThread {
+  return { turns: data.turns ?? [], reads: data.reads ?? EMPTY_READS };
+}
+
 export type SocialCardTurn = {
   id: string;
   text: string;
   atMs: number | null;
   endMs: number | null;
+  atIndex?: number | null;
+  marks?: SocialCardMark[];
   scrapId: string | null;
+  stillUrl?: string | null;
+  stillMs?: number | null;
+  stillMarks?: SocialStillMarks | null;
+  stills?: SocialCardStill[];
   createdAt: string;
+  writer?: "doctor" | "editor";
+  cut?: number | null;
 };
 
-export function listSocialCardTurns(token: string, id: string): Promise<SocialCardTurn[]> {
-  return socialRequest<{ turns: SocialCardTurn[] }>(token, `/api/v1/social/cards/${id}/turns`).then(
-    (data) => data.turns
-  );
+export function listSocialCardChanges(token: string, id: string): Promise<SocialCardChange[]> {
+  return readChanges(token, `/api/v1/social/cards/${id}/changes`);
+}
+
+export function sendSocialCardRound(
+  token: string,
+  id: string,
+  extra = false
+): Promise<SocialCard> {
+  return socialRequest<{ card: SocialCard }>(token, `/api/v1/social/cards/${id}/rounds`, {
+    method: "POST",
+    body: extra ? { extra: true } : {},
+  }).then((data) => data.card);
+}
+
+export function listSocialCardTimeline(
+  token: string,
+  id: string
+): Promise<SocialCardTimelineStep[]> {
+  return socialRequest<{ steps?: SocialCardTimelineStep[] }>(
+    token,
+    `/api/v1/social/cards/${id}/timeline`
+  ).then((data) => data.steps ?? []);
+}
+
+export function listEditorCardTimeline(
+  token: string,
+  id: string
+): Promise<SocialCardTimelineStep[]> {
+  return socialRequest<{ steps?: SocialCardTimelineStep[] }>(
+    token,
+    `/api/v1/editor/cards/${id}/timeline`
+  ).then((data) => data.steps ?? []);
+}
+
+export function addSocialCardChange(
+  token: string,
+  id: string,
+  body: { text: string; turnId?: string }
+): Promise<SocialCardChange> {
+  return postChange(token, `/api/v1/social/cards/${id}/changes`, body);
+}
+
+export function patchSocialCardChange(
+  token: string,
+  id: string,
+  changeId: string,
+  body: { text: string } | { done: boolean }
+): Promise<SocialCardChange> {
+  return patchChange(token, `/api/v1/social/cards/${id}/changes/${changeId}`, body);
+}
+
+export function removeSocialCardChange(
+  token: string,
+  id: string,
+  changeId: string
+): Promise<void> {
+  return deleteChange(token, `/api/v1/social/cards/${id}/changes/${changeId}`);
+}
+
+export function listSocialCardThread(
+  token: string,
+  id: string,
+  after?: string
+): Promise<SocialCardThread> {
+  return socialRequest<{ turns: SocialCardTurn[]; reads?: SocialCardReads }>(
+    token,
+    turnsPath(`/api/v1/social/cards/${id}/turns`, after)
+  ).then(asThread);
+}
+
+export function listSocialCardTurns(
+  token: string,
+  id: string,
+  after?: string
+): Promise<SocialCardTurn[]> {
+  return listSocialCardThread(token, id, after).then((data) => data.turns);
+}
+
+export function markSocialCardRead(token: string, id: string, at: string): Promise<void> {
+  return socialRequest(
+    token,
+    `/api/v1/social/cards/${id}/read`,
+    { method: "POST", body: { at } }
+  ).then(() => undefined);
+}
+
+function turnsPath(path: string, after?: string): string {
+  if (!after) return path;
+  return `${path}?after=${encodeURIComponent(after)}`;
+}
+
+const TURN_CARD_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Wait before joining the live channel again. The last step is the cap. */
+const TURN_RECONNECT_MS = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000];
+
+export type ReviewLiveStatus = "live" | "connecting" | "off";
+
+type WatchTurnsOptions = {
+  /** The sheet's login, used when the browser session is not ready yet. */
+  token?: string;
+  onStatus?: (status: ReviewLiveStatus) => void;
+};
+
+/**
+ * Wakes the open sheet when a line is saved. The bubble still comes from
+ * the list API, which signs the frames. The login is on the socket before
+ * the join. A bad id does not subscribe.
+ */
+export function watchSocialCardTurns(
+  cardId: string,
+  onWake: (reason?: "marks" | "changes" | "rounds") => void,
+  options?: WatchTurnsOptions
+): () => void {
+  if (!TURN_CARD_ID.test(cardId)) return () => undefined;
+
+  let stopped = false;
+  let generation = 0;
+  let attempt = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let client: ReturnType<typeof createClient> | null = null;
+  let channel: ReturnType<ReturnType<typeof createClient>["channel"]> | null = null;
+
+  const report = (status: ReviewLiveStatus) => {
+    if (!stopped) options?.onStatus?.(status);
+  };
+
+  const clearTimer = () => {
+    if (timer == null) return;
+    clearTimeout(timer);
+    timer = null;
+  };
+
+  const schedule = () => {
+    if (stopped) return;
+    report("connecting");
+    const wait = TURN_RECONNECT_MS[Math.min(attempt, TURN_RECONNECT_MS.length - 1)] ?? 30_000;
+    attempt += 1;
+    clearTimer();
+    timer = setTimeout(() => {
+      timer = null;
+      void join();
+    }, wait);
+  };
+
+  const join = async () => {
+    if (stopped) return;
+    const mine = ++generation;
+    const previous = channel;
+    channel = null;
+    if (previous && client) void client.removeChannel(previous);
+    report("connecting");
+    if (!client) {
+      try {
+        client = createClient();
+      } catch {
+        report("off");
+        return;
+      }
+    }
+    const live = client;
+    let access: string | null = null;
+    try {
+      const { data } = await live.auth.getSession();
+      access = data.session?.access_token ?? null;
+    } catch {
+      access = null;
+    }
+    if (!access) access = options?.token ?? null;
+    if (stopped || mine !== generation) return;
+    if (!access) {
+      report("off");
+      return;
+    }
+    try {
+      // The shared browser client already forwards a refreshed login.
+      await live.realtime.setAuth(access);
+    } catch {
+      if (stopped || mine !== generation) return;
+      schedule();
+      return;
+    }
+    if (stopped || mine !== generation) return;
+    const nonce =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `${Date.now()}`;
+    let failed = false;
+    const wake = (reason?: "marks" | "changes" | "rounds") => {
+      if (stopped || mine !== generation) return;
+      onWake(reason);
+    };
+    const next = live
+      .channel(`social-card-turns:${cardId}:${nonce}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "social_card_turns",
+          filter: `card_id=eq.${cardId}`,
+        },
+        () => wake()
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "social_card_turns",
+          filter: `card_id=eq.${cardId}`,
+        },
+        () => wake("marks")
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "social_card_reads",
+          filter: `card_id=eq.${cardId}`,
+        },
+        () => wake()
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "social_card_changes",
+          filter: `card_id=eq.${cardId}`,
+        },
+        () => wake("changes")
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "social_card_timeline",
+          filter: `card_id=eq.${cardId}`,
+        },
+        () => wake("rounds")
+      );
+    next.subscribe((status: string) => {
+      if (stopped || mine !== generation) return;
+      if (status === "SUBSCRIBED") {
+        attempt = 0;
+        report("live");
+        onWake();
+        return;
+      }
+      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+        failed = true;
+        generation += 1;
+        channel = null;
+        void live.removeChannel(next);
+        schedule();
+      }
+    });
+    if (stopped || mine !== generation || failed) {
+      if (!failed) void live.removeChannel(next);
+      return;
+    }
+    channel = next;
+  };
+
+  void join();
+
+  return () => {
+    stopped = true;
+    generation += 1;
+    clearTimer();
+    const current = channel;
+    channel = null;
+    if (current && client) void client.removeChannel(current);
+  };
+}
+
+export type ReviewReply = { cardId: string; writer: "doctor" | "editor" };
+
+/**
+ * One live connection for the whole tab. Wakes when the other person
+ * saves a line. The words on the pushed row are ignored.
+ */
+export function watchReviewReplies(
+  viewer: "doctor" | "editor",
+  onLine: (reply: ReviewReply) => void,
+  options?: { token?: string }
+): () => void {
+  let stopped = false;
+  let generation = 0;
+  let attempt = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let client: ReturnType<typeof createClient> | null = null;
+  let channel: ReturnType<ReturnType<typeof createClient>["channel"]> | null = null;
+  const other = viewer === "doctor" ? "editor" : "doctor";
+
+  const clearTimer = () => {
+    if (timer == null) return;
+    clearTimeout(timer);
+    timer = null;
+  };
+
+  const schedule = () => {
+    if (stopped) return;
+    const wait = TURN_RECONNECT_MS[Math.min(attempt, TURN_RECONNECT_MS.length - 1)] ?? 30_000;
+    attempt += 1;
+    clearTimer();
+    timer = setTimeout(() => {
+      timer = null;
+      void join();
+    }, wait);
+  };
+
+  const join = async () => {
+    if (stopped) return;
+    const mine = ++generation;
+    const previous = channel;
+    channel = null;
+    if (previous && client) void client.removeChannel(previous);
+    if (!client) {
+      try {
+        client = createClient();
+      } catch {
+        return;
+      }
+    }
+    const live = client;
+    let access: string | null = null;
+    try {
+      const { data } = await live.auth.getSession();
+      access = data.session?.access_token ?? null;
+    } catch {
+      access = null;
+    }
+    if (!access) access = options?.token ?? null;
+    if (stopped || mine !== generation) return;
+    if (!access) return;
+    try {
+      await live.realtime.setAuth(access);
+    } catch {
+      if (stopped || mine !== generation) return;
+      schedule();
+      return;
+    }
+    if (stopped || mine !== generation) return;
+    const nonce =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `${Date.now()}`;
+    let failed = false;
+    const next = live.channel(`social-card-replies:${viewer}:${nonce}`).on(
+      "postgres_changes",
+      {
+        event: "INSERT",
+        schema: "public",
+        table: "social_card_turns",
+        filter: `writer=eq.${other}`,
+      },
+      (payload: { new?: { card_id?: string; writer?: string | null } }) => {
+        if (stopped || mine !== generation) return;
+        const cardId = payload.new?.card_id;
+        const writer = payload.new?.writer === "editor" ? "editor" : "doctor";
+        if (!cardId || writer === viewer) return;
+        onLine({ cardId, writer });
+      }
+    );
+    next.subscribe((status: string) => {
+      if (stopped || mine !== generation) return;
+      if (status === "SUBSCRIBED") {
+        attempt = 0;
+        return;
+      }
+      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+        failed = true;
+        generation += 1;
+        channel = null;
+        void live.removeChannel(next);
+        schedule();
+      }
+    });
+    if (stopped || mine !== generation || failed) {
+      if (!failed) void live.removeChannel(next);
+      return;
+    }
+    channel = next;
+  };
+
+  void join();
+
+  return () => {
+    stopped = true;
+    generation += 1;
+    clearTimer();
+    const current = channel;
+    channel = null;
+    if (current && client) void client.removeChannel(current);
+  };
+}
+
+export type CardPingKind = "file" | "words" | "handoff" | "stage";
+export type CardPing = { cardId: string; kind: CardPingKind };
+
+/**
+ * Wakes one open sheet when that card changes. The pushed row is not shown.
+ * A bad id does not subscribe.
+ */
+export function watchSocialCardPings(
+  cardId: string,
+  onPing: (ping: CardPing) => void,
+  options?: { token?: string }
+): () => void {
+  if (!TURN_CARD_ID.test(cardId)) return () => undefined;
+
+  let stopped = false;
+  let generation = 0;
+  let attempt = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let client: ReturnType<typeof createClient> | null = null;
+  let channel: ReturnType<ReturnType<typeof createClient>["channel"]> | null = null;
+
+  const clearTimer = () => {
+    if (timer == null) return;
+    clearTimeout(timer);
+    timer = null;
+  };
+
+  const schedule = () => {
+    if (stopped) return;
+    const wait = TURN_RECONNECT_MS[Math.min(attempt, TURN_RECONNECT_MS.length - 1)] ?? 30_000;
+    attempt += 1;
+    clearTimer();
+    timer = setTimeout(() => {
+      timer = null;
+      void join();
+    }, wait);
+  };
+
+  const join = async () => {
+    if (stopped) return;
+    const mine = ++generation;
+    const previous = channel;
+    channel = null;
+    if (previous && client) void client.removeChannel(previous);
+    if (!client) {
+      try {
+        client = createClient();
+      } catch {
+        return;
+      }
+    }
+    const live = client;
+    let access: string | null = null;
+    try {
+      const { data } = await live.auth.getSession();
+      access = data.session?.access_token ?? null;
+    } catch {
+      access = null;
+    }
+    if (!access) access = options?.token ?? null;
+    if (stopped || mine !== generation) return;
+    if (!access) return;
+    try {
+      await live.realtime.setAuth(access);
+    } catch {
+      if (stopped || mine !== generation) return;
+      schedule();
+      return;
+    }
+    if (stopped || mine !== generation) return;
+    const nonce =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `${Date.now()}`;
+    let failed = false;
+    const next = live.channel(`social-card-pings:${nonce}`).on(
+      "postgres_changes",
+      {
+        event: "INSERT",
+        schema: "public",
+        table: "social_card_pings",
+        filter: `card_id=eq.${cardId}`,
+      },
+      (payload: { new?: { card_id?: string; kind?: string; text?: string; path?: string } }) => {
+        if (stopped || mine !== generation) return;
+        const kind = payload.new?.kind;
+        if (kind !== "file" && kind !== "words" && kind !== "handoff" && kind !== "stage") return;
+        if (payload.new?.card_id !== cardId) return;
+        onPing({ cardId, kind });
+      }
+    );
+    next.subscribe((status: string) => {
+      if (stopped || mine !== generation) return;
+      if (status === "SUBSCRIBED") {
+        attempt = 0;
+        return;
+      }
+      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+        failed = true;
+        generation += 1;
+        channel = null;
+        void live.removeChannel(next);
+        schedule();
+      }
+    });
+    if (stopped || mine !== generation || failed) {
+      if (!failed) void live.removeChannel(next);
+      return;
+    }
+    channel = next;
+  };
+
+  void join();
+
+  return () => {
+    stopped = true;
+    generation += 1;
+    clearTimer();
+    const current = channel;
+    channel = null;
+    if (current && client) void client.removeChannel(current);
+  };
+}
+
+export function saveSocialCardFrameMarks(
+  token: string,
+  id: string,
+  turnId: string,
+  index: number,
+  stillMarks: SocialStillMarks | null
+): Promise<SocialCardTurn> {
+  return socialRequest<{ turn: SocialCardTurn }>(
+    token,
+    `/api/v1/social/cards/${id}/turns/${turnId}`,
+    { method: "PATCH", body: { index, stillMarks } }
+  ).then((data) => data.turn);
 }
 
 export function addSocialCardTurn(
   token: string,
   id: string,
-  body: { text: string; atMs?: number | null; endMs?: number | null; scrapId?: string | null }
+  body: {
+    text: string;
+    atMs?: number | null;
+    endMs?: number | null;
+    atIndex?: number | null;
+    marks?: SocialCardMark[];
+    scrapId?: string | null;
+    stillPath?: string | null;
+    stillMs?: number | null;
+    stillMarks?: SocialStillMarks | null;
+    stills?: {
+      stillPath: string;
+      stillMs: number;
+      stillMarks?: SocialStillMarks | null;
+    }[];
+  }
 ): Promise<SocialCardTurn> {
-  return socialRequest<{ turn: SocialCardTurn }>(token, `/api/v1/social/cards/${id}/turns`, {
-    method: "POST",
-    body,
-  }).then((data) => data.turn);
+  return socialRequest<{ turn: SocialCardTurn }>(
+    token,
+    `/api/v1/social/cards/${id}/turns`,
+    {
+      method: "POST",
+      body,
+    }
+  ).then((data) => data.turn);
 }
 
 export function moveSocialCard(
@@ -550,16 +1604,24 @@ export function moveSocialCardToColumn(
 }
 
 export function listSocialColumns(token: string): Promise<SocialColumn[]> {
-  return socialRequest<{ columns: SocialColumn[] }>(token, "/api/v1/social/columns").then(
-    (data) => data.columns
-  );
+  return socialRequest<{ columns: SocialColumn[] }>(
+    token,
+    "/api/v1/social/columns"
+  ).then((data) => data.columns);
 }
 
-export function createSocialColumn(token: string, name: string): Promise<SocialColumn> {
-  return socialRequest<{ column: SocialColumn }>(token, "/api/v1/social/columns", {
-    method: "POST",
-    body: { name },
-  }).then((data) => data.column);
+export function createSocialColumn(
+  token: string,
+  name: string
+): Promise<SocialColumn> {
+  return socialRequest<{ column: SocialColumn }>(
+    token,
+    "/api/v1/social/columns",
+    {
+      method: "POST",
+      body: { name },
+    }
+  ).then((data) => data.column);
 }
 
 export function renameSocialColumn(
@@ -567,10 +1629,14 @@ export function renameSocialColumn(
   id: string,
   name: string
 ): Promise<SocialColumn> {
-  return socialRequest<{ column: SocialColumn }>(token, `/api/v1/social/columns/${id}`, {
-    method: "PATCH",
-    body: { name },
-  }).then((data) => data.column);
+  return socialRequest<{ column: SocialColumn }>(
+    token,
+    `/api/v1/social/columns/${id}`,
+    {
+      method: "PATCH",
+      body: { name },
+    }
+  ).then((data) => data.column);
 }
 
 export function deleteSocialColumn(token: string, id: string): Promise<void> {
@@ -591,10 +1657,17 @@ export function listSocialBin(token: string): Promise<SocialCard[]> {
   );
 }
 
-export function restoreSocialCard(token: string, id: string): Promise<SocialCard> {
-  return socialRequest<CardEnvelope>(token, `/api/v1/social/cards/${id}/restore`, {
-    method: "POST",
-  }).then((data) => data.card);
+export function restoreSocialCard(
+  token: string,
+  id: string
+): Promise<SocialCard> {
+  return socialRequest<CardEnvelope>(
+    token,
+    `/api/v1/social/cards/${id}/restore`,
+    {
+      method: "POST",
+    }
+  ).then((data) => data.card);
 }
 
 export function purgeSocialCard(token: string, id: string): Promise<void> {
@@ -609,10 +1682,17 @@ export function emptySocialBin(token: string): Promise<void> {
   }).then(() => undefined);
 }
 
-export function duplicateSocialCard(token: string, id: string): Promise<SocialCard> {
-  return socialRequest<CardEnvelope>(token, `/api/v1/social/cards/${id}/duplicate`, {
-    method: "POST",
-  }).then((data) => data.card);
+export function duplicateSocialCard(
+  token: string,
+  id: string
+): Promise<SocialCard> {
+  return socialRequest<CardEnvelope>(
+    token,
+    `/api/v1/social/cards/${id}/duplicate`,
+    {
+      method: "POST",
+    }
+  ).then((data) => data.card);
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -630,24 +1710,42 @@ export async function addSocialCardScrap(
   onProgress?: (ratio: number) => void
 ): Promise<SocialScrap> {
   const path = await uploadFile(token, file, id, onProgress);
-  const data = await socialRequest<{ scrap: SocialScrap }>(token, `/api/v1/social/cards/${id}/scraps`, {
-    method: "POST",
-    body: { path },
-  });
+  const data = await socialRequest<{ scrap: SocialScrap }>(
+    token,
+    `/api/v1/social/cards/${id}/scraps`,
+    {
+      method: "POST",
+      body: { path },
+    }
+  );
   return data.scrap;
 }
 
-export function removeSocialCardScrap(token: string, id: string, scrapId: string): Promise<void> {
-  return socialRequest<unknown>(token, `/api/v1/social/cards/${id}/scraps/${scrapId}`, {
-    method: "DELETE",
-  }).then(() => undefined);
+export function removeSocialCardScrap(
+  token: string,
+  id: string,
+  scrapId: string
+): Promise<void> {
+  return socialRequest<unknown>(
+    token,
+    `/api/v1/social/cards/${id}/scraps/${scrapId}`,
+    {
+      method: "DELETE",
+    }
+  ).then(() => undefined);
 }
 
-export function getSocialCardScrapUrl(token: string, id: string, scrapId: string): Promise<string> {
-  return socialRequest<{ downloadUrl: string }>(
-    token,
-    `/api/v1/social/cards/${id}/scraps/${scrapId}`
-  ).then((data) => data.downloadUrl);
+export function getSocialCardScrapUrl(
+  token: string,
+  id: string,
+  scrapId: string
+): Promise<string> {
+  return loadMediaUrl(`scrap:${id}:${scrapId}`, token, () =>
+    socialRequest<{ downloadUrl: string }>(
+      token,
+      `/api/v1/social/cards/${id}/scraps/${scrapId}`
+    ).then((data) => data.downloadUrl)
+  );
 }
 
 export async function addSocialCardFrame(
@@ -656,31 +1754,57 @@ export async function addSocialCardFrame(
   file: File
 ): Promise<SocialCard> {
   const path = await uploadFile(token, file, id);
-  const data = await socialRequest<CardEnvelope>(token, `/api/v1/social/cards/${id}/frames`, {
-    method: "POST",
-    body: { path },
-  });
+  const data = await socialRequest<CardEnvelope>(
+    token,
+    `/api/v1/social/cards/${id}/frames`,
+    {
+      method: "POST",
+      body: { path },
+    }
+  );
   return data.card;
 }
 
-export function removeSocialCardFrame(token: string, id: string, frameId: string): Promise<SocialCard> {
-  return socialRequest<CardEnvelope>(token, `/api/v1/social/cards/${id}/frames/${frameId}`, {
-    method: "DELETE",
-  }).then((data) => data.card);
-}
-
-export function orderSocialCardFrames(token: string, id: string, ids: string[]): Promise<SocialCard> {
-  return socialRequest<CardEnvelope>(token, `/api/v1/social/cards/${id}/frames/order`, {
-    method: "PUT",
-    body: { ids },
-  }).then((data) => data.card);
-}
-
-export function getSocialCardFrameUrl(token: string, id: string, frameId: string): Promise<string> {
-  return socialRequest<{ downloadUrl: string }>(
+export function removeSocialCardFrame(
+  token: string,
+  id: string,
+  frameId: string
+): Promise<SocialCard> {
+  return socialRequest<CardEnvelope>(
     token,
-    `/api/v1/social/cards/${id}/frames/${frameId}`
-  ).then((data) => data.downloadUrl);
+    `/api/v1/social/cards/${id}/frames/${frameId}`,
+    {
+      method: "DELETE",
+    }
+  ).then((data) => data.card);
+}
+
+export function orderSocialCardFrames(
+  token: string,
+  id: string,
+  ids: string[]
+): Promise<SocialCard> {
+  return socialRequest<CardEnvelope>(
+    token,
+    `/api/v1/social/cards/${id}/frames/order`,
+    {
+      method: "PUT",
+      body: { ids },
+    }
+  ).then((data) => data.card);
+}
+
+export function getSocialCardFrameUrl(
+  token: string,
+  id: string,
+  frameId: string
+): Promise<string> {
+  return loadMediaUrl(`frame:${id}:${frameId}`, token, () =>
+    socialRequest<{ downloadUrl: string }>(
+      token,
+      `/api/v1/social/cards/${id}/frames/${frameId}`
+    ).then((data) => data.downloadUrl)
+  );
 }
 
 export async function attachSocialCardFile(
@@ -694,13 +1818,21 @@ export async function attachSocialCardFile(
     `/api/v1/social/cards/${id}/file`,
     { method: "POST", body: { path } }
   );
+  forgetSocialCardMedia(id);
   return data.card;
 }
 
-export function reuseSocialCard(token: string, id: string): Promise<SocialCard> {
-  return socialRequest<CardEnvelope>(token, `/api/v1/social/cards/${id}/reuse`, {
-    method: "POST",
-  }).then((data) => data.card);
+export function reuseSocialCard(
+  token: string,
+  id: string
+): Promise<SocialCard> {
+  return socialRequest<CardEnvelope>(
+    token,
+    `/api/v1/social/cards/${id}/reuse`,
+    {
+      method: "POST",
+    }
+  ).then((data) => data.card);
 }
 
 export function removeSocialCardFile(
@@ -709,5 +1841,8 @@ export function removeSocialCardFile(
 ): Promise<SocialCard> {
   return socialRequest<CardEnvelope>(token, `/api/v1/social/cards/${id}/file`, {
     method: "DELETE",
-  }).then((data) => data.card);
+  }).then((data) => {
+    forgetSocialCardMedia(id);
+    return data.card;
+  });
 }

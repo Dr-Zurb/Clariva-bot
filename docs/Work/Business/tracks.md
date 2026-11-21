@@ -25,15 +25,15 @@ The single place I look when planning a week. If a thread isn't here, it doesn't
 | L10 | Meta platform-action clause | `NEXT` | Send the L10 draft below to ⟨attorney⟩ — briefing points only; counsel writes the clause |
 | M1 | Meta — data deletion callback | `ACTIVE` | Optional Send Request if this Facebook account ever connected Halo Aid |
 | M2 | Meta — business verification | `PARKED` | Later: open WhatsApp “needs more information” |
-| M3 | Meta — app review submission | `WAITING` | When Meta replies, paste the result here. Same gap as last time: morning of Thu 12 Nov. Meta’s own window ends Wed 18 Nov. Until then leave @halo.aid connected and the two test posts up |
-| M4 | Meta — post-review account canary | `PARKED` | Do not start — 22 Oct healthcare rejection, no canary |
+| M3 | Meta — app review submission | `NEXT` | On @halo.aid, Post for me one non-medical card with a first comment, then open its analytics — before Sat 12 Dec |
+| M4 | Meta — post-review account canary | `PARKED` | Do not start — messaging still refused (22 Oct). The 14 Nov pass is publish, insights, and comments |
 | P1 | Desk / receptionist | `ACTIVE` | Review history-link spec; promote p1; then Opus `hl-01` |
 | P2 | Cockpit / EHR | `PARKED` | — |
 | P3 | Bot / messaging | `PARKED` | — |
 | P4 | Billing + usage metering | `PARKED` | — |
 | G1 | First paying clinic | `PARKED` | — |
 | G2 | Pricing | `NEXT` | Read the 3 Nov pricing note and pick the sheet. The site is unchanged |
-| G3 | Cost-cut stack (Gate 1) | `ACTIVE` | Put both step-7 flags on the live server, then one live consult, then disable the Twilio compose hook |
+| G3 | Cost-cut stack (Gate 1) | `ACTIVE` | Hook is off. Watch the next consult transcribe, and that the first play says the recording is being prepared |
 | O1 | `capture/inbox.md` has gone feral | `NEXT` | Triage the 375 lines into `capture/features/` |
 | O2 | Cursor subscription (discount + cancel code) | `WAITING` | 30 Sep 2026: resubscribe at $118 on kivshophelpdesk@gmail.com |
 
@@ -251,27 +251,31 @@ Same Security Centre screen still shows **WhatsApp needs more information**. Not
 
 **Next action:** Later — open WhatsApp “needs more information” / View details.
 
-### M3 · App review submission — `WAITING`
-**Submitted Thu 29 Oct 2026, 21:56 IST.** Dashboard status: Review in progress. Meta says most submissions are reviewed within 20 days, which is **Wed 18 Nov 2026**.
+### M3 · App review submission — `NEXT`
+**Approved.** Previous-submissions row: **Sat 14 Nov 2026, 12:28 IST**. Noticed **Sun 15 Nov**. Dashboard copy: “Submission approved. Our review is complete and your requests and app settings were approved.” The open submission box is empty (“Not submitted”). Each row says “In 1 use case”.
 
-The last App Review took just under 14 days: sent Thu 8 Oct 2026, 19:14 IST, result on the dashboard Thu 22 Oct 2026, 07:59 IST. The same gap from this submission lands on the morning of **Thu 12 Nov 2026**. That file came back as a refusal, so 12 Nov is the matching date, not a promise.
+Sent **Thu 29 Oct 2026, 21:56 IST**. Meta’s 20-day window ran to **Wed 18 Nov**. This landed inside it.
 
-New requests:
+| Permission | Result |
+|---|---|
+| `instagram_business_content_publish` | Approved |
+| `instagram_business_manage_insights` | Approved |
+| `instagram_business_manage_comments` | Approved |
+| `instagram_business_basic` | Renewed |
+| `instagram_basic` | Renewed |
 
-- `instagram_business_content_publish`
-- `instagram_business_manage_insights`
-- `instagram_business_manage_comments`
+`instagram_business_manage_messages` was not on this file. It stays **Not approved** (22 Oct, Developer Policy 5.7.5). Leave **Request again** unclicked. Do not start M4.
 
-Existing access for renewal: `instagram_business_basic`, `instagram_basic`.
-
-`instagram_business_manage_messages` is not on this submission. Leave **Request again** unclicked.
-
-The Halo Aid test account stays connected as @halo.aid. Leave these posts up until Meta replies:
+The hold on the two test posts is over. They can stay:
 
 - First comment: https://www.instagram.com/p/DfFPssVGnM7/
 - Comments turned off: https://www.instagram.com/p/DfFPOXamhNm/
 
-**Next action:** When Meta replies, paste the result here. Until then do not disconnect @halo.aid.
+Platform Terms can suspend a permission unused for 28 days (noted further down). From the 14 Nov row, that mark is **Sat 12 Dec 2026**.
+
+**Next action:** On @halo.aid, send one non-medical Ready card with Post for me, including the first comment, then open that card’s analytics. One sitting. That uses publish, comments, and insights.
+
+**Submitted Thu 29 Oct 2026, 21:56 IST.** While it was in review, Meta’s own window was **Wed 18 Nov 2026**. The October messages file had taken just under 14 days (sent Thu 8 Oct, row dated Thu 22 Oct), so Thu 12 Nov was only the matching date. The result is the table above.
 
 **Plan written 26 Oct 2026, superseded by the submission above.** That plan was two permissions only. The file that went in also includes comments, for the first comment the user wrote and for turning comments off. It does not include Human Agent or any `pages_*` row.
 
@@ -405,7 +409,9 @@ Locked **18 Sep 2026**. App Review and “does Instagram slap the **clinic** acc
 
 **What we already saw (do not treat as a kill):** 15 Sep, Halo Aid IG, Chrome, `instagram.com/accounts/scraping_warning/`. Copy: *We suspect automated behavior on your account* — to prevent temporary restrict or permanent disable, ensure no other users or **tools** have access, follow Terms of Use, consider a stronger password. One button: **Dismiss**. Not a ban. Not “remove Halo Aid.” That account was clinic + tester + web logins + API on one profile — contaminated. Proof the classifier exists, not that a quiet clinic FAQ + `/book` account gets restricted.
 
-**22 Oct 2026 — this branch fired.** M3 was rejected as healthcare / not-an-allowed-use. There is no canary. The public page link goes in the bio. Do not start M4.
+**22 Oct 2026 — this branch fired.** M3’s messages file was rejected as healthcare / not-an-allowed-use. There is no canary. The public page link goes in the bio. Do not start M4.
+
+**15 Nov 2026:** The later file passed — publish, insights, and comments, row dated 14 Nov. Messaging did not. This canary stays closed. A paying clinic still does not Connect Instagram for DMs.
 
 **If M3 passes:** ~30 days on **2–3 Professional accounts we own** (throwaways we can lose). Separate dummy patient IGs. Clinic-shaped inbound only (hours/book → FAQ + `/book`, optional STOP). Stay inside the 40/day cap and kill switch. Phone Instagram for the patient side — do not live on `instagram.com` web on the canary. Do **not** farm random IGs (that is in the same scraping help doc). Daily check: this warning, restrict banner, login checkpoint, Professional Dashboard. Screenshot and date anything.
 
@@ -422,7 +428,7 @@ One isolated Dismiss ≠ don’t proceed. Repeat / restrict / ban = don’t proc
 
 **Before any paying Connect:** L10 in the agreement (platform action, no standing/delivery guarantee, liability cap). First clinic is small, founder-known, written acknowledgment. Not “approved, open the waitlist.”
 
-**Next action:** Do not start. Healthcare rejection landed 22 Oct 2026. No canary.
+**Next action:** Do not start. Messaging stays refused (22 Oct 2026). The 14 Nov pass is publish, insights, and comments.
 
 ---
 
@@ -489,7 +495,7 @@ Steps 8 and 9 were wrongly bundled with 7. **9 does not need LiveKit** (transcod
 
 **Local proof — 2026-11-03.** A two-party video consult mixed two raw audio tracks and transcribed with `useRawTracks: true`. The hook still composed an mp4, so the ₹5.7 is still on. Video rooms now queue that transcript themselves when the last person leaves, and the local server polls the queue. Repo defaults stay off.
 
-**Next action:** on Render `Clariva-bot-1`, set `VOICE_TRANSCRIPTION_USE_RAW_TRACKS=true` and `RECORDING_COMPOSE_ON_DEMAND=true`, then one live video consult. Only after that transcript lands, disable hook `HKbe336c348bce4c81907f6a3c55844a82` (`haloaid-consult-audio`). Leave the hook on until then. OTP parked.
+**Next action:** hook `haloaid-consult-audio` is off (3 Nov, after the raw-track consult and a green `P-Backend` deploy). Both flags stay `true`. Watch the next consult: transcript still lands, and the first press of play says the recording is being prepared. OTP parked.
 
 ---
 

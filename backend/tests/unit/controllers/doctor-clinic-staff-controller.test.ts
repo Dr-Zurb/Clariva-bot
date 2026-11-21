@@ -4,6 +4,7 @@ import type { Request, Response } from 'express';
 jest.mock('../../../src/services/doctor-clinic-staff-service', () => ({
   listDoctorClinicStaff: jest.fn(),
   provisionDoctorClinicStaff: jest.fn(),
+  provisionDoctorEditor: jest.fn(),
   setDoctorClinicStaffStatus: jest.fn(),
   updateDoctorClinicStaffDisplayName: jest.fn(),
   updateDoctorClinicStaffCapabilities: jest.fn(),
@@ -12,14 +13,17 @@ jest.mock('../../../src/services/doctor-clinic-staff-service', () => ({
 
 import {
   deleteDoctorClinicStaffHandler,
+  doctorStaffPatchSchema,
   listDoctorClinicStaffHandler,
   patchDoctorClinicStaffHandler,
   provisionDoctorClinicStaffHandler,
+  provisionDoctorEditorHandler,
 } from '../../../src/controllers/doctor-clinic-staff-controller';
 import {
   deleteDoctorClinicStaff,
   listDoctorClinicStaff,
   provisionDoctorClinicStaff,
+  provisionDoctorEditor,
   setDoctorClinicStaffStatus,
   updateDoctorClinicStaffCapabilities,
   updateDoctorClinicStaffDisplayName,
@@ -30,6 +34,7 @@ const mockedList = listDoctorClinicStaff as jest.MockedFunction<typeof listDocto
 const mockedProvision = provisionDoctorClinicStaff as jest.MockedFunction<
   typeof provisionDoctorClinicStaff
 >;
+const mockedEditor = provisionDoctorEditor as jest.MockedFunction<typeof provisionDoctorEditor>;
 const mockedStatus = setDoctorClinicStaffStatus as jest.MockedFunction<
   typeof setDoctorClinicStaffStatus
 >;
@@ -148,6 +153,55 @@ describe('provisionDoctorClinicStaffHandler', () => {
   });
 });
 
+describe('provisionDoctorEditorHandler', () => {
+  it('rejects a desk capability on the editor form', async () => {
+    const req = {
+      correlationId: 'c',
+      user: { id: DOCTOR_ID },
+      body: {
+        email: 'cut@example.test',
+        displayName: 'Reel cutter',
+        capabilities: ['front_desk'],
+      },
+    } as unknown as Request;
+    const err = await invoke(provisionDoctorEditorHandler, req, makeRes());
+    expect(err).toBeInstanceOf(ValidationError);
+    expect(mockedEditor).not.toHaveBeenCalled();
+  });
+
+  it('creates an editor for the JWT doctor', async () => {
+    mockedEditor.mockResolvedValue({
+      item: {
+        id: LINK_ID,
+        staffUserId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+        staffEmail: 'cut@example.test',
+        displayName: 'Reel cutter',
+        role: 'editor',
+        status: 'active',
+        capabilities: [],
+        createdAt: '2026-11-06T00:00:00Z',
+      },
+      created: true,
+      temporaryPassword: 'once',
+    });
+    const req = {
+      correlationId: 'c',
+      user: { id: DOCTOR_ID },
+      body: { email: 'Cut@Example.Test', displayName: ' Reel cutter ' },
+    } as unknown as Request;
+    const res = makeRes();
+    const err = await invoke(provisionDoctorEditorHandler, req, res);
+    expect(err).toBeUndefined();
+    expect(mockedEditor).toHaveBeenCalledWith(
+      DOCTOR_ID,
+      { email: 'cut@example.test', displayName: 'Reel cutter' },
+      'c'
+    );
+    expect(res.status).toHaveBeenCalledWith(201);
+    expect(mockedProvision).not.toHaveBeenCalled();
+  });
+});
+
 describe('patchDoctorClinicStaffHandler', () => {
   it('scopes suspend to the JWT doctor', async () => {
     mockedStatus.mockResolvedValue({
@@ -232,6 +286,12 @@ describe('patchDoctorClinicStaffHandler', () => {
     expect(err).toBeUndefined();
     expect(mockedDisplayName).toHaveBeenCalledWith(DOCTOR_ID, LINK_ID, 'Front desk', 'c');
     expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it('refuses the editor rounds number', () => {
+    expect(doctorStaffPatchSchema.safeParse({ displayName: 'Priya', roundsIncluded: 3 }).success).toBe(
+      false
+    );
   });
 });
 

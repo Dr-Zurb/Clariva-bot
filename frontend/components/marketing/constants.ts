@@ -45,7 +45,6 @@ export type MarketingNavLink = {
 /** Absolute home anchors so MarketingNav works from `/demo` and other public routes. */
 export const NAV_LINKS: readonly MarketingNavLink[] = [
   { href: "/#how-it-works", label: "How it works" },
-  { href: "/#features", label: "Features" },
   { href: CLINICS_HREF, label: "For clinics" },
   { href: "/pricing", label: "Pricing" },
 ];

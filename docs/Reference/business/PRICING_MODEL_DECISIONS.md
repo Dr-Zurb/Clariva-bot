@@ -52,6 +52,8 @@ aggregator" and "don't take a percentage" are the same decision wearing two hats
 
 ## The plan — FINAL (selling begins with this)
 
+> **3 Nov 2026 — not applied.** The launch no longer includes the message bot, so this sheet is under review. Cost rebuild, the leaned numbers, and what is still open: [`NOTE-2026-11-03-launch-repricing.md`](./NOTE-2026-11-03-launch-repricing.md). The website still shows the sheet below until that note is accepted.
+
 > Structure locked 2026-08-20 after surviving attack from both directions — "the cap limits our earnings"
 > (19 Aug) and "why have a cap at all" (20 Aug). **Levels moved 2026-08-21** — the ₹99 meter was
 > regressive at the exact volume the cap promised to protect (see Ruled out). The **levels** remain a

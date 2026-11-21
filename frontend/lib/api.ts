@@ -7040,6 +7040,8 @@ export interface DoctorClinicStaffItem {
   role: string;
   status: AdminClinicStaffStatus;
   capabilities?: string[];
+  /** Empty, or 1–10. Only an editor row has it. */
+  roundsIncluded?: number | null;
   createdAt: string;
 }
 
@@ -7084,6 +7086,176 @@ export async function provisionDoctorClinicStaff(
     throw err;
   }
   return json;
+}
+
+export async function provisionDoctorEditor(
+  token: string,
+  body: { email: string; displayName: string; capabilities?: string[] }
+): Promise<
+  ApiSuccess<{
+    item: DoctorClinicStaffItem;
+    created: boolean;
+    temporaryPassword?: string;
+  }>
+> {
+  const res = await fetch(`${requireApiBaseUrl()}/api/v1/clinic-staff/editors`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(body),
+    cache: "no-store",
+  });
+  const json = (await res.json().catch(() => ({}))) as
+    | ApiSuccess<{
+        item: DoctorClinicStaffItem;
+        created: boolean;
+        temporaryPassword?: string;
+      }>
+    | ApiError;
+  if (!res.ok || isApiError(json)) {
+    const message = isApiError(json) ? json.error.message : "Request failed";
+    const err = new Error(message) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
+  return json;
+}
+
+export async function getEditorSession(
+  token: string
+): Promise<ApiSuccess<{ ready: true; capabilities: string[]; roundsIncluded: number | null }>> {
+  return request<{ ready: true; capabilities: string[]; roundsIncluded: number | null }>(
+    "/api/v1/clinic-staff/editor-session",
+    { token }
+  );
+}
+
+export async function patchEditorSettings(
+  token: string,
+  roundsIncluded: number | null
+): Promise<ApiSuccess<{ roundsIncluded: number | null }>> {
+  const res = await fetch(`${requireApiBaseUrl()}/api/v1/editor/settings`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ roundsIncluded }),
+    cache: "no-store",
+  });
+  const json = (await res.json().catch(() => ({}))) as
+    | ApiSuccess<{ roundsIncluded: number | null }>
+    | ApiError;
+  if (!res.ok || isApiError(json)) {
+    const message = isApiError(json) ? json.error.message : "Request failed";
+    throw new Error(message);
+  }
+  return json;
+}
+
+export type EditorCardSummary = {
+  id: string;
+  title: string;
+  hasFile: boolean;
+  /** The doctor’s lines after this editor’s read time. */
+  unread?: number;
+  round?: {
+    holder: "doctor" | "editor";
+    since: string;
+    cut: number | null;
+    sent: number;
+    included: number | null;
+    extra: number;
+  } | null;
+};
+
+export type EditorCardDetail = {
+  id: string;
+  stage: "thoughts" | "chosen" | "making" | "ready" | "custom" | "posted";
+  title: string;
+  format: "post" | "reel" | "story" | null;
+  topic: string | null;
+  words: {
+    note?: string;
+    caption?: string;
+    brief?: string;
+    crop?: "original" | "square" | "portrait" | "landscape";
+    handNote?: string;
+    hook?: string;
+    script?: string;
+    line?: string;
+    altText?: string;
+    firstComment?: string;
+    location?: string;
+    collaborator?: string;
+    music?: string;
+    productTag?: string;
+    byHand?: boolean;
+  };
+  hasFile: boolean;
+  fileKind: "photo" | "video" | "audio" | "document" | null;
+  postable: boolean;
+  scraps: {
+    id: string;
+    fileKind: "photo" | "video" | "audio" | "document" | null;
+    postable: boolean;
+    face: "sheet" | "slides" | "page" | null;
+  }[];
+  fileId: string | null;
+  frames: { id: string; fileKind: "photo" | "video" | "audio" | "document" | null }[];
+  links: { id: string; url: string }[];
+  sourceUrl: string | null;
+  scheduledAt: string | null;
+  makeAt: string | null;
+  editorName: string | null;
+  handoff: "with_editor" | null;
+  publishError: string | null;
+  instagramUrl: string | null;
+  visitCount: number;
+  columnId: string | null;
+  linkCode: string | null;
+  deletedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export async function listEditorCards(
+  token: string
+): Promise<ApiSuccess<{ cards: EditorCardSummary[] }>> {
+  return request<{ cards: EditorCardSummary[] }>("/api/v1/editor/cards", { token });
+}
+
+export async function getEditorCard(
+  token: string,
+  id: string
+): Promise<ApiSuccess<{ card: EditorCardDetail }>> {
+  return request<{ card: EditorCardDetail }>(
+    `/api/v1/editor/cards/${encodeURIComponent(id)}`,
+    { token }
+  );
+}
+
+export async function getEditorCardFileUrl(
+  token: string,
+  id: string
+): Promise<ApiSuccess<{ downloadUrl: string }>> {
+  return request<{ downloadUrl: string }>(
+    `/api/v1/editor/cards/${encodeURIComponent(id)}/file`,
+    { token }
+  );
+}
+
+export async function getEditorCardScrapUrl(
+  token: string,
+  id: string,
+  scrapId: string
+): Promise<ApiSuccess<{ downloadUrl: string }>> {
+  return request<{ downloadUrl: string }>(
+    `/api/v1/editor/cards/${encodeURIComponent(id)}/scraps/${encodeURIComponent(scrapId)}`,
+    { token }
+  );
 }
 
 export async function deleteDoctorClinicStaff(

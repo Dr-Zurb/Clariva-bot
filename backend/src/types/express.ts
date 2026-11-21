@@ -70,6 +70,12 @@ declare global {
       staffSessionOnly?: boolean;
 
       /**
+       * Set by `allowEditorSession` before `authenticateToken`.
+       * An editor JWT is denied on every other route.
+       */
+      editorAllowed?: boolean;
+
+      /**
        * `clinic_staff.capabilities` when `actorKind === 'staff'`.
        */
       staffCapabilities?: string[];

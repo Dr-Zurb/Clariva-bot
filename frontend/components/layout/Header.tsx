@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, Search, Video } from "lucide-react";
+import { Menu, Search, Sparkles, Video } from "lucide-react";
+import { HALO_SENSE_NAME } from "@/lib/liora/name";
 import { DashboardEventsBell } from "@/components/dashboard/DashboardEventsBell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,6 +34,8 @@ interface HeaderProps {
    * it (the trigger goes inert in that case rather than crashing).
    */
   onOpenSearch?: () => void;
+  /** Opens Halo Sense. Absent when she is off or the page is one patient. */
+  onOpenHaloSense?: (opener: HTMLElement) => void;
 }
 
 /**
@@ -57,6 +60,7 @@ export function Header({
   isAdmin = false,
   onMenuToggle,
   onOpenSearch,
+  onOpenHaloSense,
 }: HeaderProps) {
   // cs-09 — hide the global "Start consult" CTA when the doctor is already
   // inside the cockpit (/dashboard/appointments/:id). The cockpit exposes its
@@ -143,6 +147,7 @@ export function Header({
               "disabled:pointer-events-none disabled:opacity-50"
             )}
             aria-label={isMac ? "Search (⌘K)" : "Search (Ctrl K)"}
+            data-halo-sense-search=""
           >
             <Search aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
             <span className="flex-1 text-left">Search…</span>
@@ -162,6 +167,7 @@ export function Header({
                 size="icon"
                 disabled={!onOpenSearch}
                 aria-label="Search"
+                data-halo-sense-search=""
               >
                 <Search className="h-4 w-4" />
               </Button>
@@ -193,6 +199,19 @@ export function Header({
             </Link>
           </Button>
         )}
+
+        {onOpenHaloSense ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label={HALO_SENSE_NAME}
+            onClick={(event) => onOpenHaloSense(event.currentTarget)}
+          >
+            <Sparkles aria-hidden="true" />
+            <span className="hidden sm:inline">{HALO_SENSE_NAME}</span>
+          </Button>
+        ) : null}
 
         {/* Notifications bell — preserved; hidden when no token */}
         {token ? <DashboardEventsBell token={token} /> : null}

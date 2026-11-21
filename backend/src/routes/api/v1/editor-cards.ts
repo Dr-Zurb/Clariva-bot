@@ -1,0 +1,169 @@
+/**
+ * Content cards (soc-45, soc-46, soc-49, soc-52).
+ * Mounted at /api/v1/editor
+ */
+
+import { Router } from 'express';
+import { authenticateToken } from '../../../middleware/auth';
+import { allowEditorSession } from '../../../middleware/allow-editor';
+import { resolveEditorSeat } from '../../../middleware/resolve-editor';
+import {
+  addEditorTurnHandler,
+  addEditorChangeHandler,
+  listEditorChangesHandler,
+  patchEditorChangeHandler,
+  removeEditorChangeHandler,
+  updateEditorFrameMarksHandler,
+  attachEditorFileHandler,
+  getEditorCardFileHandler,
+  getEditorCardFrameHandler,
+  getEditorCardHandler,
+  getEditorCardScrapHandler,
+  listEditorCardsHandler,
+  patchEditorSettingsHandler,
+  listEditorTurnsHandler,
+  listEditorTimelineHandler,
+  markEditorReadHandler,
+  saveEditorCardHandler,
+  uploadEditorFileHandler,
+  uploadEditorStillHandler,
+} from '../../../controllers/editor-card-controller';
+
+const router = Router();
+
+router.patch(
+  '/settings',
+  allowEditorSession,
+  authenticateToken,
+  resolveEditorSeat,
+  patchEditorSettingsHandler
+);
+
+router.get(
+  '/cards',
+  allowEditorSession,
+  authenticateToken,
+  resolveEditorSeat,
+  listEditorCardsHandler
+);
+router.get(
+  '/cards/:id/file',
+  allowEditorSession,
+  authenticateToken,
+  resolveEditorSeat,
+  getEditorCardFileHandler
+);
+router.post(
+  '/cards/:id/file/upload',
+  allowEditorSession,
+  authenticateToken,
+  resolveEditorSeat,
+  uploadEditorFileHandler
+);
+router.post(
+  '/cards/:id/file',
+  allowEditorSession,
+  authenticateToken,
+  resolveEditorSeat,
+  attachEditorFileHandler
+);
+router.get(
+  '/cards/:id/frames/:frameId',
+  allowEditorSession,
+  authenticateToken,
+  resolveEditorSeat,
+  getEditorCardFrameHandler
+);
+router.get(
+  '/cards/:id/scraps/:scrapId',
+  allowEditorSession,
+  authenticateToken,
+  resolveEditorSeat,
+  getEditorCardScrapHandler
+);
+router.get(
+  '/cards/:id/timeline',
+  allowEditorSession,
+  authenticateToken,
+  resolveEditorSeat,
+  listEditorTimelineHandler
+);
+router.get(
+  '/cards/:id/turns',
+  allowEditorSession,
+  authenticateToken,
+  resolveEditorSeat,
+  listEditorTurnsHandler
+);
+router.post(
+  '/cards/:id/turns',
+  allowEditorSession,
+  authenticateToken,
+  resolveEditorSeat,
+  addEditorTurnHandler
+);
+router.patch(
+  '/cards/:id/turns/:turnId',
+  allowEditorSession,
+  authenticateToken,
+  resolveEditorSeat,
+  updateEditorFrameMarksHandler
+);
+router.get(
+  '/cards/:id/changes',
+  allowEditorSession,
+  authenticateToken,
+  resolveEditorSeat,
+  listEditorChangesHandler
+);
+router.post(
+  '/cards/:id/changes',
+  allowEditorSession,
+  authenticateToken,
+  resolveEditorSeat,
+  addEditorChangeHandler
+);
+router.patch(
+  '/cards/:id/changes/:changeId',
+  allowEditorSession,
+  authenticateToken,
+  resolveEditorSeat,
+  patchEditorChangeHandler
+);
+router.delete(
+  '/cards/:id/changes/:changeId',
+  allowEditorSession,
+  authenticateToken,
+  resolveEditorSeat,
+  removeEditorChangeHandler
+);
+router.post(
+  '/cards/:id/read',
+  allowEditorSession,
+  authenticateToken,
+  resolveEditorSeat,
+  markEditorReadHandler
+);
+router.post(
+  '/cards/:id/stills',
+  allowEditorSession,
+  authenticateToken,
+  resolveEditorSeat,
+  uploadEditorStillHandler
+);
+router.patch(
+  '/cards/:id',
+  allowEditorSession,
+  authenticateToken,
+  resolveEditorSeat,
+  saveEditorCardHandler
+);
+router.get(
+  '/cards/:id',
+  allowEditorSession,
+  authenticateToken,
+  resolveEditorSeat,
+  getEditorCardHandler
+);
+
+export default router;

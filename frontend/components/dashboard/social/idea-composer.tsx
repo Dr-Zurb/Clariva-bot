@@ -3660,9 +3660,11 @@ function LinkMenuButton({
 function LinkRow({
   item,
   onRemove,
+  locked = false,
 }: {
   item: ResourceLink;
   onRemove: () => void;
+  locked?: boolean;
 }): JSX.Element {
   const [copied, setCopied] = useState(false);
   const [open, setOpen] = useState(false);
@@ -3769,9 +3771,11 @@ function LinkRow({
       <a href={item.url} target="_blank" rel="noreferrer" aria-label="Open link" className={action}>
         <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
       </a>
+      {locked ? null : (
       <button type="button" aria-label="Remove link" onClick={onRemove} className={action}>
         <X className="h-3.5 w-3.5" aria-hidden="true" />
       </button>
+      )}
       {menu}
     </div>
   );
@@ -3787,6 +3791,7 @@ export function ScrapShelf({
   onPut,
   onRemoveLink,
   folded = false,
+  locked = false,
   onExpanded,
 }: {
   items: readonly ShelfFile[];
@@ -3803,6 +3808,8 @@ export function ScrapShelf({
   onPut: (id: string) => void;
   onRemoveLink?: (id: string) => void;
   folded?: boolean;
+  /** Hide add and remove. The files stay. */
+  locked?: boolean;
   onExpanded?: (expanded: boolean) => void;
 }): JSX.Element {
   const [group, setGroup] = useState<ResourceGroup>("all");
@@ -3830,7 +3837,7 @@ export function ScrapShelf({
   return (
     <aside
       aria-label="Resources"
-      {...dropProps}
+      {...(locked ? {} : dropProps)}
       className={`flex h-full shrink-0 flex-col overflow-hidden border-r transition-[width,background-color,box-shadow] ease-[cubic-bezier(0.22,1,0.36,1)] ${
         dropping ? "bg-card ring-2 ring-inset ring-primary" : "border-border bg-card"
       } ${expanded ? "w-64 duration-500" : folded ? "w-16 duration-200" : "w-16 duration-500"}`}
@@ -3838,6 +3845,7 @@ export function ScrapShelf({
       {expanded ? (
         <div className="border-b border-border px-3 pb-3 pt-3">
           <div className="flex items-center gap-2">
+            {locked ? null : (
             <button
               type="button"
               aria-label="Add a file"
@@ -3846,12 +3854,16 @@ export function ScrapShelf({
             >
               <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
+            )}
             <p className="text-[11px] font-medium text-foreground">Resources</p>
           </div>
+          {locked ? null : (
           <p className="mt-2 text-center text-[11px] leading-4 text-muted-foreground">Add a file, or drag & drop</p>
+          )}
         </div>
       ) : (
         <>
+          {locked ? null : (
           <button
             type="button"
             aria-label="Add a file"
@@ -3860,6 +3872,8 @@ export function ScrapShelf({
           >
             <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
+          )}
+          {locked ? null : (
           <p className="mt-2 px-1 text-center text-[10px] leading-3 text-muted-foreground">
             Add a file,
             <br />
@@ -3867,6 +3881,7 @@ export function ScrapShelf({
             <br />
             & drop
           </p>
+          )}
           {items.length + links.length === 0 ? null : (
             <p className="mt-2 px-1 text-center text-[10px] leading-3 text-muted-foreground">{closedCount(items.length, links.length)}</p>
           )}
@@ -3907,7 +3922,7 @@ export function ScrapShelf({
           {(group === "link" || group === "all") && links.length > 0 ? (
             <div className="flex flex-col gap-0.5">
               {links.map((item) => (
-                <LinkRow key={item.id} item={item} onRemove={() => onRemoveLink?.(item.id)} />
+                <LinkRow key={item.id} item={item} locked={locked} onRemove={() => onRemoveLink?.(item.id)} />
               ))}
             </div>
           ) : null}
@@ -3918,8 +3933,8 @@ export function ScrapShelf({
                   key={item.id}
                   item={item}
                   large
-                  onRemove={() => onRemove(item.id)}
-                  onPlace={() => onPut(item.id)}
+                  onRemove={locked ? undefined : () => onRemove(item.id)}
+                  onPlace={locked ? undefined : () => onPut(item.id)}
                   removeLabel="Remove file"
                 />
               ))}

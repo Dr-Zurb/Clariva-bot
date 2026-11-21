@@ -23,12 +23,25 @@ export function isReceptionistRole(user: AuthUserLike): boolean {
   return user?.app_metadata?.role === "receptionist";
 }
 
+/** JWT hint for the editor home. The staff row still decides access. */
+export function isEditorRole(user: AuthUserLike): boolean {
+  return user?.app_metadata?.role === "editor";
+}
+
+function editorHomePath(next?: string | null): string {
+  const dest = safeNextPath(next, "/editor");
+  if (dest === "/editor" || dest.startsWith("/editor/")) return dest;
+  return "/editor";
+}
+
 function receptionistHomePath(next?: string | null): string {
   const dest = safeNextPath(next, "/desk");
   if (
     dest.startsWith("/dashboard") ||
     dest.startsWith("/admin") ||
-    dest.startsWith("/complete-profile")
+    dest.startsWith("/complete-profile") ||
+    dest === "/editor" ||
+    dest.startsWith("/editor/")
   ) {
     return "/desk";
   }
@@ -44,6 +57,7 @@ export function destinationAfterAuth(
   user: AuthUserLike,
   next?: string | null
 ): string {
+  if (isEditorRole(user)) return editorHomePath(next);
   if (isReceptionistRole(user)) return receptionistHomePath(next);
   if (!isProfileCompleted(user)) return "/complete-profile";
   return safeNextPath(next, "/dashboard");

@@ -43,4 +43,6 @@ Locking price unblocks P1 items already open in [`LAUNCH_READINESS_CHECKLIST.md`
 **Status:** `Draft` — hypothesis on levels. Structure as of 2026-09-12: ₹999 per doctor covers
 unlimited in-clinic + 20 teleconsults; ₹49 per further teleconsult; cap ₹12,499 per practice;
 desk logins free. Relock numbers after the first five paying doctors.
+**3 Nov 2026:** that sheet is under review and still what the site shows. The rethink is
+[`NOTE-2026-11-03-launch-repricing.md`](./NOTE-2026-11-03-launch-repricing.md). Not applied.
 **Capital context:** Bootstrapping (GTM-Q1 answered) — every customer must be gross-margin positive from month one.

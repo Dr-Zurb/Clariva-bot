@@ -17,6 +17,7 @@ import {
   patchDoctorClinicStaff,
   patchDoctorClinicStaffStatus,
   provisionDoctorClinicStaff,
+  provisionDoctorEditor,
   type DoctorClinicStaffItem,
 } from "@/lib/api";
 import {
@@ -27,6 +28,13 @@ import {
   normalizeDeskCapabilities,
   type StaffCapability,
 } from "@/lib/desk/capabilities";
+import {
+  EDITOR_POWER_HELP,
+  EDITOR_POWER_LABELS,
+  EDITOR_POWERS,
+  editorPowersFromStored,
+  type EditorPower,
+} from "@/lib/editor/powers";
 import { queryKeys } from "@/lib/query/keys";
 
 function staffCapsFromRow(row: DoctorClinicStaffItem): StaffCapability[] {
@@ -40,6 +48,63 @@ function staffInitials(row: DoctorClinicStaffItem): string {
     return `${parts[0]![0] ?? ""}${parts[1]![0] ?? ""}`.toUpperCase();
   }
   return source.slice(0, 2).toUpperCase();
+}
+
+function EditorPowerChecks({
+  value,
+  onChange,
+  idPrefix,
+}: {
+  value: EditorPower[];
+  onChange: (next: EditorPower[]) => void;
+  idPrefix: string;
+}) {
+  return (
+    <fieldset>
+      <legend className="text-sm font-medium text-foreground">What they may do</legend>
+      <div className="mt-2 overflow-hidden rounded-xl border border-border">
+        {EDITOR_POWERS.map((power, index) => {
+          const checked = value.includes(power);
+          return (
+            <label
+              key={power}
+              htmlFor={`${idPrefix}-${power}`}
+              className={cn(
+                "flex cursor-pointer gap-3 px-4 py-3 hover:bg-muted/50",
+                index > 0 && "border-t border-border",
+                checked && "bg-primary/[0.03]",
+              )}
+            >
+              <Checkbox
+                id={`${idPrefix}-${power}`}
+                checked={checked}
+                className="mt-0.5"
+                onCheckedChange={(next) => {
+                  if (next === true) {
+                    onChange(
+                      EDITOR_POWERS.filter((item) => item === power || value.includes(item)),
+                    );
+                    return;
+                  }
+                  const remaining = value.filter((item) => item !== power);
+                  if (remaining.length === 0) return;
+                  onChange(remaining);
+                }}
+              />
+              <span>
+                <span className="block text-sm font-medium text-foreground">
+                  {EDITOR_POWER_LABELS[power]}
+                </span>
+                <span className="mt-0.5 block text-sm leading-relaxed text-muted-foreground">
+                  {EDITOR_POWER_HELP[power]}
+                </span>
+              </span>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
 }
 
 function CapabilityChecks({
@@ -114,6 +179,12 @@ export function FrontDeskStaffClient() {
   const [addCaps, setAddCaps] = useState<StaffCapability[]>([
     ...DEFAULT_STAFF_CAPABILITIES,
   ]);
+  const [editorEmail, setEditorEmail] = useState("");
+  const [editorName, setEditorName] = useState("");
+  const [editorPowers, setEditorPowers] = useState<EditorPower[]>(["cut"]);
+  const [editorEditPowers, setEditorEditPowers] = useState<EditorPower[]>(["cut"]);
+  const [editorPassword, setEditorPassword] = useState<string | null>(null);
+  const [editorNote, setEditorNote] = useState<string | null>(null);
 
   const listQuery = useQuery({
     queryKey: queryKeys.clinicStaff.mine(),
@@ -155,6 +226,33 @@ export function FrontDeskStaffClient() {
     },
   });
 
+  const provisionEditor = useMutation({
+    mutationFn: () =>
+      provisionDoctorEditor(token!, {
+        email: editorEmail.trim(),
+        displayName: editorName.trim(),
+        capabilities: editorPowers,
+      }),
+    onSuccess: (res) => {
+      setFormError(null);
+      setEditorPassword(res.data.temporaryPassword ?? null);
+      setEditorNote(
+        res.data.temporaryPassword
+          ? null
+          : "That editor already has a login.",
+      );
+      setEditorEmail("");
+      setEditorName("");
+      setEditorPowers(["cut"]);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.clinicStaff.mine() });
+    },
+    onError: (err: unknown) => {
+      setEditorPassword(null);
+      setEditorNote(null);
+      setFormError(err instanceof Error ? err.message : "Could not add an editor");
+    },
+  });
+
   const editMutation = useMutation({
     mutationFn: ({
       id,
@@ -163,7 +261,7 @@ export function FrontDeskStaffClient() {
     }: {
       id: string;
       displayName: string;
-      capabilities: StaffCapability[];
+      capabilities: string[];
     }) => patchDoctorClinicStaff(token!, id, { displayName, capabilities }),
     onSuccess: () => {
       setEditingId(null);
@@ -200,6 +298,21 @@ export function FrontDeskStaffClient() {
       return;
     }
     provision.mutate();
+  }
+
+  function onEditorSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!editorEmail.trim() || !editorName.trim()) {
+      setFormError("Email and display name are required");
+      return;
+    }
+    if (editorPowers.length === 0) {
+      setFormError("Choose at least one capability");
+      return;
+    }
+    setEditorPassword(null);
+    setEditorNote(null);
+    provisionEditor.mutate();
   }
 
   if (tokenLoading || !token) {
@@ -275,14 +388,30 @@ export function FrontDeskStaffClient() {
                         </p>
                       ) : null}
                       <div className="mt-2 flex flex-wrap gap-1.5">
-                        {staffCapsFromRow(row).map((cap) => (
-                          <span
-                            key={cap}
-                            className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
-                          >
-                            {STAFF_JOB_LABELS[cap]}
-                          </span>
-                        ))}
+                        {row.role === "editor" ? (
+                          <>
+                            <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                              Editor
+                            </span>
+                            {editorPowersFromStored(row.capabilities).map((power) => (
+                              <span
+                                key={power}
+                                className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+                              >
+                                {EDITOR_POWER_LABELS[power]}
+                              </span>
+                            ))}
+                          </>
+                        ) : (
+                          staffCapsFromRow(row).map((cap) => (
+                            <span
+                              key={cap}
+                              className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+                            >
+                              {STAFF_JOB_LABELS[cap]}
+                            </span>
+                          ))
+                        )}
                       </div>
                       {editingId === row.id ? (
                         <form
@@ -292,26 +421,34 @@ export function FrontDeskStaffClient() {
                             editMutation.mutate({
                               id: row.id,
                               displayName: editName.trim(),
-                              capabilities: editCaps,
-                            });
-                          }}
-                        >
-                          <div className="space-y-1.5">
-                            <Label htmlFor={`desk-staff-edit-${row.id}`}>
-                              Display name
-                            </Label>
-                            <Input
-                              id={`desk-staff-edit-${row.id}`}
-                              value={editName}
-                              onChange={(event) => setEditName(event.target.value)}
-                              maxLength={80}
-                            />
-                          </div>
+                            capabilities: row.role === "editor" ? editorEditPowers : editCaps,
+                          });
+                        }}
+                      >
+                        <div className="space-y-1.5">
+                          <Label htmlFor={`desk-staff-edit-${row.id}`}>
+                            Display name
+                          </Label>
+                          <Input
+                            id={`desk-staff-edit-${row.id}`}
+                            value={editName}
+                            onChange={(event) => setEditName(event.target.value)}
+                            maxLength={80}
+                          />
+                        </div>
+                        {row.role === "editor" ? (
+                          <EditorPowerChecks
+                            idPrefix={`editor-edit-${row.id}`}
+                            value={editorEditPowers}
+                            onChange={setEditorEditPowers}
+                          />
+                        ) : (
                           <CapabilityChecks
                             idPrefix={`desk-staff-edit-${row.id}`}
                             value={editCaps}
                             onChange={setEditCaps}
                           />
+                        )}
                           <p className="text-xs text-muted-foreground">
                             Login email cannot be changed. Delete and add again
                             to use a different email.
@@ -360,7 +497,11 @@ export function FrontDeskStaffClient() {
                             onClick={() => {
                               setEditingId(row.id);
                               setEditName(row.displayName ?? "");
-                              setEditCaps(staffCapsFromRow(row));
+                              if (row.role === "editor") {
+                                setEditorEditPowers(editorPowersFromStored(row.capabilities));
+                              } else {
+                                setEditCaps(staffCapsFromRow(row));
+                              }
                               setFormError(null);
                             }}
                           >
@@ -440,6 +581,74 @@ export function FrontDeskStaffClient() {
               /desk.
             </p>
           </div>
+        ) : null}
+
+        <form
+          onSubmit={onEditorSubmit}
+          className="space-y-5 rounded-2xl border border-border bg-card p-5"
+        >
+          <div>
+            <p className="text-sm font-medium text-foreground">Add editor</p>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              They sign in and see Content cards. This is not a desk login.
+            </p>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="editor-email">Email</Label>
+              <Input
+                id="editor-email"
+                type="email"
+                autoComplete="off"
+                value={editorEmail}
+                onChange={(event) => setEditorEmail(event.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="editor-name">Display name</Label>
+              <Input
+                id="editor-name"
+                value={editorName}
+                onChange={(event) => setEditorName(event.target.value)}
+              maxLength={80}
+            />
+          </div>
+        </div>
+        <EditorPowerChecks
+          idPrefix="editor-add"
+          value={editorPowers}
+          onChange={setEditorPowers}
+        />
+        <Button type="submit" disabled={provisionEditor.isPending}>
+            {provisionEditor.isPending ? "Saving…" : "Create login"}
+          </Button>
+        </form>
+
+        {editorPassword ? (
+          <div
+            role="status"
+            className="rounded-2xl border border-border bg-muted/40 px-5 py-4 text-sm"
+          >
+            <p className="font-medium text-foreground">
+              Temporary password (shown once)
+            </p>
+            <p className="mt-2 font-mono text-base text-foreground">{editorPassword}</p>
+            <p className="mt-2 text-muted-foreground">
+              Share this with them. It will not be shown again. They sign in and
+              see Content cards.
+            </p>
+            <Button
+              type="button"
+              variant="ghost"
+              className="mt-3 h-8 px-0"
+              onClick={() => setEditorPassword(null)}
+            >
+              Done
+            </Button>
+          </div>
+        ) : null}
+        {editorNote ? (
+          <p className="text-sm text-muted-foreground">{editorNote}</p>
         ) : null}
       </div>
     </SettingsPageShell>

@@ -94,4 +94,50 @@ describe("resolveAuthGate", () => {
       })
     ).toEqual({ redirect: "/desk" });
   });
+
+  it("editor on the home → allow", () => {
+    expect(
+      resolveAuthGate({
+        pathname: "/editor",
+        user: { app_metadata: { role: "editor" } },
+      })
+    ).toBe("allow");
+  });
+
+  it("editor on the desk, the board, and admin → /editor", () => {
+    const editor = { app_metadata: { role: "editor" } };
+    expect(resolveAuthGate({ pathname: "/desk", user: editor })).toEqual({
+      redirect: "/editor",
+    });
+    expect(resolveAuthGate({ pathname: "/dashboard/social", user: editor })).toEqual({
+      redirect: "/editor",
+    });
+    expect(resolveAuthGate({ pathname: "/admin", user: editor })).toEqual({
+      redirect: "/editor",
+    });
+  });
+
+  it("unauth on the editor home → /login", () => {
+    expect(resolveAuthGate({ pathname: "/editor", user: null })).toEqual({
+      redirect: "/login",
+    });
+  });
+
+  it("receptionist on the editor home → /desk", () => {
+    expect(
+      resolveAuthGate({
+        pathname: "/editor",
+        user: { app_metadata: { role: "receptionist" } },
+      })
+    ).toEqual({ redirect: "/desk" });
+  });
+
+  it("doctor on the editor home → /dashboard", () => {
+    expect(
+      resolveAuthGate({
+        pathname: "/editor",
+        user: { user_metadata: { profile_completed: true } },
+      })
+    ).toEqual({ redirect: "/dashboard" });
+  });
 });

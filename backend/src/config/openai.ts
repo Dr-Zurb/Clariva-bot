@@ -389,3 +389,19 @@ export function getOpenAILabVisionConfig(): LabVisionOpenAIConfig {
     maxTokens: env.OPENAI_LAB_VISION_MAX_TOKENS ?? DEFAULT_OPENAI_LAB_VISION_MAX_TOKENS,
   };
 }
+
+export interface LioraOpenAIConfig {
+  model: string;
+  maxTokens: number;
+}
+
+/**
+ * Halo Sense has its own model and token limit. It does not inherit the
+ * reply-tier OPENAI_MODEL.
+ */
+export function getOpenAILioraConfig(): LioraOpenAIConfig {
+  return {
+    model: env.OPENAI_LIORA_MODEL,
+    maxTokens: env.OPENAI_LIORA_MAX_TOKENS,
+  };
+}

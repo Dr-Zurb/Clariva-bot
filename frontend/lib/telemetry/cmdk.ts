@@ -8,7 +8,7 @@
  *   - `cmdk.searched(querylen)` once per debounce cycle. **Length only**, never
  *                                the query string itself.
  *   - `cmdk.selected(source)`  once per selection. Source key (`"patients"`
- *                                / `"fields"`) is non-PHI; the selected item
+ *                                / `"fields"` / `"halo-sense"`) is non-PHI; the selected item
  *                                id, name, phone, etc. are NOT emitted.
  *
  * PHI hygiene
@@ -35,7 +35,8 @@ export type CmdkSourceKey =
   | "appointments"
   | "drugs"
   | "settings"
-  | "fields";
+  | "fields"
+  | "halo-sense";
 
 function emit(event: string, payload?: Record<string, unknown>): void {
   if (typeof console === "undefined") return;

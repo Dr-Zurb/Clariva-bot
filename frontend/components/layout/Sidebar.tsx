@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import {
   BarChart3,
@@ -22,7 +23,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { DashboardCounts } from "@/hooks/useDashboardCounts";
-import { warmSocial } from "@/components/dashboard/social/social-board-cache";
+import { loadSocialBoard, warmSocial } from "@/components/dashboard/social/social-board-cache";
 
 interface NavItem {
   href: string;
@@ -100,6 +101,26 @@ export function Sidebar({
   token = "",
 }: SidebarProps) {
   const pathname = usePathname();
+  const [socialUnread, setSocialUnread] = useState(false);
+
+  useEffect(() => {
+    if (!token) return;
+    let gone = false;
+    const look = () => {
+      void loadSocialBoard(token, { fresh: true })
+        .then((cards) => {
+          if (gone) return;
+          setSocialUnread(cards.some((card) => (card.unread ?? 0) > 0));
+        })
+        .catch(() => undefined);
+    };
+    look();
+    window.addEventListener("focus", look);
+    return () => {
+      gone = true;
+      window.removeEventListener("focus", look);
+    };
+  }, [token]);
 
   const visibleSetupItems = setupNavItems.filter((item) => {
     if (item.href === "/dashboard/getting-started" && hideGettingStarted) {
@@ -126,6 +147,7 @@ export function Sidebar({
       : pathname.startsWith(basePath);
 
     const count = badgeKey != null && counts != null ? counts[badgeKey] : 0;
+    const socialDot = href === "/dashboard/social" && socialUnread;
 
     const prefetchSocial = () => {
       if (href === "/dashboard/social" && token) warmSocial(token);
@@ -149,8 +171,11 @@ export function Sidebar({
       >
         <span className={cn("relative shrink-0", !collapsed && "mr-2")}>
           <Icon className="h-4 w-4" strokeWidth={2} />
-          {collapsed && count > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-primary" />
+          {collapsed && (count > 0 || socialDot) && (
+            <span
+              data-social-unread={socialDot ? "" : undefined}
+              className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-primary"
+            />
           )}
         </span>
 
@@ -160,6 +185,13 @@ export function Sidebar({
           <span className="ml-auto rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-medium leading-none text-primary-foreground">
             {count > 99 ? "99+" : count}
           </span>
+        )}
+        {!collapsed && socialDot && (
+          <span
+            data-social-unread=""
+            aria-hidden
+            className="ml-auto h-2 w-2 rounded-full bg-primary"
+          />
         )}
       </Link>
     );

@@ -18,6 +18,9 @@ jest.mock('../../../src/utils/audit-logger', () => ({
 jest.mock('../../../src/services/doctor-settings-service', () => ({
   getDoctorTimezone: jest.fn().mockResolvedValue('Asia/Kolkata' as never),
 }));
+jest.mock('../../../src/services/playable-video', () => ({
+  toPlayableMp4: jest.fn(async () => Buffer.from('mp4-bytes')),
+}));
 
 import * as database from '../../../src/config/database';
 import { logDataModification } from '../../../src/utils/audit-logger';
@@ -28,6 +31,20 @@ import {
   getSocialCardFileUrl,
   getSocialPagePath,
   listSocialCards,
+  listEditorCards,
+  getEditorCard,
+  getEditorCardFileUrl,
+  saveEditorCard,
+  listEditorCardTurns,
+  markEditorCardRead,
+  addEditorCardTurn,
+  createEditorCardStillUpload,
+  createEditorCardFileUpload,
+  attachEditorCardFile,
+  attachSocialCardFile,
+  sendSocialCardRound,
+  listSocialCardTimeline,
+  listEditorCardTimeline,
   orderSocialCardFrames,
   purgeBinnedSocialCard,
   recordSocialCardVisit,
@@ -35,13 +52,27 @@ import {
   reuseSocialCard,
   updateSocialCard,
   addSocialCardTurn,
+  addSocialCardChange,
+  addEditorCardChange,
+  rewordEditorCardChange,
+  tickSocialCardChange,
+  removeSocialCardChange,
+  rewordSocialCardChange,
+  updateSocialCardFrameMarks,
+  listSocialCardTurns,
+  markSocialCardRead,
   createSocialColumn,
   renameSocialColumn,
   deleteSocialColumn,
 } from '../../../src/services/social-card-service';
-import { ConflictError, NotFoundError, ValidationError } from '../../../src/utils/errors';
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../../src/utils/errors';
 import {
+  addSocialCardChangeSchema,
+  sendSocialCardRoundSchema,
   createSocialCardSchema,
+  frameMarksSchema,
+  patchSocialCardChangeSchema,
+  socialCardTurnSchema,
   updateSocialCardSchema,
 } from '../../../src/controllers/social-card-controller';
 
@@ -70,6 +101,7 @@ function listChain(rows: unknown[]) {
     select: jest.fn(),
     eq: jest.fn(),
     is: jest.fn(),
+    in: jest.fn(),
     order: jest.fn(),
     then(onFulfilled: (v: { data: unknown[]; error: null }) => unknown) {
       return Promise.resolve(onFulfilled({ data: rows, error: null }));
@@ -78,6 +110,7 @@ function listChain(rows: unknown[]) {
   chain.select.mockReturnValue(chain);
   chain.eq.mockReturnValue(chain);
   chain.is.mockReturnValue(chain);
+  chain.in.mockReturnValue(chain);
   chain.order.mockReturnValue(chain);
   return chain;
 }
@@ -88,6 +121,11 @@ function writeChain(result: { data: unknown; error: null }) {
     update: jest.fn(),
     select: jest.fn(),
     eq: jest.fn(),
+    gte: jest.fn(),
+    order: jest.fn(),
+    limit: jest.fn(),
+    delete: jest.fn(),
+    upsert: jest.fn(),
     single: jest.fn().mockResolvedValue(result as never),
     maybeSingle: jest.fn().mockResolvedValue(result as never),
   };
@@ -95,6 +133,11 @@ function writeChain(result: { data: unknown; error: null }) {
   chain.update.mockReturnValue(chain);
   chain.select.mockReturnValue(chain);
   chain.eq.mockReturnValue(chain);
+  chain.gte.mockReturnValue(chain);
+  chain.order.mockReturnValue(chain);
+  chain.limit.mockReturnValue(chain);
+  chain.delete.mockReturnValue(chain);
+  chain.upsert.mockResolvedValue({ error: null } as never);
   return chain;
 }
 
@@ -139,6 +182,7 @@ describe('social cards', () => {
         deletedAt: null,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
+        unread: 0,
       },
     ]);
     expect(chain.eq).toHaveBeenCalledWith('doctor_id', doctorId);
@@ -383,6 +427,40 @@ describe('social cards', () => {
     expect(chain.eq).toHaveBeenCalledWith('doctor_id', otherDoctorId);
   });
 
+  it('keeps a QuickTime file as an MP4 the browser can play', async () => {
+    const mov = `${doctorId}/${row.id}/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.mov`;
+    const chain = writeChain({ data: { ...row, file_path: mov }, error: null });
+    const download = jest.fn().mockResolvedValue({
+      data: { arrayBuffer: async () => Uint8Array.from([1, 2, 3]).buffer },
+      error: null,
+    } as never);
+    const upload = jest.fn().mockResolvedValue({ error: null } as never);
+    const remove = jest.fn().mockResolvedValue({ error: null } as never);
+    const signed = jest.fn().mockResolvedValue({
+      data: { signedUrl: 'https://files.example/play.mp4' },
+      error: null,
+    } as never);
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: jest.fn(() => chain),
+      storage: {
+        from: jest.fn(() => ({ download, upload, remove, createSignedUrl: signed })),
+      },
+    } as never);
+
+    const file = await getSocialCardFileUrl(row.id, correlationId, doctorId);
+
+    expect(file.downloadUrl).toBe('https://files.example/play.mp4');
+    expect(upload).toHaveBeenCalledWith(expect.stringMatching(/\.mp4$/), expect.any(Buffer), {
+      contentType: 'video/mp4',
+      upsert: false,
+    });
+    expect(chain.update).toHaveBeenCalledWith(
+      expect.objectContaining({ file_path: expect.stringMatching(/\.mp4$/) })
+    );
+    expect(remove).toHaveBeenCalledWith([mov]);
+    expect(JSON.stringify(mockedAudit.mock.calls)).not.toContain(mov);
+  });
+
   it('saves a time on a Ready card and clears it back to Ready', async () => {
     const when = '2026-10-13T13:39:00.000Z';
     const ready = { ...row, stage: 'ready' as const, file_path: `${doctorId}/file.jpg` };
@@ -403,7 +481,9 @@ describe('social cards', () => {
     expect(saved.scheduledAt).toBe(when);
     const minted = chain.update.mock.calls[0]?.[0] as { scheduled_at?: string; link_code?: string };
     expect(minted.scheduled_at).toBe(when);
-    expect(minted.link_code).toMatch(/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz]{10}$/);
+    expect(minted.link_code).toMatch(
+      /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz]{10}$/
+    );
 
     const back = await updateSocialCard(row.id, { scheduledAt: null }, correlationId, doctorId);
     expect(back.stage).toBe('ready');
@@ -459,34 +539,90 @@ describe('social cards', () => {
     const started = await updateSocialCard(row.id, { stage: 'making' }, correlationId, doctorId);
     expect(started.stage).toBe('making');
     expect(started.makeAt).toBeNull();
-    expect(chain.update).toHaveBeenCalledWith({ stage: 'making', scheduled_at: null, make_at: null });
+    expect(chain.update).toHaveBeenCalledWith({
+      stage: 'making',
+      scheduled_at: null,
+      make_at: null,
+    });
   });
 
-  it('hands a Making card to a name and keeps the note off the handoff', async () => {
-    const note = 'Priya, the patient in room two';
+  it('hands a Making card to an editor and keeps the note off the handoff', async () => {
+    const note = 'the thought stays on the card';
+    const staffId = '44444444-4444-4444-8444-444444444444';
     const making = { ...row, stage: 'making' as const, words: { note } };
-    const handed = { ...making, editor_name: 'Priya', handoff: 'with_editor' };
-    const chain = writeChain({ data: null, error: null });
-    chain.maybeSingle
+    const handed = {
+      ...making,
+      editor_name: 'Cutter',
+      editor_staff_id: staffId,
+      handoff: 'with_editor',
+    };
+    const cards = writeChain({ data: null, error: null });
+    cards.maybeSingle
       .mockResolvedValueOnce({ data: making, error: null } as never)
       .mockResolvedValueOnce({ data: handed, error: null } as never)
       .mockResolvedValueOnce({ data: null, error: null } as never);
+    const staff = writeChain({
+      data: {
+        id: staffId,
+        doctor_id: doctorId,
+        role: 'editor',
+        status: 'active',
+        display_name: 'Cutter',
+        rounds_included: 3,
+      },
+      error: null,
+    });
     mockedDb.getSupabaseAdminClient.mockReturnValue({
-      from: jest.fn(() => chain),
+      from: jest.fn((table: string) => (table === 'clinic_staff' ? staff : cards)),
     } as never);
 
-    const saved = await updateSocialCard(row.id, { editorName: 'Priya' }, correlationId, doctorId);
-    expect(saved.editorName).toBe('Priya');
+    const saved = await updateSocialCard(row.id, { editorStaffId: staffId }, correlationId, doctorId);
+    expect(saved.editorName).toBe('Cutter');
     expect(saved.handoff).toBe('with_editor');
     expect(saved.words).toEqual({ note });
-    expect(chain.update).toHaveBeenLastCalledWith({ editor_name: 'Priya', handoff: 'with_editor' });
-    expect(JSON.stringify(chain.update.mock.calls)).not.toContain('note');
-    expect(JSON.stringify(mockedAudit.mock.calls)).not.toContain('Priya');
+    expect(cards.update).toHaveBeenLastCalledWith({
+      editor_staff_id: staffId,
+      editor_name: 'Cutter',
+      handoff: 'with_editor',
+    });
+    expect(cards.insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        step: 'handed',
+        handoff_no: 1,
+        rounds_included: 3,
+        actor: 'doctor',
+      })
+    );
+    expect(JSON.stringify(cards.update.mock.calls)).not.toContain('note');
+    expect(JSON.stringify(mockedAudit.mock.calls)).not.toContain('Cutter');
 
     await expect(
-      updateSocialCard(row.id, { editorName: 'Priya' }, correlationId, otherDoctorId)
+      updateSocialCard(row.id, { editorStaffId: staffId }, correlationId, otherDoctorId)
     ).rejects.toBeInstanceOf(NotFoundError);
-    expect(chain.eq).toHaveBeenCalledWith('doctor_id', otherDoctorId);
+    expect(cards.eq).toHaveBeenCalledWith('doctor_id', otherDoctorId);
+  });
+
+  it('refuses a handoff that is not this doctor’s active editor', async () => {
+    const staffId = '44444444-4444-4444-8444-444444444444';
+    const making = { ...row, stage: 'making' as const };
+    const cases = [
+      null,
+      { id: staffId, doctor_id: otherDoctorId, role: 'editor', status: 'active', display_name: 'Cutter' },
+      { id: staffId, doctor_id: doctorId, role: 'receptionist', status: 'active', display_name: 'Cutter' },
+      { id: staffId, doctor_id: doctorId, role: 'editor', status: 'suspended', display_name: 'Cutter' },
+    ];
+    for (const seat of cases) {
+      const cards = writeChain({ data: making, error: null });
+      const staff = writeChain({ data: seat, error: null });
+      mockedDb.getSupabaseAdminClient.mockReturnValue({
+        from: jest.fn((table: string) => (table === 'clinic_staff' ? staff : cards)),
+      } as never);
+      await expect(
+        updateSocialCard(row.id, { editorStaffId: staffId }, correlationId, doctorId)
+      ).rejects.toBeInstanceOf(ValidationError);
+      expect(cards.update).not.toHaveBeenCalled();
+    }
+    expect(updateSocialCardSchema.safeParse({ editorName: 'Cutter' }).success).toBe(false);
   });
 
   it('clears the handoff when the card leaves Making', async () => {
@@ -506,14 +642,32 @@ describe('social cards', () => {
     const turns = {
       delete: jest.fn(),
       eq: jest.fn(),
+      select: jest.fn(() => ({
+        eq: () => ({
+          eq: () => Promise.resolve({ data: [], error: null }),
+        }),
+      })),
       then(onFulfilled: (value: { error: null }) => unknown) {
         return Promise.resolve(onFulfilled({ error: null }));
       },
     };
     turns.delete.mockReturnValue(turns);
     turns.eq.mockReturnValue(turns);
+    const changes = {
+      delete: jest.fn(),
+      eq: jest.fn(),
+      then(onFulfilled: (value: { error: null }) => unknown) {
+        return Promise.resolve(onFulfilled({ error: null }));
+      },
+    };
+    changes.delete.mockReturnValue(changes);
+    changes.eq.mockReturnValue(changes);
     mockedDb.getSupabaseAdminClient.mockReturnValue({
-      from: jest.fn((table: string) => (table === 'social_card_turns' ? turns : cards)),
+      from: jest.fn((table: string) => {
+        if (table === 'social_card_turns') return turns;
+        if (table === 'social_card_changes') return changes;
+        return cards;
+      }),
     } as never);
 
     const moved = await updateSocialCard(row.id, { stage: 'ready' }, correlationId, doctorId);
@@ -523,15 +677,26 @@ describe('social cards', () => {
     expect(cards.update).toHaveBeenLastCalledWith({
       stage: 'ready',
       make_at: null,
+      editor_staff_id: null,
       editor_name: null,
       handoff: null,
     });
     expect(turns.delete).toHaveBeenCalled();
+    expect(changes.delete).toHaveBeenCalled();
+    expect(cards.insert).toHaveBeenCalledWith(
+      expect.objectContaining({ step: 'ready', actor: 'doctor' })
+    );
+    expect(cards.delete).toHaveBeenCalled();
     expect(JSON.stringify(mockedAudit.mock.calls)).not.toContain('Priya');
   });
 
   it('saves a stretch on the handed card and refuses another card file', async () => {
-    const making = { ...row, stage: 'making' as const, handoff: 'with_editor', editor_name: 'Priya' };
+    const making = {
+      ...row,
+      stage: 'making' as const,
+      handoff: 'with_editor',
+      editor_name: 'Priya',
+    };
     const scrapId = '22222222-2222-4222-8222-222222222222';
     const cards = writeChain({ data: null, error: null });
     const scraps = writeChain({ data: null, error: null });
@@ -568,8 +733,16 @@ describe('social cards', () => {
       text: 'Shorten this',
       atMs: 3000,
       endMs: 8000,
+      atIndex: 0,
+      marks: [{ atMs: 3000, endMs: 8000, atIndex: 0 }],
       scrapId,
+      stillUrl: null,
+      stillMs: null,
+      stillMarks: null,
+      stills: [],
       createdAt: saved.created_at,
+      writer: 'doctor',
+      cut: null,
     });
     expect(turns.insert).toHaveBeenCalledWith({
       doctor_id: doctorId,
@@ -577,12 +750,705 @@ describe('social cards', () => {
       body: 'Shorten this',
       at_ms: 3000,
       end_ms: 8000,
+      at_index: 0,
+      marks: [{ atMs: 3000, endMs: 8000, atIndex: 0 }],
       scrap_id: scrapId,
+      still_path: null,
+      still_ms: null,
+      still_marks: null,
+      writer: 'doctor',
     });
     expect(JSON.stringify(mockedAudit.mock.calls)).not.toContain('Shorten this');
 
     await expect(
       addSocialCardTurn(row.id, { text: 'Add this', scrapId }, correlationId, doctorId)
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it('replaces the drawing on a frame already in the thread', async () => {
+    const making = {
+      ...row,
+      stage: 'making' as const,
+      handoff: 'with_editor',
+      editor_name: 'Priya',
+    };
+    const cards = writeChain({ data: making, error: null });
+    const turns = writeChain({ data: null, error: null });
+    const turnId = '33333333-3333-4333-8333-333333333333';
+    const existing = {
+      id: turnId,
+      body: 'Move the caption up',
+      at_ms: null,
+      end_ms: null,
+      at_index: null,
+      marks: null,
+      scrap_id: null,
+      still_path: 'doc/card/frame.jpg',
+      still_ms: 4000,
+      still_marks: null,
+      created_at: '2026-10-31T00:00:00.000Z',
+      writer: 'doctor',
+    };
+    const storedMarks = {
+      marks: [
+        {
+          type: 'circle' as const,
+          color: '#ff3b30',
+          x: 0.1,
+          y: 0.2,
+          w: 0.3,
+          h: 0.2,
+          weight: 'medium' as const,
+        },
+      ],
+    };
+    turns.maybeSingle
+      .mockResolvedValueOnce({ data: existing, error: null } as never)
+      .mockResolvedValueOnce({ data: { ...existing, still_marks: storedMarks }, error: null } as never);
+    const storage = {
+      createSignedUrl: jest.fn().mockResolvedValue({
+        data: { signedUrl: 'https://files.example/still' },
+        error: null,
+      } as never),
+    };
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: jest.fn((table: string) => (table === 'social_card_turns' ? turns : cards)),
+      storage: { from: () => storage },
+    } as never);
+
+    expect(frameMarksSchema.parse({ stillMarks: null })).toEqual({ stillMarks: null });
+    expect(() => frameMarksSchema.parse({ stillMarks: { marks: [] } })).toThrow(ZodError);
+
+    const turn = await updateSocialCardFrameMarks(
+      row.id,
+      turnId,
+      0,
+      storedMarks,
+      correlationId,
+      doctorId
+    );
+    expect(turns.update).toHaveBeenCalledWith({
+      still_marks: {
+        marks: [{ ...storedMarks.marks[0], by: 'doctor' }],
+      },
+    });
+    expect(turns.insert).not.toHaveBeenCalled();
+    expect(turn.text).toBe('Move the caption up');
+    expect(turn.stillMarks?.marks[0]).toEqual(storedMarks.marks[0]);
+    const audit = JSON.stringify(mockedAudit.mock.calls);
+    expect(audit).toContain('still_marks');
+    expect(audit).not.toContain('Move the caption up');
+    expect(audit).not.toContain('#ff3b30');
+  });
+
+  it('keeps the other side of a frame and stamps the caller', async () => {
+    const making = {
+      ...row,
+      stage: 'making' as const,
+      handoff: 'with_editor',
+      editor_name: 'Priya',
+    };
+    const cards = writeChain({ data: making, error: null });
+    const turns = writeChain({ data: null, error: null });
+    const turnId = '33333333-3333-4333-8333-333333333333';
+    const editorCircle = {
+      type: 'circle' as const,
+      color: '#ff3b30',
+      x: 0.1,
+      y: 0.2,
+      w: 0.3,
+      h: 0.2,
+      weight: 'medium' as const,
+      by: 'editor' as const,
+    };
+    const existing = {
+      id: turnId,
+      body: 'Move the caption up',
+      at_ms: null,
+      end_ms: null,
+      at_index: null,
+      marks: null,
+      scrap_id: null,
+      still_path: 'doc/card/frame.jpg',
+      still_ms: 4000,
+      still_marks: { marks: [editorCircle] },
+      created_at: '2026-10-31T00:00:00.000Z',
+      writer: 'doctor',
+    };
+    const arrow = {
+      type: 'arrow' as const,
+      color: '#34c759',
+      head: true,
+      weight: 'medium' as const,
+      x1: 0.2,
+      y1: 0.2,
+      x2: 0.6,
+      y2: 0.2,
+      by: 'doctor' as const,
+    };
+    turns.maybeSingle
+      .mockResolvedValueOnce({ data: existing, error: null } as never)
+      .mockResolvedValueOnce({
+        data: { ...existing, still_marks: { marks: [editorCircle, arrow] } },
+        error: null,
+      } as never);
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: jest.fn((table: string) => (table === 'social_card_turns' ? turns : cards)),
+      storage: {
+        from: () => ({
+          createSignedUrl: jest.fn().mockResolvedValue({
+            data: { signedUrl: 'https://files.example/still' },
+            error: null,
+          } as never),
+        }),
+      },
+    } as never);
+
+    await updateSocialCardFrameMarks(
+      row.id,
+      turnId,
+      0,
+      { marks: [editorCircle, arrow] },
+      correlationId,
+      doctorId
+    );
+    expect(turns.update).toHaveBeenCalledWith({
+      still_marks: { marks: [editorCircle, arrow] },
+    });
+
+    const moved = writeChain({ data: existing, error: null });
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: jest.fn((table: string) => (table === 'social_card_turns' ? moved : cards)),
+      storage: { from: () => ({ createSignedUrl: jest.fn() }) },
+    } as never);
+    await expect(
+      updateSocialCardFrameMarks(
+        row.id,
+        turnId,
+        0,
+        { marks: [{ ...editorCircle, x: 0.4 }] },
+        correlationId,
+        doctorId
+      )
+    ).rejects.toThrow('That mark is not yours');
+    expect(moved.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses a line that says anyone else wrote it', async () => {
+    expect(() =>
+      socialCardTurnSchema.parse({ text: 'Shorten this', writer: 'editor' })
+    ).toThrow(ZodError);
+    await expect(
+      addSocialCardTurn(
+        row.id,
+        { text: 'Shorten this', writer: 'editor' },
+        correlationId,
+        doctorId
+      )
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it('reads an older line as the doctor’s', async () => {
+    const making = {
+      ...row,
+      stage: 'making' as const,
+      handoff: 'with_editor',
+      editor_name: 'Priya',
+    };
+    const cards = writeChain({ data: null, error: null });
+    const turns = writeChain({ data: null, error: null });
+    cards.maybeSingle.mockResolvedValue({ data: making, error: null } as never);
+    const older = {
+      id: '33333333-3333-4333-8333-333333333333',
+      body: 'Shorten this',
+      at_ms: null,
+      end_ms: null,
+      scrap_id: null,
+      created_at: '2026-10-31T00:00:00.000Z',
+    };
+    turns.order.mockResolvedValue({ data: [older], error: null } as never);
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: jest.fn((table: string) => (table === 'social_card_turns' ? turns : cards)),
+    } as never);
+
+    const listed = await listSocialCardTurns(row.id, correlationId, doctorId);
+    expect(listed.turns).toHaveLength(1);
+    expect(listed.turns[0]?.writer).toBe('doctor');
+    expect(listed.reads).toEqual({ doctor: null, editor: null });
+    expect(JSON.stringify(mockedAudit.mock.calls)).not.toContain('Shorten this');
+  });
+
+  it('reads a stored editor line as the editor’s', async () => {
+    const making = {
+      ...row,
+      stage: 'making' as const,
+      handoff: 'with_editor',
+      editor_name: 'Priya',
+    };
+    const cards = writeChain({ data: null, error: null });
+    const turns = writeChain({ data: null, error: null });
+    cards.maybeSingle.mockResolvedValue({ data: making, error: null } as never);
+    turns.order.mockResolvedValue({
+      data: [
+        {
+          id: '33333333-3333-4333-8333-333333333333',
+          body: 'Moved it',
+          at_ms: 4000,
+          end_ms: null,
+          scrap_id: null,
+          created_at: '2026-10-31T00:00:00.000Z',
+          writer: 'editor',
+        },
+      ],
+      error: null,
+    } as never);
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: jest.fn((table: string) => (table === 'social_card_turns' ? turns : cards)),
+    } as never);
+
+    const listed = await listSocialCardTurns(row.id, correlationId, doctorId);
+    expect(listed.turns[0]?.writer).toBe('editor');
+    expect(turns.gte).not.toHaveBeenCalled();
+    expect(JSON.stringify(mockedAudit.mock.calls)).not.toContain('Moved it');
+  });
+
+  it('asks for lines from a time, including that time', async () => {
+    const making = {
+      ...row,
+      stage: 'making' as const,
+      handoff: 'with_editor',
+      editor_name: 'Priya',
+    };
+    const cards = writeChain({ data: null, error: null });
+    const turns = writeChain({ data: null, error: null });
+    cards.maybeSingle.mockResolvedValue({ data: making, error: null } as never);
+    const at = '2026-10-31T00:00:00.000Z';
+    turns.order.mockResolvedValue({
+      data: [
+        {
+          id: '33333333-3333-4333-8333-333333333333',
+          body: 'Moved it',
+          at_ms: null,
+          end_ms: null,
+          scrap_id: null,
+          created_at: at,
+          writer: 'editor',
+        },
+      ],
+      error: null,
+    } as never);
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: jest.fn((table: string) => (table === 'social_card_turns' ? turns : cards)),
+    } as never);
+
+    const listed = await listSocialCardTurns(row.id, correlationId, doctorId, at);
+    expect(turns.gte).toHaveBeenCalledWith('created_at', at);
+    expect(listed.turns).toHaveLength(1);
+    expect(listed.turns[0]?.createdAt).toBe(at);
+    expect(JSON.stringify(mockedAudit.mock.calls)).not.toContain('Moved it');
+  });
+
+  it('moves a read time forward only, and never past the newest line', async () => {
+    const making = {
+      ...row,
+      stage: 'making' as const,
+      handoff: 'with_editor',
+      editor_name: 'Priya',
+    };
+    const newest = '2026-11-12T10:05:00.000Z';
+    const cards = writeChain({ data: making, error: null });
+    const turns = writeChain({ data: { created_at: newest }, error: null });
+    const reads = writeChain({ data: [], error: null });
+    reads.order.mockResolvedValue({ data: [], error: null } as never);
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: jest.fn((table: string) => {
+        if (table === 'social_card_turns') return turns;
+        if (table === 'social_card_reads') return reads;
+        return cards;
+      }),
+    } as never);
+
+    const moved = await markSocialCardRead(
+      row.id,
+      '2026-11-12T11:00:00.000Z',
+      correlationId,
+      doctorId
+    );
+    expect(moved.doctor).toBe(newest);
+    expect(reads.upsert).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
+          card_id: row.id,
+          doctor_id: doctorId,
+          reader: 'doctor',
+          read_at: newest,
+        }),
+      ],
+      { onConflict: 'card_id,reader', defaultToNull: false }
+    );
+    expect(JSON.stringify(mockedAudit.mock.calls)).not.toContain('Priya');
+
+    reads.order.mockResolvedValue({
+      data: [{ reader: 'doctor', read_at: newest }],
+      error: null,
+    } as never);
+    const held = await markSocialCardRead(
+      row.id,
+      '2026-11-12T10:00:00.000Z',
+      correlationId,
+      doctorId
+    );
+    expect(held.doctor).toBe(newest);
+    expect(reads.upsert).toHaveBeenCalledTimes(1);
+
+    reads.order.mockResolvedValue({
+      data: [{ reader: 'doctor', read_at: '2026-11-12T10:00:00.000Z' }],
+      error: null,
+    } as never);
+    const stepped = await markSocialCardRead(
+      row.id,
+      '2026-11-12T10:02:00.000Z',
+      correlationId,
+      doctorId
+    );
+    expect(stepped.doctor).toBe('2026-11-12T10:02:00.000Z');
+    expect(reads.upsert).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses a read on a card that is not handed over, and on another editor’s card', async () => {
+    const plain = writeChain({ data: row, error: null });
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: jest.fn(() => plain),
+    } as never);
+    await expect(
+      markSocialCardRead(row.id, '2026-11-12T10:00:00.000Z', correlationId, doctorId)
+    ).rejects.toBeInstanceOf(ValidationError);
+
+    const staffId = '44444444-4444-4444-8444-444444444444';
+    const editorUserId = '55555555-5555-4555-8555-555555555555';
+    const staff = writeChain({
+      data: {
+        id: staffId,
+        doctor_id: doctorId,
+        staff_user_id: editorUserId,
+        role: 'editor',
+        status: 'active',
+        capabilities: [],
+      },
+      error: null,
+    });
+    const cards = writeChain({
+      data: {
+        id: row.id,
+        doctor_id: doctorId,
+        title: 'Fever reel',
+        stage: 'making',
+        handoff: 'with_editor',
+        editor_staff_id: '99999999-9999-4999-8999-999999999999',
+        file_path: null,
+        deleted_at: null,
+      },
+      error: null,
+    });
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: jest.fn((table: string) => (table === 'clinic_staff' ? staff : cards)),
+    } as never);
+    await expect(
+      markEditorCardRead(editorUserId, row.id, '2026-11-12T10:00:00.000Z', correlationId)
+    ).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it('keeps a still from this card and refuses one from somewhere else', async () => {
+    const making = {
+      ...row,
+      stage: 'making' as const,
+      handoff: 'with_editor',
+      editor_name: 'Priya',
+    };
+    const cards = writeChain({ data: null, error: null });
+    const turns = writeChain({ data: null, error: null });
+    cards.maybeSingle.mockResolvedValue({ data: making, error: null } as never);
+    const stillPath = `${doctorId}/${row.id}/still.jpg`;
+    const saved = {
+      id: '33333333-3333-4333-8333-333333333333',
+      body: 'Move the caption up',
+      at_ms: 4000,
+      end_ms: null,
+      scrap_id: null,
+      still_path: stillPath,
+      created_at: '2026-10-31T00:00:00.000Z',
+    };
+    turns.single.mockResolvedValue({ data: saved, error: null } as never);
+    const storage = {
+      list: jest.fn().mockResolvedValue({
+        data: [{ name: 'still.jpg', metadata: { size: 1200 } }],
+        error: null,
+      } as never),
+      createSignedUrl: jest.fn().mockResolvedValue({
+        data: { signedUrl: 'https://files.example/still' },
+        error: null,
+      } as never),
+    };
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: jest.fn((table: string) => (table === 'social_card_turns' ? turns : cards)),
+      storage: { from: () => storage },
+    } as never);
+
+    const turn = await addSocialCardTurn(
+      row.id,
+      { text: 'Move the caption up', atMs: 4000, stillPath },
+      correlationId,
+      doctorId
+    );
+    expect(turn.stillUrl).toBe('https://files.example/still');
+    expect(turn.atMs).toBe(4000);
+    expect(turn.stillMs).toBe(4000);
+    expect(turn.stillMarks).toBeNull();
+    expect(turns.insert).toHaveBeenCalledWith(
+      expect.objectContaining({ still_path: stillPath, at_ms: 4000 })
+    );
+    expect(JSON.stringify(mockedAudit.mock.calls)).not.toContain(stillPath);
+
+    await expect(
+      addSocialCardTurn(
+        row.id,
+        { text: 'Move the caption up', atMs: 4000, stillPath: `${otherDoctorId}/no.jpg` },
+        correlationId,
+        doctorId
+      )
+    ).rejects.toBeInstanceOf(ValidationError);
+    await expect(
+      addSocialCardTurn(row.id, { text: 'Move the caption up', stillPath }, correlationId, doctorId)
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it('keeps the frame time and the circle apart from the sentence', async () => {
+    const making = {
+      ...row,
+      stage: 'making' as const,
+      handoff: 'with_editor',
+      editor_name: 'Priya',
+    };
+    const cards = writeChain({ data: null, error: null });
+    const turns = writeChain({ data: null, error: null });
+    cards.maybeSingle.mockResolvedValue({ data: making, error: null } as never);
+    const stillPath = `${doctorId}/${row.id}/still.jpg`;
+    const stillMarks = {
+      marks: [
+        {
+          type: 'arrow' as const,
+          color: 'red' as const,
+          head: true,
+          weight: 'thick' as const,
+          x1: 0.1,
+          y1: 0.2,
+          x2: 0.6,
+          y2: 0.7,
+        },
+        {
+          type: 'circle' as const,
+          color: 'yellow' as const,
+          x: 0.2,
+          y: 0.4,
+          w: 0.3,
+          h: 0.2,
+        },
+        {
+          type: 'text' as const,
+          color: 'yellow' as const,
+          x: 0.1,
+          y: 0.15,
+          size: 0.045,
+          text: 'Cut here',
+          angle: 15,
+          bold: true,
+        },
+      ],
+    };
+    const storedMarks = {
+      marks: [
+        {
+          type: 'arrow' as const,
+          color: '#ff3b30',
+          head: true,
+          weight: 'thick' as const,
+          x1: 0.1,
+          y1: 0.2,
+          x2: 0.6,
+          y2: 0.7,
+        },
+        {
+          type: 'circle' as const,
+          color: '#ffcc00',
+          weight: 'medium' as const,
+          x: 0.2,
+          y: 0.4,
+          w: 0.3,
+          h: 0.2,
+        },
+        {
+          type: 'text' as const,
+          color: '#ffcc00',
+          x: 0.1,
+          y: 0.15,
+          size: 0.045,
+          text: 'Cut here',
+          angle: 15,
+          bold: true,
+        },
+      ],
+    };
+    const legacyMarks = {
+      circle: { x: 0.5, y: 0.5, r: 0.1 },
+      arrow: { x1: 0.1, y1: 0.2, x2: 0.6, y2: 0.7 },
+    };
+    const saved = {
+      id: '33333333-3333-4333-8333-333333333333',
+      body: 'Move the caption up',
+      at_ms: 1000,
+      end_ms: null,
+      at_index: 0,
+      marks: [{ atMs: 1000, endMs: null, atIndex: 0 }],
+      scrap_id: null,
+      still_path: stillPath,
+      still_ms: 8000,
+      still_marks: legacyMarks,
+      created_at: '2026-10-31T00:00:00.000Z',
+    };
+    turns.single.mockResolvedValue({ data: saved, error: null } as never);
+    const storage = {
+      list: jest.fn().mockResolvedValue({
+        data: [{ name: 'still.jpg', metadata: { size: 1200 } }],
+        error: null,
+      } as never),
+      createSignedUrl: jest.fn().mockResolvedValue({
+        data: { signedUrl: 'https://files.example/still' },
+        error: null,
+      } as never),
+    };
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: jest.fn((table: string) => (table === 'social_card_turns' ? turns : cards)),
+      storage: { from: () => storage },
+    } as never);
+
+    const turn = await addSocialCardTurn(
+      row.id,
+      {
+        text: 'Move the caption up',
+        marks: [{ atMs: 1000, endMs: null, atIndex: 0 }],
+        stillPath,
+        stillMs: 8000,
+        stillMarks,
+      },
+      correlationId,
+      doctorId
+    );
+    expect(turn.atMs).toBe(1000);
+    expect(turn.stillMs).toBe(8000);
+    expect(turn.stillMarks).toEqual({
+      marks: [
+        {
+          type: 'circle',
+          color: '#ffffff',
+          weight: 'medium',
+          x: 0.4,
+          y: 0.4,
+          w: 0.2,
+          h: 0.2,
+        },
+        {
+          type: 'arrow',
+          color: '#ffffff',
+          head: true,
+          weight: 'medium',
+          x1: 0.1,
+          y1: 0.2,
+          x2: 0.6,
+          y2: 0.7,
+        },
+      ],
+    });
+    expect(turns.insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        at_ms: 1000,
+        still_path: stillPath,
+        still_ms: 8000,
+        still_marks: storedMarks,
+      })
+    );
+    expect(JSON.stringify(mockedAudit.mock.calls)).not.toContain(stillPath);
+
+    await addSocialCardTurn(
+      row.id,
+      {
+        text: 'Move the caption up',
+        stills: [
+          { stillPath, stillMs: 1000 },
+          { stillPath, stillMs: 4000 },
+        ],
+      },
+      correlationId,
+      doctorId
+    );
+    expect(turns.insert).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        still_path: stillPath,
+        still_ms: 1000,
+        still_marks: {
+          frames: [
+            { path: stillPath, ms: 1000, marks: null },
+            { path: stillPath, ms: 4000, marks: null },
+          ],
+        },
+      })
+    );
+
+    await expect(
+      addSocialCardTurn(
+        row.id,
+        {
+          text: 'Move the caption up',
+          stillPath,
+          stillMs: 8000,
+          stillMarks: {
+            marks: [
+              {
+                type: 'arrow',
+                color: 'red',
+                head: true,
+                x1: 0.2,
+                y1: 0.2,
+                x2: 0.2,
+                y2: 0.2,
+              },
+            ],
+          },
+        },
+        correlationId,
+        doctorId
+      )
+    ).rejects.toBeInstanceOf(ValidationError);
+    await expect(
+      addSocialCardTurn(
+        row.id,
+        {
+          text: 'Move the caption up',
+          stillMarks: {
+            marks: [
+              {
+                type: 'circle',
+                color: 'red',
+                x: 0.2,
+                y: 0.4,
+                w: 0.2,
+                h: 0.2,
+              },
+            ],
+          },
+        },
+        correlationId,
+        doctorId
+      )
     ).rejects.toBeInstanceOf(ValidationError);
   });
 
@@ -690,7 +1556,13 @@ describe('social cards', () => {
     chain.maybeSingle
       .mockResolvedValueOnce({ data: ready, error: null } as never)
       .mockResolvedValueOnce({
-        data: { ...ready, stage: 'posted', file_path: null, instagram_url: url, link_code: '23456789AB' },
+        data: {
+          ...ready,
+          stage: 'posted',
+          file_path: null,
+          instagram_url: url,
+          link_code: '23456789AB',
+        },
         error: null,
       } as never);
     mockedDb.getSupabaseAdminClient.mockReturnValue({
@@ -743,27 +1615,29 @@ describe('social cards', () => {
   });
 
   it('accepts a caption of 2200 characters and keeps a hidden hook', () => {
-    const caption = "a".repeat(2200);
+    const caption = 'a'.repeat(2200);
     const parsed = updateSocialCardSchema.parse({
-      format: "post",
-      words: { caption, hook: "Three signs" },
+      format: 'post',
+      words: { caption, hook: 'Three signs' },
     });
     expect(parsed.words?.caption).toHaveLength(2200);
-    expect(parsed.words?.hook).toBe("Three signs");
-    expect(() =>
-      updateSocialCardSchema.parse({ words: { caption: "a".repeat(2201) } })
-    ).toThrow(ZodError);
-    expect(() =>
-      updateSocialCardSchema.parse({ words: { patientName: "no" } })
-    ).toThrow(ZodError);
+    expect(parsed.words?.hook).toBe('Three signs');
+    expect(() => updateSocialCardSchema.parse({ words: { caption: 'a'.repeat(2201) } })).toThrow(
+      ZodError
+    );
+    expect(() => updateSocialCardSchema.parse({ words: { patientName: 'no' } })).toThrow(ZodError);
     expect(updateSocialCardSchema.parse({ words: { byHand: true } }).words?.byHand).toBe(true);
-    expect(updateSocialCardSchema.parse({ words: { handNote: "Pin the clinic" } }).words?.handNote).toBe("Pin the clinic");
-    expect(() => updateSocialCardSchema.parse({ words: { handNote: "a".repeat(501) } })).toThrow(ZodError);
+    expect(
+      updateSocialCardSchema.parse({ words: { handNote: 'Pin the clinic' } }).words?.handNote
+    ).toBe('Pin the clinic');
+    expect(() => updateSocialCardSchema.parse({ words: { handNote: 'a'.repeat(501) } })).toThrow(
+      ZodError
+    );
     expect(updateSocialCardSchema.parse({ manualPosted: true }).manualPosted).toBe(true);
     expect(updateSocialCardSchema.parse({ postNow: true }).postNow).toBe(true);
-    expect(() =>
-      updateSocialCardSchema.parse({ manualPosted: true, title: "Fees" })
-    ).toThrow(ZodError);
+    expect(() => updateSocialCardSchema.parse({ manualPosted: true, title: 'Fees' })).toThrow(
+      ZodError
+    );
   });
 
   it('refuses Post now while the card is being sent', async () => {
@@ -779,9 +1653,9 @@ describe('social cards', () => {
       from: jest.fn(() => chain),
     } as never);
 
-    await expect(updateSocialCard(row.id, { postNow: true }, correlationId, doctorId)).rejects.toBeInstanceOf(
-      ConflictError
-    );
+    await expect(
+      updateSocialCard(row.id, { postNow: true }, correlationId, doctorId)
+    ).rejects.toBeInstanceOf(ConflictError);
     expect(chain.update).not.toHaveBeenCalled();
   });
 
@@ -817,12 +1691,7 @@ describe('social cards', () => {
     } as never);
 
     await expect(
-      updateSocialCard(
-        row.id,
-        { scheduledAt: '2026-10-13T13:39:00.000Z' },
-        correlationId,
-        doctorId
-      )
+      updateSocialCard(row.id, { scheduledAt: '2026-10-13T13:39:00.000Z' }, correlationId, doctorId)
     ).rejects.toBeInstanceOf(ValidationError);
     expect(chain.update).not.toHaveBeenCalled();
   });
@@ -831,7 +1700,9 @@ describe('social cards', () => {
     const chain = {
       select: jest.fn(),
       eq: jest.fn(),
-      maybeSingle: jest.fn().mockResolvedValue({ data: { public_slug: 'fees' }, error: null } as never),
+      maybeSingle: jest
+        .fn()
+        .mockResolvedValue({ data: { public_slug: 'fees' }, error: null } as never),
     };
     chain.select.mockReturnValue(chain);
     chain.eq.mockReturnValue(chain);
@@ -851,7 +1722,9 @@ describe('social cards', () => {
       path.join(__dirname, '../../../src/controllers/social-card-controller.ts'),
       'utf8'
     );
-    expect(service + controller).not.toMatch(/graph\.facebook|content_publish|graph\.instagram|api\.instagram/i);
+    expect(service + controller).not.toMatch(
+      /graph\.facebook|content_publish|graph\.instagram|api\.instagram/i
+    );
     expect(service + controller).not.toMatch(/\bfetch\s*\(/);
   });
 
@@ -1121,7 +1994,12 @@ describe('social cards', () => {
     });
     mockedDb.getSupabaseAdminClient.mockReturnValue({ from } as never);
 
-    const moved = await orderSocialCardFrames(row.id, [frameId, storedFileId], correlationId, doctorId);
+    const moved = await orderSocialCardFrames(
+      row.id,
+      [frameId, storedFileId],
+      correlationId,
+      doctorId
+    );
 
     expect(moved.fileId).toBe(frameId);
     expect(moved.frames.map((frame) => frame.id)).toEqual([storedFileId]);
@@ -1129,11 +2007,648 @@ describe('social cards', () => {
     expect(current.words.fileId).toBe(frameId);
     expect(current.words.frameStore).toEqual([{ id: storedFileId, path: fileA }]);
 
-    const back = await orderSocialCardFrames(row.id, [storedFileId, frameId], correlationId, doctorId);
+    const back = await orderSocialCardFrames(
+      row.id,
+      [storedFileId, frameId],
+      correlationId,
+      doctorId
+    );
 
     expect(back.fileId).toBe(storedFileId);
     expect(back.frames.map((frame) => frame.id)).toEqual([frameId]);
     expect(current.file_path).toBe(fileA);
+  });
+});
+
+describe('social card changes', () => {
+  const editorUserId = '55555555-5555-4555-8555-555555555555';
+  const staffId = '44444444-4444-4444-8444-444444444444';
+  const changeId = '99999999-9999-4999-8999-999999999999';
+  const turnId = '88888888-8888-4888-8888-888888888888';
+  const text = 'Fix the opening';
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  function handed() {
+    return {
+      ...row,
+      stage: 'making' as const,
+      handoff: 'with_editor' as const,
+      editor_name: 'Priya',
+      editor_staff_id: staffId,
+      file_path: `${doctorId}/${row.id}/cut.mp4`,
+      deleted_at: null,
+      title: 'Fever reel',
+      format: 'reel' as const,
+      words: {},
+    };
+  }
+
+  function changeRow(patch: Record<string, unknown> = {}) {
+    return {
+      id: changeId,
+      body: text,
+      added_by: 'doctor',
+      turn_id: turnId,
+      at_ms: 5000,
+      end_ms: 8000,
+      still_index: 0,
+      done_by: null,
+      done_at: null,
+      cut: null,
+      created_at: '2026-11-17T00:00:00.000Z',
+      ...patch,
+    };
+  }
+
+  function mount(options?: {
+    count?: number;
+    current?: Record<string, unknown> | null;
+    turn?: Record<string, unknown> | null;
+    card?: Record<string, unknown>;
+  }) {
+    const state = {
+      count: options?.count ?? 0,
+      current: options?.current === undefined ? changeRow() : options.current,
+      inserted: null as Record<string, unknown> | null,
+      updated: null as Record<string, unknown> | null,
+    };
+    const changes = {
+      select: jest.fn(),
+      eq: jest.fn(),
+      is: jest.fn(),
+      not: jest.fn(),
+      insert: jest.fn(),
+      update: jest.fn((payload: unknown) => {
+        state.updated = payload as Record<string, unknown>;
+        if (state.current) Object.assign(state.current, payload as Record<string, unknown>);
+        return changes;
+      }),
+      delete: jest.fn(),
+      single: jest.fn(async () => ({
+        data: changeRow({
+          body: state.inserted?.body,
+          added_by: state.inserted?.added_by,
+          turn_id: state.inserted?.turn_id ?? null,
+          at_ms: state.inserted?.at_ms ?? null,
+          end_ms: state.inserted?.end_ms ?? null,
+          still_index: state.inserted?.still_index ?? null,
+        }),
+        error: null,
+      })),
+      maybeSingle: jest.fn(async () => ({ data: state.current, error: null })),
+      then(onFulfilled: (value: { data: unknown[]; count: number; error: null }) => unknown) {
+        return Promise.resolve(
+          onFulfilled({
+            data: state.current ? [state.current] : [],
+            count: state.count,
+            error: null,
+          })
+        );
+      },
+    };
+    changes.select.mockReturnValue(changes);
+    changes.eq.mockReturnValue(changes);
+    changes.is.mockReturnValue(changes);
+    changes.not.mockReturnValue(changes);
+    changes.insert.mockImplementation((payload: unknown) => {
+      state.inserted = payload as Record<string, unknown>;
+      return changes;
+    });
+    changes.delete.mockReturnValue(changes);
+    const cards = writeChain({ data: options?.card ?? handed(), error: null });
+    const staff = writeChain({
+      data: {
+        id: staffId,
+        doctor_id: doctorId,
+        staff_user_id: editorUserId,
+        role: 'editor',
+        status: 'active',
+        capabilities: [],
+      },
+      error: null,
+    });
+    const turns = writeChain({
+      data: options?.turn === undefined
+        ? {
+            id: turnId,
+            body: 'Cut the start',
+            at_ms: 5000,
+            end_ms: 8000,
+            still_path: `${doctorId}/${row.id}/still.jpg`,
+            still_ms: 5000,
+            still_marks: null,
+            writer: 'doctor',
+          }
+        : options.turn,
+      error: null,
+    });
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: jest.fn((table: string) => {
+        if (table === 'clinic_staff') return staff;
+        if (table === 'social_card_turns') return turns;
+        if (table === 'social_card_changes') return changes;
+        return cards;
+      }),
+    } as never);
+    return { state, changes, cards };
+  }
+
+  it('refuses a body that picks the author', () => {
+    expect(addSocialCardChangeSchema.safeParse({ text, by: 'editor' }).success).toBe(false);
+    expect(patchSocialCardChangeSchema.safeParse({ text, done: true }).success).toBe(false);
+    expect(addSocialCardChangeSchema.safeParse({ text: 'Line one\nLine two' }).success).toBe(false);
+    expect(sendSocialCardRoundSchema.safeParse({}).success).toBe(true);
+    expect(sendSocialCardRoundSchema.safeParse({ extra: true }).success).toBe(true);
+    expect(sendSocialCardRoundSchema.safeParse({ extra: false }).success).toBe(false);
+    expect(sendSocialCardRoundSchema.safeParse({ round: 2 }).success).toBe(false);
+  });
+
+  it('lets the editor add a row and the doctor tick it', async () => {
+    const added = mount({ count: 0, current: null });
+    const change = await addEditorCardChange(editorUserId, row.id, text, turnId, correlationId);
+    expect(added.state.inserted).toMatchObject({
+      body: text,
+      added_by: 'editor',
+      turn_id: turnId,
+      at_ms: 5000,
+      end_ms: 8000,
+      still_index: 0,
+    });
+    expect(change.by).toBe('editor');
+    expect(change.stillIndex).toBe(0);
+    expect(JSON.stringify(mockedAudit.mock.calls)).not.toContain(text);
+
+    const ticked = mount({ current: changeRow({ added_by: 'editor' }) });
+    const done = await tickSocialCardChange(row.id, changeId, true, correlationId, doctorId);
+    expect(ticked.state.updated).toMatchObject({ done_by: 'doctor' });
+    expect(done.doneBy).toBe('doctor');
+    expect(JSON.stringify(mockedAudit.mock.calls)).not.toContain(text);
+  });
+
+  it('lets a person reword only their own current row', async () => {
+    const editor = mount({ current: changeRow({ added_by: 'doctor' }) });
+    await expect(
+      rewordEditorCardChange(editorUserId, row.id, changeId, 'Shorter', correlationId)
+    ).rejects.toThrow('That change is not yours');
+    expect(editor.changes.update).not.toHaveBeenCalled();
+
+    const folded = mount({ current: changeRow({ cut: 1, done_by: 'doctor', done_at: '2026-11-17T01:00:00.000Z' }) });
+    await expect(
+      tickSocialCardChange(row.id, changeId, false, correlationId, doctorId)
+    ).rejects.toThrow('That change is already folded');
+    await expect(
+      removeSocialCardChange(row.id, changeId, correlationId, doctorId)
+    ).rejects.toThrow('That change is already folded');
+    expect(folded.changes.update).not.toHaveBeenCalled();
+    expect(folded.changes.delete).not.toHaveBeenCalled();
+  });
+
+  it('refuses a 31st row and another editor', async () => {
+    const full = mount({ count: 30, current: null });
+    await expect(
+      addSocialCardChange(row.id, text, undefined, correlationId, doctorId)
+    ).rejects.toThrow('30 changes is the limit');
+    expect(full.changes.insert).not.toHaveBeenCalled();
+
+    mount({
+      card: { ...handed(), editor_staff_id: '77777777-7777-4777-8777-777777777777' },
+    });
+    await expect(
+      addEditorCardChange(editorUserId, row.id, text, undefined, correlationId)
+    ).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it('folds done rows under cut 1 when the next file replaces the first', async () => {
+    const oldPath = `${doctorId}/${row.id}/11111111-1111-4111-8111-111111111111.mp4`;
+    const nextPath = `${doctorId}/${row.id}/22222222-2222-4222-8222-222222222222.mp4`;
+    const { changes } = mount({
+      card: { ...handed(), file_path: oldPath, words: { caption: 'Keep this' } },
+      current: null,
+    });
+    const timeline = {
+      select: jest.fn(),
+      eq: jest.fn(),
+      order: jest.fn(),
+      insert: jest.fn().mockResolvedValue({ error: null } as never),
+      then(onFulfilled: (value: { data: unknown[]; error: null }) => unknown) {
+        return Promise.resolve(
+          onFulfilled({
+            data: [
+              {
+                step: 'cut',
+                step_no: 1,
+                handoff_no: 1,
+                rounds_included: null,
+                extra: null,
+                created_at: '2026-11-18T00:00:00.000Z',
+              },
+            ],
+            error: null,
+          })
+        );
+      },
+    };
+    timeline.select.mockReturnValue(timeline);
+    timeline.eq.mockReturnValue(timeline);
+    timeline.order.mockReturnValue(timeline);
+    const client = mockedDb.getSupabaseAdminClient() as unknown as {
+      from: (table: string) => unknown;
+      storage?: unknown;
+    };
+    const previousFrom = client.from;
+    client.from = (table: string) => (table === 'social_card_timeline' ? timeline : previousFrom(table));
+    const rows = [
+      { id: changeId, cut: null, done_by: 'doctor' },
+      { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', cut: null, done_by: null },
+    ];
+    changes.then = ((onFulfilled: (value: { data: unknown[]; count: number; error: null }) => unknown) =>
+      Promise.resolve(onFulfilled({ data: rows, count: 2, error: null }))) as typeof changes.then;
+    const storage = {
+      list: jest.fn().mockResolvedValue({
+        data: [{ name: '22222222-2222-4222-8222-222222222222.mp4', metadata: { size: 1000 } }],
+        error: null,
+      } as never),
+      remove: jest.fn().mockResolvedValue({ error: null } as never),
+    };
+    client.storage = { from: () => storage };
+
+    const saved = await attachEditorCardFile(editorUserId, row.id, nextPath, correlationId);
+    expect(saved.stage).toBe('making');
+    expect(changes.update).toHaveBeenCalledWith({ cut: 1 });
+    expect(changes.is).toHaveBeenCalledWith('cut', null);
+    expect(JSON.stringify(mockedAudit.mock.calls)).not.toContain(text);
+  });
+
+  it('does not fold when the card gets its first file', async () => {
+    const nextPath = `${doctorId}/${row.id}/22222222-2222-4222-8222-222222222222.mp4`;
+    const { changes } = mount({
+      card: { ...handed(), file_path: null },
+    });
+    const storage = {
+      list: jest.fn().mockResolvedValue({
+        data: [{ name: '22222222-2222-4222-8222-222222222222.mp4', metadata: { size: 1000 } }],
+        error: null,
+      } as never),
+      remove: jest.fn().mockResolvedValue({ error: null } as never),
+    };
+    const client = mockedDb.getSupabaseAdminClient() as { storage?: unknown };
+    client.storage = { from: () => storage };
+
+    await attachEditorCardFile(editorUserId, row.id, nextPath, correlationId);
+    expect(changes.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses to reword a row that was already sent', async () => {
+    mount({ current: changeRow({ round: 1 }) });
+    await expect(
+      rewordSocialCardChange(row.id, changeId, 'Again', correlationId, doctorId)
+    ).rejects.toThrow('That change was already sent');
+  });
+
+  it('numbers three editor files as cuts 1, 2, and 3, including a cut with nothing ticked', async () => {
+    const steps: Record<string, unknown>[] = [];
+    const timeline = {
+      select: jest.fn(),
+      eq: jest.fn(),
+      order: jest.fn(),
+      insert: jest.fn((payload: Record<string, unknown>) => {
+        steps.push({ ...payload, created_at: '2026-11-18T00:00:00.000Z' });
+        return Promise.resolve({ error: null });
+      }),
+      then(onFulfilled: (value: { data: unknown[]; error: null }) => unknown) {
+        return Promise.resolve(onFulfilled({ data: steps, error: null }));
+      },
+    };
+    timeline.select.mockReturnValue(timeline);
+    timeline.eq.mockReturnValue(timeline);
+    timeline.order.mockReturnValue(timeline);
+    const paths = [1, 2, 3].map(
+      (n) => `${doctorId}/${row.id}/00000000-0000-4000-8000-00000000000${n}.mp4`
+    );
+    let filePath: string | null = null;
+    const cards = writeChain({ data: handed(), error: null });
+    cards.maybeSingle.mockImplementation(
+      () => Promise.resolve({ data: { ...handed(), file_path: filePath }, error: null }) as never
+    );
+    const changes = {
+      select: jest.fn(),
+      eq: jest.fn(),
+      is: jest.fn(),
+      update: jest.fn(),
+      then(onFulfilled: (value: { data: unknown[]; error: null }) => unknown) {
+        return Promise.resolve(onFulfilled({ data: [], error: null }));
+      },
+    };
+    changes.select.mockReturnValue(changes);
+    changes.eq.mockReturnValue(changes);
+    changes.is.mockReturnValue(changes);
+    changes.update.mockReturnValue(changes);
+    const storage = {
+      list: jest.fn().mockResolvedValue({
+        data: [{ name: 'file.mp4', metadata: { size: 1000 } }],
+        error: null,
+      } as never),
+      remove: jest.fn().mockResolvedValue({ error: null } as never),
+    };
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: jest.fn((table: string) => {
+        if (table === 'clinic_staff') {
+          return writeChain({
+            data: {
+              id: staffId,
+              doctor_id: doctorId,
+              staff_user_id: editorUserId,
+              role: 'editor',
+              status: 'active',
+              capabilities: [],
+            },
+            error: null,
+          });
+        }
+        if (table === 'social_card_timeline') return timeline;
+        if (table === 'social_card_changes') return changes;
+        return cards;
+      }),
+      storage: { from: () => storage },
+    } as never);
+
+    for (const path of paths) {
+      const names = path.split('/');
+      storage.list.mockResolvedValue({
+        data: [{ name: names[names.length - 1], metadata: { size: 1000 } }],
+        error: null,
+      } as never);
+      await attachEditorCardFile(editorUserId, row.id, path, correlationId);
+      filePath = path;
+    }
+
+    const cuts = steps.filter((step) => step.step === 'cut');
+    expect(cuts.map((step) => step.step_no)).toEqual([1, 2, 3]);
+    expect(cuts.map((step) => step.requested)).toEqual([true, false, false]);
+    expect(changes.update).not.toHaveBeenCalled();
+
+    await attachEditorCardFile(editorUserId, row.id, paths[2]!, correlationId);
+    expect(steps.filter((step) => step.step === 'cut')).toHaveLength(3);
+  });
+
+  it('records a doctor file during a handoff with no cut number', async () => {
+    const steps: Record<string, unknown>[] = [];
+    const timeline = {
+      select: jest.fn(),
+      eq: jest.fn(),
+      order: jest.fn(),
+      insert: jest.fn((payload: Record<string, unknown>) => {
+        steps.push(payload);
+        return Promise.resolve({ error: null });
+      }),
+      then(onFulfilled: (value: { data: unknown[]; error: null }) => unknown) {
+        return Promise.resolve(onFulfilled({ data: steps, error: null }));
+      },
+    };
+    timeline.select.mockReturnValue(timeline);
+    timeline.eq.mockReturnValue(timeline);
+    timeline.order.mockReturnValue(timeline);
+    const filePath = `${doctorId}/${row.id}/33333333-3333-4333-8333-333333333333.mp4`;
+    const cards = writeChain({ data: handed(), error: null });
+    const storage = {
+      list: jest.fn().mockResolvedValue({
+        data: [{ name: '33333333-3333-4333-8333-333333333333.mp4', metadata: { size: 1000 } }],
+        error: null,
+      } as never),
+      remove: jest.fn().mockResolvedValue({ error: null } as never),
+    };
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: jest.fn((table: string) => (table === 'social_card_timeline' ? timeline : cards)),
+      storage: { from: () => storage },
+    } as never);
+
+    await attachSocialCardFile(row.id, filePath, correlationId, doctorId);
+    expect(steps).toEqual([
+      expect.objectContaining({ step: 'doctor_file', step_no: null, actor: 'doctor' }),
+    ]);
+  });
+
+  function roundSend(options: {
+    steps: Record<string, unknown>[];
+    rows: Record<string, unknown>[];
+    insertError?: { code: string } | null;
+  }) {
+    const inserted: Record<string, unknown>[] = [];
+    const timeline = {
+      select: jest.fn(),
+      eq: jest.fn(),
+      order: jest.fn(),
+      insert: jest.fn((payload: Record<string, unknown>) => {
+        inserted.push(payload);
+        return Promise.resolve({ error: options.insertError ?? null });
+      }),
+      then(onFulfilled: (value: { data: unknown[]; error: null }) => unknown) {
+        return Promise.resolve(onFulfilled({ data: options.steps, error: null }));
+      },
+    };
+    timeline.select.mockReturnValue(timeline);
+    timeline.eq.mockReturnValue(timeline);
+    timeline.order.mockReturnValue(timeline);
+    const changes = {
+      select: jest.fn(),
+      eq: jest.fn(),
+      is: jest.fn(),
+      update: jest.fn(),
+      then(onFulfilled: (value: { data: unknown[]; error: null }) => unknown) {
+        return Promise.resolve(onFulfilled({ data: options.rows, error: null }));
+      },
+    };
+    changes.select.mockReturnValue(changes);
+    changes.eq.mockReturnValue(changes);
+    changes.is.mockReturnValue(changes);
+    changes.update.mockReturnValue(changes);
+    const cards = writeChain({ data: handed(), error: null });
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: jest.fn((table: string) => {
+        if (table === 'social_card_timeline') return timeline;
+        if (table === 'social_card_changes') return changes;
+        if (table === 'clinic_staff') {
+          return {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({
+                  data: {
+                    id: staffId,
+                    doctor_id: doctorId,
+                    staff_user_id: editorUserId,
+                    role: 'editor',
+                    status: 'active',
+                    capabilities: ['cut'],
+                  },
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        return cards;
+      }),
+    } as never);
+    return { changes, inserted };
+  }
+
+  it('refuses to send while the editor has the card, or when no row is open', async () => {
+    roundSend({
+      steps: [
+        {
+          step: 'handed',
+          step_no: null,
+          handoff_no: 1,
+          rounds_included: 2,
+          extra: null,
+          created_at: '2026-11-18T00:00:00.000Z',
+        },
+      ],
+      rows: [{ round: null, cut: null }],
+    });
+    await expect(sendSocialCardRound(row.id, false, correlationId, doctorId)).rejects.toThrow(
+      'The card is with the editor'
+    );
+
+    const empty = roundSend({
+      steps: [
+        {
+          step: 'cut',
+          step_no: 1,
+          handoff_no: 1,
+          rounds_included: null,
+          extra: null,
+          created_at: '2026-11-18T00:00:00.000Z',
+        },
+      ],
+      rows: [{ round: 1, cut: 1 }],
+    });
+    await expect(sendSocialCardRound(row.id, false, correlationId, doctorId)).rejects.toThrow(
+      'Add a change first'
+    );
+    expect(empty.changes.update).not.toHaveBeenCalled();
+  });
+
+  it('asks before a round past the copied number, then saves it as extra', async () => {
+    const steps = [
+      {
+        step: 'handed',
+        step_no: null,
+        handoff_no: 1,
+        rounds_included: 1,
+        extra: null,
+        created_at: '2026-11-18T00:00:00.000Z',
+      },
+      {
+        step: 'cut',
+        step_no: 1,
+        handoff_no: 1,
+        rounds_included: null,
+        extra: null,
+        created_at: '2026-11-18T01:00:00.000Z',
+      },
+      {
+        step: 'sent',
+        step_no: 1,
+        handoff_no: 1,
+        rounds_included: null,
+        extra: false,
+        created_at: '2026-11-18T02:00:00.000Z',
+      },
+      {
+        step: 'cut',
+        step_no: 2,
+        handoff_no: 1,
+        rounds_included: null,
+        extra: null,
+        created_at: '2026-11-18T03:00:00.000Z',
+      },
+    ];
+    const blocked = roundSend({
+      steps,
+      rows: [
+        { round: null, cut: null },
+        { round: 1, cut: null },
+      ],
+    });
+    await expect(sendSocialCardRound(row.id, false, correlationId, doctorId)).rejects.toThrow(
+      'This is past the rounds included'
+    );
+    expect(blocked.changes.update).not.toHaveBeenCalled();
+
+    const saved = roundSend({ steps, rows: [{ round: null, cut: null }, { round: 1, cut: null }] });
+    await sendSocialCardRound(row.id, true, correlationId, doctorId);
+    expect(saved.changes.update).toHaveBeenCalledWith({ round: 2 });
+    expect(saved.changes.is).toHaveBeenCalledWith('round', null);
+    expect(saved.inserted[0]).toEqual(
+      expect.objectContaining({ step: 'sent', step_no: 2, extra: true, actor: 'doctor' })
+    );
+  });
+
+  it('refuses a second send of the same round', async () => {
+    roundSend({
+      steps: [
+        {
+          step: 'cut',
+          step_no: 1,
+          handoff_no: 1,
+          rounds_included: null,
+          extra: null,
+          created_at: '2026-11-18T00:00:00.000Z',
+        },
+      ],
+      rows: [{ round: null, cut: null }],
+      insertError: { code: '23505' },
+    });
+    await expect(sendSocialCardRound(row.id, false, correlationId, doctorId)).rejects.toThrow(
+      'That round was just sent'
+    );
+  });
+
+  it('reads the timeline for the doctor and only the current handoff for the editor', async () => {
+    const steps = [
+      {
+        step: 'handed',
+        step_no: null,
+        handoff_no: 1,
+        rounds_included: 2,
+        extra: null,
+        requested: null,
+        actor: 'doctor',
+        created_at: '2026-11-18T00:00:00.000Z',
+      },
+      {
+        step: 'cut',
+        step_no: 1,
+        handoff_no: 1,
+        rounds_included: null,
+        extra: null,
+        requested: true,
+        actor: 'editor',
+        created_at: '2026-11-18T01:00:00.000Z',
+      },
+      {
+        step: 'handed',
+        step_no: null,
+        handoff_no: 2,
+        rounds_included: null,
+        extra: null,
+        requested: null,
+        actor: 'doctor',
+        created_at: '2026-11-18T02:00:00.000Z',
+      },
+    ];
+    roundSend({ steps, rows: [] });
+    const doctor = await listSocialCardTimeline(row.id, correlationId, doctorId);
+    expect(doctor.map((step) => step.handoff)).toEqual([1, 1, 2]);
+    expect(doctor[1]).toMatchObject({ step: 'cut', number: 1, requested: true, who: 'editor' });
+    expect(JSON.stringify(doctor)).not.toContain('editor_staff');
+
+    const editor = await listEditorCardTimeline(editorUserId, row.id, correlationId);
+    expect(editor.map((step) => step.handoff)).toEqual([2]);
   });
 });
 
@@ -1226,16 +2741,22 @@ describe('social columns', () => {
   it('refuses to rename or delete an opening column', async () => {
     const columns = chainFor([]);
     columns.maybeSingle.mockResolvedValue({
-      data: { id: readyId, doctor_id: doctorId, kind: 'thoughts', name: 'Thoughts and ideas', position: 0 },
+      data: {
+        id: readyId,
+        doctor_id: doctorId,
+        kind: 'thoughts',
+        name: 'Thoughts and ideas',
+        position: 0,
+      },
       error: null,
     } as never);
     mockedDb.getSupabaseAdminClient.mockReturnValue({
       from: jest.fn(() => columns),
     } as never);
 
-    await expect(renameSocialColumn(readyId, 'Ideas', correlationId, doctorId)).rejects.toBeInstanceOf(
-      ValidationError
-    );
+    await expect(
+      renameSocialColumn(readyId, 'Ideas', correlationId, doctorId)
+    ).rejects.toBeInstanceOf(ValidationError);
     await expect(deleteSocialColumn(readyId, correlationId, doctorId)).rejects.toBeInstanceOf(
       ValidationError
     );
@@ -1247,7 +2768,13 @@ describe('social columns', () => {
     const columns = chainFor([]);
     const cards = chainFor([]);
     columns.maybeSingle.mockResolvedValue({
-      data: { id: columnId, doctor_id: doctorId, kind: 'custom', name: 'Film on Sunday', position: 3 },
+      data: {
+        id: columnId,
+        doctor_id: doctorId,
+        kind: 'custom',
+        name: 'Film on Sunday',
+        position: 3,
+      },
       error: null,
     } as never);
     mockedDb.getSupabaseAdminClient.mockReturnValue({
@@ -1271,7 +2798,13 @@ describe('social columns', () => {
     const columns = chainFor([]);
     const cards = chainFor([]);
     columns.maybeSingle.mockResolvedValue({
-      data: { id: columnId, doctor_id: doctorId, kind: 'custom', name: 'Film on Sunday', position: 3 },
+      data: {
+        id: columnId,
+        doctor_id: doctorId,
+        kind: 'custom',
+        name: 'Film on Sunday',
+        position: 3,
+      },
       error: null,
     } as never);
     cards.maybeSingle.mockResolvedValue({
@@ -1316,5 +2849,571 @@ describe('social columns', () => {
     ).rejects.toBeInstanceOf(NotFoundError);
     expect(JSON.stringify(mockedAudit.mock.calls)).not.toContain('Film on Sunday');
   });
-});
 
+  it('lists only Making cards handed to this editor and omits the note', async () => {
+    const staffId = '44444444-4444-4444-8444-444444444444';
+    const editorUserId = '55555555-5555-4555-8555-555555555555';
+    const staff = writeChain({
+      data: {
+        id: staffId,
+        doctor_id: doctorId,
+        staff_user_id: editorUserId,
+        role: 'editor',
+        status: 'active',
+        capabilities: [],
+      },
+      error: null,
+    });
+    const cards = listChain([
+      {
+        id: row.id,
+        title: 'Fever reel',
+        stage: 'making',
+        handoff: 'with_editor',
+        editor_staff_id: staffId,
+        file_path: 'cut.mp4',
+        deleted_at: null,
+        words: { note: 'room two' },
+      },
+      {
+        id: '66666666-6666-4666-8666-666666666666',
+        title: 'Typed only',
+        stage: 'making',
+        handoff: 'with_editor',
+        editor_staff_id: null,
+        file_path: null,
+        deleted_at: null,
+      },
+    ]);
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: jest.fn((table: string) => (table === 'clinic_staff' ? staff : cards)),
+    } as never);
+
+    const listed = await listEditorCards(editorUserId, correlationId);
+    expect(listed).toEqual([{ id: row.id, title: 'Fever reel', hasFile: true, unread: 0 }]);
+    expect(JSON.stringify(listed)).not.toContain('room two');
+    expect(JSON.stringify(listed)).not.toContain('Typed only');
+  });
+
+  it('counts the other side after the read time, and every line when there is no read row', async () => {
+    const staffId = '44444444-4444-4444-8444-444444444444';
+    const editorUserId = '55555555-5555-4555-8555-555555555555';
+    const staff = writeChain({
+      data: {
+        id: staffId,
+        doctor_id: doctorId,
+        staff_user_id: editorUserId,
+        role: 'editor',
+        status: 'active',
+        capabilities: [],
+      },
+      error: null,
+    });
+    const editorLines = [
+      { writer: 'doctor', created_at: '2026-11-12T10:00:00.000Z', body: 'room two' },
+      { writer: null, created_at: '2026-11-12T10:04:00.000Z' },
+      { writer: 'editor', created_at: '2026-11-12T10:05:00.000Z' },
+      { writer: 'doctor', created_at: '2026-11-12T09:00:00.000Z' },
+    ];
+    const cards = listChain([
+      {
+        id: row.id,
+        title: 'Fever reel',
+        stage: 'making',
+        handoff: 'with_editor',
+        editor_staff_id: staffId,
+        file_path: null,
+        deleted_at: null,
+        words: { note: 'room two' },
+        social_card_turns: editorLines,
+        social_card_reads: [{ reader: 'editor', read_at: '2026-11-12T10:01:00.000Z' }],
+      },
+      {
+        id: '66666666-6666-4666-8666-666666666666',
+        title: 'No read',
+        stage: 'making',
+        handoff: 'with_editor',
+        editor_staff_id: staffId,
+        file_path: null,
+        deleted_at: null,
+        social_card_turns: editorLines,
+      },
+    ]);
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: jest.fn((table: string) => (table === 'clinic_staff' ? staff : cards)),
+    } as never);
+
+    const listed = await listEditorCards(editorUserId, correlationId);
+    expect(listed).toEqual([
+      { id: row.id, title: 'Fever reel', hasFile: false, unread: 1 },
+      { id: '66666666-6666-4666-8666-666666666666', title: 'No read', hasFile: false, unread: 3 },
+    ]);
+    expect(JSON.stringify(listed)).not.toContain('room two');
+    expect(String(cards.select.mock.calls[0]?.[0])).toContain('social_card_turns(writer, created_at)');
+    expect(String(cards.select.mock.calls[0]?.[0])).not.toContain('body');
+    expect(cards.select.mock.calls.slice(1).map((call) => String(call[0]))).toEqual([
+      'step, step_no, handoff_no, rounds_included, extra, requested, actor, created_at',
+      'step, step_no, handoff_no, rounds_included, extra, requested, actor, created_at',
+    ]);
+
+    const doctorChain = listChain([
+      {
+        ...row,
+        stage: 'making',
+        handoff: 'with_editor',
+        editor_staff_id: staffId,
+        editor_name: 'Priya',
+        social_card_turns: [
+          { writer: 'doctor', created_at: '2026-11-12T10:00:00.000Z' },
+          { writer: 'editor', created_at: '2026-11-12T10:01:00.000Z' },
+          { writer: 'editor', created_at: '2026-11-12T10:05:00.000Z' },
+          { writer: null, created_at: '2026-11-12T10:06:00.000Z' },
+        ],
+        social_card_reads: [{ reader: 'doctor', read_at: '2026-11-12T10:02:00.000Z' }],
+      },
+      {
+        ...row,
+        id: '22222222-2222-4222-8222-222222222222',
+        stage: 'making',
+        title: 'Not handed',
+        social_card_turns: [{ writer: 'editor', created_at: '2026-11-12T10:05:00.000Z' }],
+      },
+      {
+        ...row,
+        id: '33333333-3333-4333-8333-333333333333',
+        stage: 'making',
+        handoff: 'with_editor',
+        editor_staff_id: staffId,
+        title: 'No read yet',
+        social_card_turns: [
+          { writer: 'editor', created_at: '2026-11-12T10:01:00.000Z' },
+          { writer: 'editor', created_at: '2026-11-12T10:02:00.000Z' },
+          { writer: 'doctor', created_at: '2026-11-12T10:03:00.000Z' },
+        ],
+      },
+    ]);
+    const doctorFrom = jest.fn(() => doctorChain);
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: doctorFrom,
+    } as never);
+    const board = await listSocialCards(correlationId, doctorId);
+    expect(board.find((card) => card.id === row.id)?.unread).toBe(1);
+    expect(board.find((card) => card.title === 'Not handed')?.unread).toBe(0);
+    expect(board.find((card) => card.title === 'No read yet')?.unread).toBe(2);
+    expect(JSON.stringify(board)).not.toContain('room two');
+    expect(doctorFrom).not.toHaveBeenCalledWith('social_card_turns');
+  });
+
+  it('opens a handed card with the draft and refuses another editor', async () => {
+    const staffId = '44444444-4444-4444-8444-444444444444';
+    const editorUserId = '55555555-5555-4555-8555-555555555555';
+    const scrapId = '22222222-2222-4222-8222-222222222222';
+    const staff = writeChain({
+      data: {
+        id: staffId,
+        doctor_id: doctorId,
+        staff_user_id: editorUserId,
+        role: 'editor',
+        status: 'active',
+        capabilities: [],
+      },
+      error: null,
+    });
+    const cards = writeChain({
+      data: {
+        id: row.id,
+        doctor_id: doctorId,
+        title: 'Fever reel',
+        stage: 'making',
+        handoff: 'with_editor',
+        editor_staff_id: staffId,
+        file_path: null,
+        deleted_at: null,
+        words: { note: 'room two' },
+      },
+      error: null,
+    });
+    const scraps = listChain([{ id: scrapId, file_path: 'still.jpg', position: 0 }]);
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: jest.fn((table: string) => {
+        if (table === 'clinic_staff') return staff;
+        if (table === 'social_card_scraps') return scraps;
+        return cards;
+      }),
+    } as never);
+
+    const opened = await getEditorCard(editorUserId, row.id, correlationId);
+    expect(opened.words).toEqual({ note: 'room two' });
+    expect(opened.stage).toBe('making');
+    expect(opened.scraps).toEqual([
+      { id: scrapId, fileKind: 'photo', postable: true, face: null },
+    ]);
+
+    cards.maybeSingle.mockResolvedValue({
+      data: {
+        id: row.id,
+        doctor_id: doctorId,
+        title: 'Fever reel',
+        stage: 'making',
+        handoff: 'with_editor',
+        editor_staff_id: '77777777-7777-4777-8777-777777777777',
+        file_path: null,
+        deleted_at: null,
+      },
+      error: null,
+    } as never);
+    await expect(getEditorCard(editorUserId, row.id, correlationId)).rejects.toBeInstanceOf(
+      NotFoundError
+    );
+  });
+
+  it('refuses the file without cut and saves a script or a time without sending', async () => {
+    const staffId = '44444444-4444-4444-8444-444444444444';
+    const editorUserId = '55555555-5555-4555-8555-555555555555';
+    const staff = writeChain({
+      data: {
+        id: staffId,
+        doctor_id: doctorId,
+        staff_user_id: editorUserId,
+        role: 'editor',
+        status: 'active',
+        capabilities: ['write'],
+      },
+      error: null,
+    });
+    const cards = writeChain({
+      data: {
+        id: row.id,
+        doctor_id: doctorId,
+        title: 'Fever reel',
+        stage: 'making',
+        handoff: 'with_editor',
+        editor_staff_id: staffId,
+        file_path: 'cut.mp4',
+        deleted_at: null,
+        format: 'reel',
+        words: { note: 'room two', caption: 'Keep this' },
+      },
+      error: null,
+    });
+    const scraps = listChain([]);
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: jest.fn((table: string) => {
+        if (table === 'clinic_staff') return staff;
+        if (table === 'social_card_scraps') return scraps;
+        return cards;
+      }),
+    } as never);
+
+    await expect(getEditorCardFileUrl(editorUserId, row.id, correlationId)).rejects.toBeInstanceOf(
+      ForbiddenError
+    );
+    await expect(
+      saveEditorCard(editorUserId, row.id, { scheduledAt: '2026-11-17T13:30:00.000Z' }, correlationId)
+    ).rejects.toBeInstanceOf(ForbiddenError);
+
+    const saved = await saveEditorCard(
+      editorUserId,
+      row.id,
+      { script: 'Open with the heat' },
+      correlationId
+    );
+    expect(saved.stage).toBe('making');
+    expect(cards.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        words: expect.objectContaining({ note: 'room two', script: 'Open with the heat' }),
+      })
+    );
+    expect(JSON.stringify(cards.update.mock.calls)).not.toContain('stage');
+    expect(JSON.stringify(mockedAudit.mock.calls)).not.toContain('Open with the heat');
+    expect(JSON.stringify(mockedAudit.mock.calls)).not.toContain('room two');
+
+    staff.maybeSingle.mockResolvedValue({
+      data: {
+        id: staffId,
+        doctor_id: doctorId,
+        staff_user_id: editorUserId,
+        role: 'editor',
+        status: 'active',
+        capabilities: ['schedule'],
+      },
+      error: null,
+    } as never);
+    await saveEditorCard(
+      editorUserId,
+      row.id,
+      { scheduledAt: '2026-11-17T13:30:00.000Z', caption: 'Drink water' },
+      correlationId
+    );
+    expect(cards.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scheduled_at: '2026-11-17T13:30:00.000Z',
+        words: expect.objectContaining({ caption: 'Drink water', note: 'room two' }),
+      })
+    );
+    expect(JSON.stringify(cards.update.mock.calls)).not.toContain('"stage"');
+  });
+
+  it('records the editor on a handed card and refuses anyone else', async () => {
+    const staffId = '44444444-4444-4444-8444-444444444444';
+    const editorUserId = '55555555-5555-4555-8555-555555555555';
+    const staff = writeChain({
+      data: {
+        id: staffId,
+        doctor_id: doctorId,
+        staff_user_id: editorUserId,
+        role: 'editor',
+        status: 'active',
+        capabilities: [],
+      },
+      error: null,
+    });
+    const cards = writeChain({
+      data: {
+        id: row.id,
+        doctor_id: doctorId,
+        title: 'Fever reel',
+        stage: 'making',
+        handoff: 'with_editor',
+        editor_staff_id: staffId,
+        file_path: 'cut.mp4',
+        deleted_at: null,
+      },
+      error: null,
+    });
+    const saved = {
+      id: '33333333-3333-4333-8333-333333333333',
+      body: 'Moved the caption',
+      at_ms: 4000,
+      end_ms: null,
+      scrap_id: null,
+      created_at: '2026-10-31T00:00:00.000Z',
+      writer: 'editor',
+    };
+    const turns = writeChain({ data: saved, error: null });
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: jest.fn((table: string) => {
+        if (table === 'clinic_staff') return staff;
+        if (table === 'social_card_turns') return turns;
+        return cards;
+      }),
+    } as never);
+
+    const turn = await addEditorCardTurn(
+      editorUserId,
+      row.id,
+      { text: 'Moved the caption', atMs: 4000 },
+      correlationId
+    );
+    expect(turn.writer).toBe('editor');
+    expect(turns.insert).toHaveBeenCalledWith(
+      expect.objectContaining({ writer: 'editor', body: 'Moved the caption' })
+    );
+    expect(cards.update).not.toHaveBeenCalled();
+    expect(JSON.stringify(mockedAudit.mock.calls)).not.toContain('Moved the caption');
+    expect(JSON.stringify(mockedAudit.mock.calls)).not.toContain('cut.mp4');
+
+    await expect(
+      addEditorCardTurn(
+        editorUserId,
+        row.id,
+        { text: 'Moved the caption', writer: 'doctor' },
+        correlationId
+      )
+    ).rejects.toBeInstanceOf(ValidationError);
+
+    cards.maybeSingle.mockResolvedValue({
+      data: {
+        id: row.id,
+        doctor_id: doctorId,
+        title: 'Fever reel',
+        stage: 'making',
+        handoff: 'with_editor',
+        editor_staff_id: null,
+        file_path: 'cut.mp4',
+        deleted_at: null,
+      },
+      error: null,
+    } as never);
+    await expect(
+      addEditorCardTurn(editorUserId, row.id, { text: 'Moved the caption' }, correlationId)
+    ).rejects.toBeInstanceOf(NotFoundError);
+
+    staff.maybeSingle.mockResolvedValue({
+      data: {
+        id: staffId,
+        doctor_id: doctorId,
+        staff_user_id: editorUserId,
+        role: 'editor',
+        status: 'suspended',
+        capabilities: [],
+      },
+      error: null,
+    } as never);
+    await expect(
+      listEditorCardTurns(editorUserId, row.id, correlationId)
+    ).rejects.toBeInstanceOf(ForbiddenError);
+  });
+
+  it('mints a JPEG for the editor and leaves the card file alone', async () => {
+    const staffId = '44444444-4444-4444-8444-444444444444';
+    const editorUserId = '55555555-5555-4555-8555-555555555555';
+    const staff = writeChain({
+      data: {
+        id: staffId,
+        doctor_id: doctorId,
+        staff_user_id: editorUserId,
+        role: 'editor',
+        status: 'active',
+        capabilities: [],
+      },
+      error: null,
+    });
+    const cards = writeChain({
+      data: {
+        id: row.id,
+        doctor_id: doctorId,
+        title: 'Fever reel',
+        stage: 'making',
+        handoff: 'with_editor',
+        editor_staff_id: staffId,
+        file_path: 'cut.mp4',
+        deleted_at: null,
+      },
+      error: null,
+    });
+    const storage = {
+      createSignedUploadUrl: jest.fn(async (path: string) => ({
+        data: { path, token: 'up-token' },
+        error: null,
+      })),
+    };
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: jest.fn((table: string) => (table === 'clinic_staff' ? staff : cards)),
+      storage: { from: () => storage },
+    } as never);
+
+    const minted = await createEditorCardStillUpload(
+      editorUserId,
+      row.id,
+      'image/jpeg',
+      correlationId
+    );
+    expect(minted.token).toBe('up-token');
+    expect(minted.path).toMatch(new RegExp(`^${doctorId}/${row.id}/.+\\.jpg$`));
+    expect(cards.update).not.toHaveBeenCalled();
+    expect(JSON.stringify(mockedAudit.mock.calls)).not.toContain(minted.path);
+
+    await expect(
+      createEditorCardStillUpload(editorUserId, row.id, 'video/mp4', correlationId)
+    ).rejects.toBeInstanceOf(ValidationError);
+    expect(storage.createSignedUploadUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it('replaces the file on a handed card and leaves the card in Making', async () => {
+    const staffId = '44444444-4444-4444-8444-444444444444';
+    const editorUserId = '55555555-5555-4555-8555-555555555555';
+    const oldPath = `${doctorId}/${row.id}/11111111-1111-4111-8111-111111111111.mp4`;
+    const handed = {
+      id: row.id,
+      doctor_id: doctorId,
+      title: 'Fever reel',
+      stage: 'making' as const,
+      format: 'reel' as const,
+      handoff: 'with_editor' as const,
+      editor_staff_id: staffId,
+      file_path: oldPath,
+      deleted_at: null,
+      words: { caption: 'Keep this', note: 'room two' },
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+    };
+    const staff = writeChain({
+      data: {
+        id: staffId,
+        doctor_id: doctorId,
+        staff_user_id: editorUserId,
+        role: 'editor',
+        status: 'active',
+        capabilities: [],
+      },
+      error: null,
+    });
+    const cards = writeChain({ data: handed, error: null });
+    const scraps = listChain([]);
+    const storage = {
+      createSignedUploadUrl: jest.fn(async (path: string) => ({
+        data: { path, token: 'up-token' },
+        error: null,
+      })),
+      list: jest.fn().mockResolvedValue({
+        data: [],
+        error: null,
+      } as never),
+      remove: jest.fn().mockResolvedValue({ error: null } as never),
+    };
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: jest.fn((table: string) => {
+        if (table === 'clinic_staff') return staff;
+        if (table === 'social_card_scraps') return scraps;
+        return cards;
+      }),
+      storage: { from: () => storage },
+    } as never);
+
+    const minted = await createEditorCardFileUpload(
+      editorUserId,
+      row.id,
+      'video/mp4',
+      correlationId
+    );
+    expect(minted.path).toMatch(new RegExp(`^${doctorId}/${row.id}/.+\\.mp4$`));
+    expect(cards.update).not.toHaveBeenCalled();
+    const nextName = minted.path.slice(minted.path.lastIndexOf('/') + 1);
+    storage.list.mockResolvedValue({
+      data: [{ name: nextName, metadata: { size: 1000 } }],
+      error: null,
+    } as never);
+
+    const saved = await attachEditorCardFile(editorUserId, row.id, minted.path, correlationId);
+    expect(saved.words).toEqual({ caption: 'Keep this', note: 'room two' });
+    expect(saved.hasFile).toBe(true);
+    expect(saved.fileKind).toBe('video');
+    expect(saved.format).toBe('reel');
+    expect(saved.stage).toBe('making');
+    expect(saved.scraps).toEqual([]);
+    expect(cards.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        file_path: minted.path,
+        words: expect.objectContaining({ caption: 'Keep this' }),
+      })
+    );
+    const payload = cards.update.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(payload.stage).toBeUndefined();
+    expect(payload.scheduled_at).toBeUndefined();
+    expect(payload.handoff).toBeUndefined();
+    expect(storage.remove).toHaveBeenCalledWith([oldPath]);
+    expect(JSON.stringify(mockedAudit.mock.calls)).not.toContain(minted.path);
+    expect(JSON.stringify(mockedAudit.mock.calls)).not.toContain(oldPath);
+
+    await expect(
+      createEditorCardFileUpload(editorUserId, row.id, 'video/webm', correlationId)
+    ).rejects.toBeInstanceOf(ValidationError);
+    await expect(
+      attachEditorCardFile(
+        editorUserId,
+        row.id,
+        `${doctorId}/66666666-6666-4666-8666-666666666666/${nextName}`,
+        correlationId
+      )
+    ).rejects.toBeInstanceOf(ValidationError);
+
+    cards.maybeSingle.mockResolvedValue({
+      data: { ...handed, editor_staff_id: '77777777-7777-4777-8777-777777777777' },
+      error: null,
+    } as never);
+    await expect(
+      attachEditorCardFile(editorUserId, row.id, minted.path, correlationId)
+    ).rejects.toBeInstanceOf(NotFoundError);
+  });
+});

@@ -1,6 +1,6 @@
 # Analytics — the page that measures posts
 
-**Status:** specified 19 Oct 2026. Tasks are not cut. Build phase 9, then phase 10 on a test account. Phase 11 waits.
+**Status:** The clinic page is in the app (13 Nov 2026). Phase 10 waits for a test account. The sentence is drawn when the counts support it. Phase 10’s view tiles stay hidden until that account grants them.
 **Decided in chat** 19 Oct 2026, after the posted list proved to be a list of titles and not a measurement.
 **Inherits** [`v1.md`](./v1.md). Where this file and v1 disagree about Analytics, this file wins. DL-10 was revised the same day to say so.
 
@@ -114,7 +114,7 @@ A posting goal, a “you are three posts short” nudge, and a takeaway that is 
 
 | Phase | Ships | Starts |
 |---|---|---|
-| **9** | Period, clinic tiles, chart, best posts, what works, rhythm, the posts table, the picture kept at send | Next. Tasks not cut. |
+| **9** | Period, clinic tiles, chart, best posts, what works, rhythm, the posts table, the picture kept at send | In the app. Gate not walked separately. |
 | **10** | Views, reach, likes, comments, saves, followers, on a test account | After phase 9’s gate |
 | **11** | One sentence, and a card in Thoughts | After phase 10 has real numbers |
 

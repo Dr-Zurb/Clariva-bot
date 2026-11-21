@@ -6,7 +6,9 @@
  * shell). One source in V1: patients.
  *
  * Sources: patients (V1) + fields (rfeq-01 — route-aware, silent off an
- * open visit). V1.1 still pending: drugs, settings, appointments.
+ * open visit). An Ask Halo Sense row sits above the results when the
+ * shell offers her. Choosing it does not search, navigate, or enter
+ * recents. V1.1 still pending: drugs, settings, appointments.
  *
  * `fields` is navigation-only (`rxFocus` query). Unhide / set-value live
  * on the in-cockpit command bar (Phase 2), not here.
@@ -60,6 +62,7 @@ import {
   type PatientSearchHit,
 } from "@/lib/search/patients";
 import { appointmentIdFromPath, searchRxFields } from "@/lib/search/rx-fields";
+import { HALO_SENSE_NAME } from "@/lib/liora/name";
 import {
   cmdkOpened,
   cmdkSearched,
@@ -188,12 +191,15 @@ export interface GlobalCommandPaletteProps {
   /** Supabase access token used by the patients source. Empty string =
    *  unauthenticated; the palette renders an empty state. */
   token: string;
+  /** When set, the palette shows Ask Halo Sense and does not search for her. */
+  onAskHaloSense?: (text: string) => void;
 }
 
 export function GlobalCommandPalette({
   open,
   onOpenChange,
   token,
+  onAskHaloSense,
 }: GlobalCommandPaletteProps) {
   const router = useRouter();
   const pathname = usePathname() ?? "";
@@ -388,6 +394,27 @@ export function GlobalCommandPalette({
         onValueChange={setQuery}
       />
       <CommandList>
+        {onAskHaloSense ? (
+          <CommandGroup>
+            <CommandItem
+              value="ask-halo-sense"
+              onSelect={() => {
+                cmdkSelected("halo-sense");
+                const text = query;
+                onOpenChange(false);
+                onAskHaloSense(text);
+              }}
+            >
+              <span className="flex-1 truncate">Ask {HALO_SENSE_NAME}</span>
+              {query.trim().length > 0 ? (
+                <span className="ml-2 truncate text-xs text-muted-foreground">
+                  {query}
+                </span>
+              ) : null}
+            </CommandItem>
+          </CommandGroup>
+        ) : null}
+
         {/* Recents — only when input is empty. */}
         {showRecents ? (
           <CommandGroup heading="Recent">

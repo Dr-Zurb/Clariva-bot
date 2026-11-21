@@ -32,7 +32,7 @@
 import { Request, Response, NextFunction } from 'express';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '../config/database';
-import { isStaffRole } from '../auth/staff-roles';
+import { isEditorRole, isStaffRole } from '../auth/staff-roles';
 import { ForbiddenError, UnauthorizedError } from '../utils/errors';
 import { asyncHandler } from '../utils/async-handler';
 import { logSecurityEvent, logAuditEvent } from '../utils/audit-logger';
@@ -128,6 +128,19 @@ export const authenticateToken = asyncHandler(
 
     // Attach user to request (properly typed via types/express.d.ts)
     req.user = user;
+
+    // An editor is not a doctor and not desk staff. One session route opts in.
+    if (isEditorRole(user.app_metadata?.role) && req.editorAllowed !== true) {
+      void logSecurityEvent(
+        correlationId,
+        user.id,
+        'failed_auth',
+        'medium',
+        ipAddress,
+        'Staff access is not permitted on this endpoint'
+      );
+      throw new ForbiddenError('Staff access is not permitted on this endpoint');
+    }
 
     // DL-2: staff JWTs are denied unless the route opted in via allowStaff.
     // Must not treat staff as a doctor who owns nothing (fail closed, not empty).

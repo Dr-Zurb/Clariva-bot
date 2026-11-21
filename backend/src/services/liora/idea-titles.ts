@@ -1,0 +1,239 @@
+/**
+ * One ask for a counted list of idea titles.
+ * Switch, agreement, daily limit, then the model. A failed profile read is omitted.
+ * The title, the steer, and the prompt are not logged or audited.
+ * This does not create, edit, or delete a card.
+ */
+
+import { env } from '../../config/env';
+import { logger } from '../../config/logger';
+import { getOpenAIClient, getOpenAILioraConfig } from '../../config/openai';
+import { getDoctorTimezone } from '../doctor-settings-service';
+import { logAuditEvent } from '../../utils/audit-logger';
+import { ForbiddenError, ServiceUnavailableError, TooManyRequestsError } from '../../utils/errors';
+import { redactPhiForAI } from '../ai-service';
+import { HALO_SENSE_AGREEMENT_VERSION } from './agreement';
+import { nextLocalMidnight, practiceDay } from './day';
+import { profileTextForSkill } from './profile';
+import { parseModelReply } from './rules';
+import {
+  CLINICAL_LINE,
+  IDEA_TITLE_SKILL,
+  ideaSteerIsClinical,
+  ideaTitlePrompt,
+  readIdeaTitles,
+} from './skills/idea-titles';
+import { createSupabaseLioraStore, type LioraStore } from './store';
+import {
+  HALO_SENSE_AGREE,
+  HALO_SENSE_MODEL_FAILED,
+  HALO_SENSE_OFF,
+  HALO_SENSE_UNAVAILABLE,
+} from './ask';
+
+export interface IdeaTitleResult {
+  titles: string[];
+  asksLeft: number;
+  resetsAt: string;
+  capped: boolean;
+}
+
+export interface IdeaTitleDeps {
+  store: LioraStore;
+  now: () => Date;
+  zone: (doctorId: string) => Promise<string>;
+  profile: (doctorId: string) => Promise<string | null>;
+  callModel: (prompt: string) => Promise<{ text: string; tokensSent: number; tokensReceived: number }>;
+  audit: (
+    metadata: Record<string, unknown>,
+    status: 'success' | 'failure',
+    doctorId: string,
+    correlationId: string
+  ) => Promise<void>;
+  enabled: boolean;
+  dailyLimit: number;
+  earlierLimit: number;
+  modelName: string;
+}
+
+function defaultDeps(): IdeaTitleDeps {
+  const store = createSupabaseLioraStore();
+  return {
+    store,
+    now: () => new Date(),
+    zone: (doctorId) => getDoctorTimezone(doctorId),
+    profile: (doctorId) => profileTextForSkill(doctorId, { store, enabled: true }),
+    callModel: callLioraModel,
+    audit: writeAudit,
+    enabled: env.LIORA_ENABLED,
+    dailyLimit: env.LIORA_DAILY_ASKS,
+    earlierLimit: env.LIORA_EARLIER_MESSAGES,
+    modelName: getOpenAILioraConfig().model,
+  };
+}
+
+async function callLioraModel(
+  prompt: string
+): Promise<{ text: string; tokensSent: number; tokensReceived: number }> {
+  const client = getOpenAIClient();
+  if (!client) throw new ServiceUnavailableError(HALO_SENSE_UNAVAILABLE);
+  const config = getOpenAILioraConfig();
+  const completion = await client.chat.completions.create({
+    model: config.model,
+    max_tokens: config.maxTokens,
+    temperature: 0.4,
+    messages: [{ role: 'system', content: prompt }],
+  });
+  return {
+    text: completion.choices[0]?.message?.content ?? '',
+    tokensSent: completion.usage?.prompt_tokens ?? 0,
+    tokensReceived: completion.usage?.completion_tokens ?? 0,
+  };
+}
+
+async function writeAudit(
+  metadata: Record<string, unknown>,
+  status: 'success' | 'failure',
+  doctorId: string,
+  correlationId: string
+): Promise<void> {
+  await logAuditEvent({
+    correlationId,
+    userId: doctorId,
+    action: 'liora_ask',
+    resourceType: 'liora',
+    status,
+    metadata,
+  });
+}
+
+async function agreed(store: LioraStore, doctorId: string): Promise<boolean> {
+  const row = await store.getAgreement(doctorId);
+  return Boolean(row && row.agreedVersion === HALO_SENSE_AGREEMENT_VERSION && !row.withdrawnAt);
+}
+
+export async function suggestIdeaTitles(
+  input: {
+    doctorId: string;
+    correlationId: string;
+    count: number;
+    steer: string;
+    avoid: readonly string[];
+    question?: string;
+    earlier?: readonly { role: string; text: string }[];
+    capped?: boolean;
+  },
+  deps?: Partial<IdeaTitleDeps>
+): Promise<IdeaTitleResult> {
+  const full = { ...defaultDeps(), ...deps };
+  if (!deps?.profile) {
+    full.profile = (doctorId: string): Promise<string | null> =>
+      profileTextForSkill(doctorId, { store: full.store, enabled: true });
+  }
+  if (!full.enabled) throw new ForbiddenError(HALO_SENSE_OFF);
+  if (!(await agreed(full.store, input.doctorId))) {
+    throw new ForbiddenError(HALO_SENSE_AGREE);
+  }
+
+  const zone = await full.zone(input.doctorId);
+  const now = full.now();
+  const day = practiceDay(now, zone);
+  const reset = nextLocalMidnight(now, zone).toISOString();
+  const used = await full.store.getAsks(input.doctorId, day);
+  if (used >= full.dailyLimit) {
+    throw new TooManyRequestsError(`Halo Sense is done for today. Asks reset at ${reset}.`);
+  }
+  if (ideaSteerIsClinical(input.steer) || ideaSteerIsClinical(input.question ?? '')) {
+    throw new ForbiddenError(CLINICAL_LINE);
+  }
+
+  let profileText: string | null = null;
+  try {
+    profileText = await full.profile(input.doctorId);
+  } catch {
+    profileText = null;
+  }
+  const dataClasses = profileText === null ? ['content'] : ['profile', 'content'];
+  const prompt = redactPhiForAI(
+    ideaTitlePrompt({
+      count: input.count,
+      steer: input.steer,
+      avoid: input.avoid,
+      profile: profileText,
+      question: input.question,
+      earlier: (input.earlier ?? []).slice(-full.earlierLimit),
+    })
+  );
+  const baseMeta = {
+    skill_key: IDEA_TITLE_SKILL,
+    page_kind: 'content',
+    data_classes: dataClasses,
+    redacted: true,
+  };
+
+  let model: { text: string; tokensSent: number; tokensReceived: number };
+  try {
+    model = await full.callModel(prompt);
+  } catch {
+    logger.warn({ correlationId: input.correlationId }, 'Halo Sense model call failed');
+    await countedFailure(full, input, day, baseMeta);
+    throw new ServiceUnavailableError(HALO_SENSE_MODEL_FAILED);
+  }
+
+  const titles = readIdeaTitles(parseModelReply(model.text), input.count, input.avoid);
+  if (!titles) {
+    await countedFailure(full, input, day, baseMeta);
+    throw new ServiceUnavailableError(HALO_SENSE_MODEL_FAILED);
+  }
+
+  try {
+    await full.store.countAsk(input.doctorId, day, model.tokensSent, model.tokensReceived);
+  } catch {
+    logger.warn({ correlationId: input.correlationId }, 'Halo Sense count failed');
+  }
+  await full.audit(
+    {
+      ...baseMeta,
+      model: full.modelName,
+      tokens_sent: model.tokensSent,
+      tokens_received: model.tokensReceived,
+      reply_kind: 'text',
+      outcome: 'success',
+    },
+    'success',
+    input.doctorId,
+    input.correlationId
+  );
+  return {
+    titles,
+    asksLeft: Math.max(0, full.dailyLimit - (used + 1)),
+    resetsAt: reset,
+    capped: input.capped === true,
+  };
+}
+
+async function countedFailure(
+  full: IdeaTitleDeps,
+  input: { doctorId: string; correlationId: string },
+  day: string,
+  baseMeta: Record<string, unknown>
+): Promise<void> {
+  try {
+    await full.store.countAsk(input.doctorId, day, 0, 0);
+  } catch {
+    logger.warn({ correlationId: input.correlationId }, 'Halo Sense count failed');
+  }
+  await full.audit(
+    {
+      ...baseMeta,
+      model: full.modelName,
+      tokens_sent: 0,
+      tokens_received: 0,
+      reply_kind: 'text',
+      outcome: 'failure',
+    },
+    'failure',
+    input.doctorId,
+    input.correlationId
+  );
+}

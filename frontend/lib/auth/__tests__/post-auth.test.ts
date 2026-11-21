@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   destinationAfterAuth,
+  isEditorRole,
   isProfileCompleted,
   isReceptionistRole,
   safeNextPath,
@@ -61,6 +62,17 @@ describe("destinationAfterAuth", () => {
     expect(destinationAfterAuth(staff, "/desk/today")).toBe("/desk/today");
     expect(destinationAfterAuth(staff, "/dashboard/patients-v2")).toBe("/desk");
     expect(destinationAfterAuth(staff, "/complete-profile")).toBe("/desk");
+    expect(destinationAfterAuth(staff, "/editor")).toBe("/desk");
+  });
+
+  it("editor → /editor, including off the desk and the board", () => {
+    const editor = { app_metadata: { role: "editor" } };
+    expect(isEditorRole(editor)).toBe(true);
+    expect(destinationAfterAuth(editor)).toBe("/editor");
+    expect(destinationAfterAuth(editor, "/dashboard")).toBe("/editor");
+    expect(destinationAfterAuth(editor, "/desk")).toBe("/editor");
+    expect(destinationAfterAuth(editor, "/admin")).toBe("/editor");
+    expect(destinationAfterAuth(editor, "/editor")).toBe("/editor");
   });
 });
 

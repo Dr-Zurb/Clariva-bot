@@ -3,6 +3,8 @@
  * Emails are for the UI only — never log them or display_name (DL-9).
  */
 
+import { editorPowersFromStored } from '../auth/editor-powers';
+import { EDITOR_ROLE } from '../auth/staff-roles';
 import { getSupabaseAdminClient } from '../config/database';
 import { logAuditEvent, logDataModification } from '../utils/audit-logger';
 import { InternalError } from '../utils/errors';
@@ -13,7 +15,7 @@ import {
   updateClinicStaffCapabilities,
   updateClinicStaffDisplayName,
 } from './clinic-staff-service';
-import { provisionClinicStaff } from './clinic-staff-provision-service';
+import { provisionClinicStaff, provisionEditor } from './clinic-staff-provision-service';
 import type { ClinicStaffLink } from '../types/clinic-staff';
 
 export type DoctorClinicStaffItem = {
@@ -25,6 +27,8 @@ export type DoctorClinicStaffItem = {
   status: 'active' | 'suspended';
   capabilities: string[];
   createdAt: string;
+  /** Empty, or 1–10. Only present on an editor. */
+  roundsIncluded?: number | null;
 };
 
 async function authEmail(userId: string): Promise<string | null> {
@@ -48,6 +52,7 @@ async function toItem(
     status: 'active' | 'suspended';
     capabilities?: string[] | null;
     created_at: string;
+    rounds_included?: number | null;
   },
   staffEmail?: string | null
 ): Promise<DoctorClinicStaffItem> {
@@ -58,8 +63,21 @@ async function toItem(
     displayName: row.display_name,
     role: row.role,
     status: row.status,
-    capabilities: row.capabilities ?? ['front_desk', 'vitals', 'history', 'internal_labs', 'papers'],
+    capabilities:
+      row.role === EDITOR_ROLE
+        ? editorPowersFromStored(row.capabilities)
+        : (row.capabilities ?? ['front_desk', 'vitals', 'history', 'internal_labs', 'papers']),
     createdAt: row.created_at,
+    ...(row.role === EDITOR_ROLE
+      ? {
+          roundsIncluded:
+            typeof row.rounds_included === 'number' &&
+            row.rounds_included >= 1 &&
+            row.rounds_included <= 10
+              ? row.rounds_included
+              : null,
+        }
+      : {}),
   };
 }
 
@@ -127,6 +145,51 @@ export async function provisionDoctorClinicStaff(
       role: result.link.role,
       status: result.link.status,
       capabilities: result.link.capabilities,
+      createdAt: new Date().toISOString(),
+    },
+  };
+}
+
+export async function provisionDoctorEditor(
+  doctorId: string,
+  input: { email: string; displayName: string; powers?: string[] },
+  correlationId: string
+): Promise<{
+  item: DoctorClinicStaffItem;
+  created: boolean;
+  temporaryPassword?: string;
+}> {
+  const result = await provisionEditor(
+    {
+      email: input.email,
+      doctorId,
+      displayName: input.displayName,
+      ...(input.powers !== undefined ? { powers: input.powers } : {}),
+    },
+    correlationId
+  );
+
+  await logDataModification(
+    correlationId,
+    doctorId,
+    'create',
+    'clinic_staff',
+    result.link.id,
+    ['role']
+  );
+
+  const staffEmail = await authEmail(result.link.staffUserId);
+  return {
+    created: result.created,
+    ...(result.temporaryPassword ? { temporaryPassword: result.temporaryPassword } : {}),
+    item: {
+      id: result.link.id,
+      staffUserId: result.link.staffUserId,
+      staffEmail,
+      displayName: input.displayName.trim(),
+      role: result.link.role,
+      status: result.link.status,
+      capabilities: editorPowersFromStored(result.link.capabilities),
       createdAt: new Date().toISOString(),
     },
   };

@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { DashboardShell } from "@/components/layout/DashboardShell";
+import { ReviewReplyAlert } from "@/components/dashboard/social/ReviewReplyAlert";
 import { getServerSession, getServerUser } from "@/lib/auth/server-user";
 
 /**
@@ -16,6 +17,7 @@ export default async function DashboardLayout({
     data: { user },
   } = await getServerUser();
   if (!user) redirect("/login");
+  if (user.app_metadata?.role === "editor") redirect("/editor");
   if (user.app_metadata?.role === "receptionist") redirect("/desk");
 
   const userEmail = user.email ?? null;
@@ -33,6 +35,7 @@ export default async function DashboardLayout({
   return (
     <DashboardShell userEmail={userEmail} token={token} isAdmin={isAdmin}>
       {children}
+      <ReviewReplyAlert token={token} viewer="doctor" />
     </DashboardShell>
   );
 }

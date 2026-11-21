@@ -33,6 +33,7 @@ These are **canonical, project-specific patterns** — prefer them over improvis
 18. [Standard Controller Skeleton (Canonical Template)](#standard-controller-skeleton-canonical-template)
 19. [Service catalog matcher (ARM-04)](#19-service-catalog-matcher-arm-04)
 20. [Public booking payment gate (ARM-10)](#20-public-booking-payment-gate-arm-10)
+21. [Add a Halo Sense skill](#21-add-a-halo-sense-skill)
 
 ---
 
@@ -1451,6 +1452,31 @@ Interacts with **ARM-10** (payment gate) and **ARM-09** ( `/book` pre-fill): pat
 
 ---
 
-**Last Updated:** 2026-04-04  
-**Version:** 1.0.0  
+## 21. Add a Halo Sense skill
+
+**When:** A new thing Halo Sense can help with. One skill is one file plus one line in `backend/src/services/liora/registry.ts`. Do not edit `rules.ts` to name the skill.
+
+**A skill declares:**
+
+- `key` and a plain `name`
+- `pageKinds` — where it appears. Phase 1 offers nothing on a one-patient page. A skill may also declare `pageKeys`. A skill that names the current page is chosen first. A skill that names pages is not the fallback for other pages of that kind
+- `dataClasses` — what it may read. `one-patient` is refused when the list loads. A class with no provider is refused unless that page handed a summary of the same class. The profile provider returns null when that read fails. The skill still runs, and the audit does not list the profile class
+- `replyKinds` — `text`, `draft`, or `link`. Anything else is replaced with a line that she cannot help with that here
+- `instructions`, `buildPrompt`, and `checkReply`
+
+**The skill cannot change:**
+
+- The administrative-only line, and that she does not diagnose or prescribe
+- `redactPhiForAI` on the final prompt
+- The server page list. A link to any other page, or to a template such as `appointments/:id`, is dropped
+- The length limits on text and drafts
+
+A page can hand a summary or a draft field. See FRONTEND_RECIPES F7. Only app, content, and counts pages may. The summary reaches a skill only when that skill declared the page's data class.
+
+A counted list of titles is its own route. The Social board ask can return that same list. The title file is not registered as a chat skill, so other pages stay on app help.
+
+---
+
+**Last Updated:** 2026-11-21  
+**Version:** 1.1.0  
 **See Also:** [`STANDARDS.md`](./STANDARDS.md), [`ARCHITECTURE.md`](../architecture/ARCHITECTURE.md), [`EXTERNAL_SERVICES.md`](../operations/EXTERNAL_SERVICES.md)

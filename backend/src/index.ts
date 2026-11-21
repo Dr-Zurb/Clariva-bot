@@ -49,6 +49,10 @@ import {
   type SocialCardPublishWorkerHandle,
 } from './workers/social-card-publish-cron';
 import {
+  startSocialCardNudgeWorker,
+  type SocialCardNudgeWorkerHandle,
+} from './workers/social-card-nudge-cron';
+import {
   startSocialInsightsWorker,
   type SocialInsightsWorkerHandle,
 } from './workers/social-insights-cron';
@@ -506,6 +510,8 @@ let previsitNotifyWorker: PrevisitNotifyWorkerHandle | null = null;
 let videoEscalationPollWorker: VideoEscalationPollHandle | null = null;
 // Sends a Ready card when its time has arrived. Off in test.
 let socialCardPublishWorker: SocialCardPublishWorkerHandle | null = null;
+// Emails when a review line has sat unread. Off in test.
+let socialCardNudgeWorker: SocialCardNudgeWorkerHandle | null = null;
 // Reads Instagram numbers into stored rows. Off in test. The tab does not call Instagram.
 let socialInsightsWorker: SocialInsightsWorkerHandle | null = null;
 let voiceTranscriptionWorker: VoiceTranscriptionWorkerHandle | null = null;
@@ -546,6 +552,7 @@ initializeDatabase()
       // Safe alongside POST /cron/video-* (atomic stamps). Off in test.
       videoEscalationPollWorker = startVideoEscalationPollWorker();
       socialCardPublishWorker = startSocialCardPublishWorker();
+      socialCardNudgeWorker = startSocialCardNudgeWorker();
       socialInsightsWorker = startSocialInsightsWorker();
       // Post-consult transcript. Claim-first, so this is safe next to
       // POST /cron/voice-transcription. Off when VOICE_TRANSCRIPTION_ENABLED is false.
@@ -613,6 +620,10 @@ const gracefulShutdown = (signal: string) => {
       if (socialCardPublishWorker) {
         socialCardPublishWorker.stop();
         socialCardPublishWorker = null;
+      }
+      if (socialCardNudgeWorker) {
+        socialCardNudgeWorker.stop();
+        socialCardNudgeWorker = null;
       }
       if (socialInsightsWorker) {
         socialInsightsWorker.stop();

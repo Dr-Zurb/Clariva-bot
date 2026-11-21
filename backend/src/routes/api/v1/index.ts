@@ -48,7 +48,9 @@ import authRoutes from './auth';
 import clinicStaffRoutes from './clinic-staff';
 import adminClinicStaffRoutes from './admin-clinic-staff';
 import visitNarrativeRoutes from './visit-narrative';
+import lioraRoutes from './liora';
 import socialCardRoutes from './social-cards';
+import editorCardRoutes from './editor-cards';
 import socialColumnRoutes from './social-columns';
 import socialAnalyticsRoutes from './social-analytics';
 
@@ -216,9 +218,15 @@ router.use('/push', pushRoutes);
 // visit-narrative · vnt-02: transcript → span-anchored draft (doctor only)
 router.use('/visit-narrative', visitNarrativeRoutes);
 
+// Halo Sense. Doctor only. The switch defaults off.
+router.use('/liora', lioraRoutes);
+
 // social-assist · soc-03: doctor marketing cards
 router.use('/social/cards', socialCardRoutes);
 router.use('/social/columns', socialColumnRoutes);
 router.use('/social/analytics', socialAnalyticsRoutes);
+
+// social-assist · the editor's cards and review
+router.use('/editor', editorCardRoutes);
 
 export default router;

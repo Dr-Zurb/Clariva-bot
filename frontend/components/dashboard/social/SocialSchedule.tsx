@@ -487,7 +487,7 @@ export function SocialSchedule({
                       <img src={preview} alt="" className="h-full w-full object-cover" />
                     ) : null}
                     {preview && video ? (
-                      <video src={preview} muted playsInline className="h-full w-full object-cover" />
+                      <video src={preview} crossOrigin="anonymous" muted playsInline className="h-full w-full object-cover" />
                     ) : null}
                   </span>
                   <span className="block px-3 py-2">

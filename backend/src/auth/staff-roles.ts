@@ -10,8 +10,15 @@ import { ForbiddenError } from '../utils/errors';
 export const STAFF_ROLES = ['receptionist'] as const;
 export type StaffRole = (typeof STAFF_ROLES)[number];
 
+/** Routing hint for the editor home. Not a desk role and not a grant of access. */
+export const EDITOR_ROLE = 'editor' as const;
+
 export function isStaffRole(role: unknown): role is StaffRole {
   return typeof role === 'string' && (STAFF_ROLES as readonly string[]).includes(role);
+}
+
+export function isEditorRole(role: unknown): role is typeof EDITOR_ROLE {
+  return role === EDITOR_ROLE;
 }
 
 /**

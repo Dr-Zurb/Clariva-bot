@@ -1,11 +1,11 @@
 import { Clapperboard, Play } from "lucide-react";
 
-/** Acne reel: views have no number, one visit is booked. */
+/** Instagram's view count beside the visits Halo Aid booked from Acne reel. */
 export function PostStatsCard() {
   return (
     <div
       role="img"
-      aria-label="Acne reel. Views are not counted. 1 visit booked for Thursday, 4:30 PM."
+      aria-label="Acne reel. 19,800 views on Instagram. 31 visits booked in Halo Aid."
       className="rounded-3xl border border-[hsl(var(--halo-navy))]/10 bg-white p-6 shadow-[0_30px_70px_-28px_hsl(var(--halo-navy)_/_0.45)]"
     >
       <div className="flex items-center gap-3">
@@ -25,12 +25,17 @@ export function PostStatsCard() {
         </div>
       </div>
       <div className="mt-6">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-end justify-between gap-3">
           <p className="text-sm font-semibold text-[hsl(var(--halo-navy))]">
             Views
           </p>
-          <p className="text-xs text-[hsl(var(--halo-ink))]/55">On Instagram</p>
+          <p className="text-2xl font-bold leading-none text-[hsl(var(--halo-navy))]">
+            19,800
+          </p>
         </div>
+        <p className="mt-1 text-xs text-[hsl(var(--halo-ink))]/55">
+          On Instagram
+        </p>
         <div className="mt-2 h-2.5 rounded-full bg-[hsl(var(--halo-ink))]/10" />
       </div>
       <div className="mt-5">
@@ -39,13 +44,10 @@ export function PostStatsCard() {
             Visits booked
           </p>
           <p className="text-3xl font-bold leading-none text-[hsl(var(--halo-navy))]">
-            1
+            31
           </p>
         </div>
         <div className="mt-2 h-2.5 w-2/5 rounded-full bg-[hsl(var(--halo-blue))]" />
-        <p className="mt-2 text-xs text-[hsl(var(--halo-ink))]/55">
-          Thursday, 4:30 PM
-        </p>
       </div>
     </div>
   );

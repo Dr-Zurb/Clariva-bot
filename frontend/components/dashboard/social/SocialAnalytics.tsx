@@ -157,6 +157,7 @@ function PostRow({
               </p>
             ) : null}
           </div>
+          <p className="text-sm text-muted-foreground">{post.day}</p>
           {post.topic ? <p className="text-sm text-muted-foreground">{post.topic}</p> : null}
           {post.caption ? <p className="text-sm text-muted-foreground">{post.caption}</p> : null}
           <div className="mt-2 flex items-center justify-between gap-3">
@@ -386,16 +387,34 @@ export function SocialAnalytics({
           <ul className="grid gap-3 md:grid-cols-3">
             {report.best.map((post) => (
               <li key={post.id} className="rounded-lg border border-border bg-card px-4 py-3">
-                <p className="text-sm font-medium text-foreground">{post.title}</p>
-                <p className="text-sm text-muted-foreground">
-                  {post.bookings > 0
-                    ? bookingLabel(post.bookings)
-                    : post.enquiries > 0
-                      ? `${post.enquiries} enquiries`
-                      : post.views != null
-                        ? `${post.views} views`
-                        : ""}
-                </p>
+                <div className="flex items-start gap-3">
+                  {post.thumbUrl ? (
+                    <img src={post.thumbUrl} alt="" className="h-12 w-12 shrink-0 rounded object-cover" />
+                  ) : null}
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-foreground">{post.title}</p>
+                    <p className="text-sm text-muted-foreground">{post.day}</p>
+                    <p className="text-sm text-muted-foreground">
+                      {[
+                        post.bookings > 0 ? bookingLabel(post.bookings) : null,
+                        post.enquiries > 0 ? `${post.enquiries} ${post.enquiries === 1 ? "enquiry" : "enquiries"}` : null,
+                        post.views != null && post.views > 0 ? `${post.views} views` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                    {post.instagramUrl ? (
+                      <a
+                        href={post.instagramUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mt-1 inline-block text-sm text-foreground hover:underline"
+                      >
+                        Open on Instagram
+                      </a>
+                    ) : null}
+                  </div>
+                </div>
               </li>
             ))}
           </ul>

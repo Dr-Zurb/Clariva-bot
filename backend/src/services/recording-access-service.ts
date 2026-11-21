@@ -53,6 +53,7 @@
  */
 
 import { getSupabaseAdminClient } from '../config/database';
+import { env } from '../config/env';
 import { logger } from '../config/logger';
 import { InternalError, NotFoundError, ValidationError } from '../utils/errors';
 import { findSessionById } from './consultation-session-service';
@@ -277,6 +278,26 @@ interface ResolvedAudioArtifact {
  * Returns `null` when no artifact reference exists for the session
  * (caller throws `MintReplayError('artifact_not_found')`).
  */
+async function sessionHasRawAudioTrack(sessionId: string): Promise<boolean> {
+  const admin = getSupabaseAdminClient();
+  if (!admin) return false;
+  const { data, error } = await admin
+    .from('recording_artifact_index')
+    .select('id')
+    .eq('session_id', sessionId)
+    .eq('artifact_kind', 'audio_track')
+    .is('hard_deleted_at', null)
+    .limit(1);
+  if (error) {
+    logger.warn(
+      { sessionId, error: error.message },
+      'recording-access-service: raw-track lookup failed',
+    );
+    return false;
+  }
+  return Array.isArray(data) && data.length > 0;
+}
+
 async function resolveAudioArtifact(sessionId: string): Promise<ResolvedAudioArtifact | null> {
   const admin = getSupabaseAdminClient();
   if (!admin) {
@@ -1273,6 +1294,15 @@ export async function getReplayAvailability(
 
   const artifact = await resolveAudioArtifact(sessionId);
   if (!artifact) {
+    // Hook-off consults have raw audio tracks and no composition until
+    // someone presses play. That is "not ready", not "never recorded".
+    // Availability stays read-only — the mint path is what starts compose.
+    if (
+      env.RECORDING_COMPOSE_ON_DEMAND &&
+      (await sessionHasRawAudioTrack(sessionId))
+    ) {
+      return { available: false, reason: 'artifact_not_ready' };
+    }
     return { available: false, reason: 'artifact_not_found' };
   }
 
