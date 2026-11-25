@@ -28,6 +28,8 @@ export interface HaloSenseReply {
   titles?: string[];
   /** One line the doctor may keep. Nothing is saved until they press Yes. */
   note?: string;
+  /** How to rate this reply. Keys only. Omitted when the model was not called. */
+  rate?: { id: string; skill: string; model: string; pageKind: string };
 }
 
 export interface HaloSenseAskResult {
@@ -42,7 +44,10 @@ export interface HaloSenseAskInput {
   pageKey: string;
   pageSummary?: string;
   earlier?: { role: "doctor" | "assistant"; text: string }[];
+  /** Titles already in Ideas. */
   titles?: string[];
+  /** Titles already shown in this chat, newest list first. At most 40. */
+  shown?: string[];
 }
 
 function isApiError(value: unknown): value is ApiError {
@@ -182,6 +187,194 @@ export function deleteHaloSenseNote(token: string, id: string): Promise<ApiSucce
   return lioraRequest(`/api/v1/liora/notes/${id}`, token, { method: "DELETE" });
 }
 
+export interface HaloSenseRatingBody {
+  id: string;
+  skill: string;
+  model: string;
+  pageKind: string;
+  rating: "up" | "down";
+}
+
+export function setHaloSenseRating(
+  token: string,
+  body: HaloSenseRatingBody,
+): Promise<ApiSuccess<{ rating: HaloSenseRatingBody & { ratedAt: string } }>> {
+  return lioraRequest("/api/v1/liora/ratings", token, { method: "POST", body });
+}
+
+export function clearHaloSenseRating(token: string, id: string): Promise<ApiSuccess<{ cleared: true }>> {
+  return lioraRequest(`/api/v1/liora/ratings/${id}`, token, { method: "DELETE" });
+}
+
 export function clearHaloSenseNotes(token: string): Promise<ApiSuccess<{ cleared: true }>> {
   return lioraRequest("/api/v1/liora/notes", token, { method: "DELETE" });
+}
+
+export type HaloSenseStreamEvent =
+  | { event: "start"; sentAs?: string }
+  | { event: "text"; text: string }
+  | { event: "reply"; reply: HaloSenseReply; replaced?: boolean }
+  | { event: "end"; asksLeft: number; resetsAt: string }
+  | { event: "error"; message: string; status: number; asksLeft?: number; resetsAt?: string };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+/** One complete server-sent block. A partial block stays in `rest`. */
+export function takeHaloSenseEvents(buffer: string): { events: HaloSenseStreamEvent[]; rest: string } {
+  const parts = buffer.split(/\n\n/);
+  const rest = parts.pop() ?? "";
+  const events: HaloSenseStreamEvent[] = [];
+  for (const part of parts) {
+    const event = parseHaloSenseBlock(part);
+    if (event) events.push(event);
+  }
+  return { events, rest };
+}
+
+function parseHaloSenseBlock(block: string): HaloSenseStreamEvent | null {
+  let name = "";
+  const data: string[] = [];
+  for (const line of block.split(/\n/)) {
+    if (line.startsWith("event:")) name = line.slice(6).trim();
+    else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+  }
+  if (!name || data.length === 0) return null;
+  let payload: unknown;
+  try {
+    payload = JSON.parse(data.join("\n")) as unknown;
+  } catch {
+    return null;
+  }
+  return normalizeHaloSenseEvent(name, payload);
+}
+
+function normalizeHaloSenseEvent(name: string, payload: unknown): HaloSenseStreamEvent | null {
+  if (!isRecord(payload)) return null;
+  if (name === "start") {
+    return { event: "start", ...(typeof payload.sentAs === "string" ? { sentAs: payload.sentAs } : {}) };
+  }
+  if (name === "text" && typeof payload.text === "string") return { event: "text", text: payload.text };
+  if (name === "reply" && isRecord(payload.reply) && typeof payload.reply.text === "string") {
+    const reply = payload.reply as unknown as HaloSenseReply;
+    return payload.replaced === true ? { event: "reply", reply, replaced: true } : { event: "reply", reply };
+  }
+  if (name === "end" && typeof payload.asksLeft === "number" && typeof payload.resetsAt === "string") {
+    return { event: "end", asksLeft: payload.asksLeft, resetsAt: payload.resetsAt };
+  }
+  if (name === "error" && typeof payload.message === "string" && typeof payload.status === "number") {
+    return {
+      event: "error",
+      message: payload.message,
+      status: payload.status,
+      ...(typeof payload.asksLeft === "number" && typeof payload.resetsAt === "string"
+        ? { asksLeft: payload.asksLeft, resetsAt: payload.resetsAt }
+        : {}),
+    };
+  }
+  return null;
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError";
+}
+
+async function messageFromResponse(res: Response): Promise<string> {
+  const text = await res.text();
+  if (text.length === 0) return "Halo Sense is not available right now.";
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    if (isApiError(parsed)) return parsed.error.message;
+  } catch {
+    // Not a JSON error. The words are not useful to show.
+  }
+  return "Halo Sense is not available right now.";
+}
+
+function askFromJson(payload: unknown): HaloSenseAskResult | null {
+  if (!isRecord(payload) || !isRecord(payload.data) || !isRecord(payload.data.reply)) return null;
+  const data = payload.data;
+  const reply = data.reply;
+  if (typeof reply.text !== "string" || typeof data.asksLeft !== "number" || typeof data.resetsAt !== "string") {
+    return null;
+  }
+  return {
+    reply: reply as unknown as HaloSenseReply,
+    asksLeft: data.asksLeft,
+    resetsAt: data.resetsAt,
+    ...(typeof data.sentAs === "string" ? { sentAs: data.sentAs } : {}),
+  };
+}
+
+/**
+ * Reads the ask as events. Returns "fallback" only when the request never started,
+ * so the panel can ask once the old way. A JSON body is the answer already, not a second ask.
+ */
+export async function streamHaloSenseAsk(
+  token: string,
+  body: HaloSenseAskInput,
+  signal: AbortSignal | undefined,
+  onEvent: (event: HaloSenseStreamEvent) => void,
+): Promise<"streamed" | "fallback"> {
+  let res: Response;
+  try {
+    res = await authorizedFetch(`${requireApiBaseUrl()}/api/v1/liora/ask`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      body: JSON.stringify(body),
+      token,
+      signal,
+      cache: "no-store",
+    });
+  } catch (error) {
+    if (isAbortError(error) || signal?.aborted) throw error;
+    return "fallback";
+  }
+  const type = res.headers.get("content-type") ?? "";
+  if (!type.includes("text/event-stream")) {
+    if (!res.ok) {
+      const message = await messageFromResponse(res);
+      const error = new Error(message) as Error & { status?: number };
+      error.status = res.status;
+      throw error;
+    }
+    let data: HaloSenseAskResult | null = null;
+    try {
+      data = askFromJson(JSON.parse(await res.text()) as unknown);
+    } catch {
+      return "fallback";
+    }
+    if (!data) return "fallback";
+    onEvent({ event: "start", ...(data.sentAs ? { sentAs: data.sentAs } : {}) });
+    onEvent({ event: "reply", reply: data.reply });
+    onEvent({ event: "end", asksLeft: data.asksLeft, resetsAt: data.resetsAt });
+    return "streamed";
+  }
+  if (!res.ok || !res.body) {
+    const message = await messageFromResponse(res);
+    const error = new Error(message) as Error & { status?: number };
+    error.status = res.status;
+    throw error;
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    for (;;) {
+      const step = await reader.read();
+      if (step.done) break;
+      buffer += decoder.decode(step.value, { stream: true });
+      const taken = takeHaloSenseEvents(buffer);
+      buffer = taken.rest;
+      for (const event of taken.events) onEvent(event);
+    }
+    buffer += decoder.decode();
+    const tail = takeHaloSenseEvents(`${buffer}\n\n`);
+    for (const event of tail.events) onEvent(event);
+  } catch (error) {
+    if (isAbortError(error) || signal?.aborted) throw error;
+    throw error;
+  }
+  return "streamed";
 }

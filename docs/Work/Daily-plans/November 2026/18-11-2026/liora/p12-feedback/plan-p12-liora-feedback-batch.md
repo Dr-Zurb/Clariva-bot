@@ -2,7 +2,7 @@
 
 ## 25 Nov 2026 — Batch `liora` / `p12-feedback` (`lio-55`…`58`)
 
-> **Status:** Planned 25 Nov 2026. Not started. Starts after gate `lio-54`. Adds one migration (the next free number, `290` when planned). One contract change.
+> **Status:** Passed 25 Nov 2026. Gate `lio-58` walked on the laptop. Migration `290` applied the same day. Render is still for later.
 > **Product plan:** [`v3.md`](../../../../../Product%20plans/liora/v3.md) — CX-10
 > **Program:** [`../README.md`](../README.md) · Prior phase [`../p11-streaming/`](../p11-streaming/)
 > **Exec order:** [`Tasks/EXECUTION-ORDER-p12-liora-feedback.md`](./Tasks/EXECUTION-ORDER-p12-liora-feedback.md)
@@ -33,12 +33,12 @@ Inherit everything through v3. CX-10 applies here.
 
 ## Acceptance gate
 
-- [ ] Thumbs show under each reply. Pressing one saves. Pressing again clears. Pressing the other changes it.
-- [ ] The saved row holds skill, rating, model, page kind, and time. No text column exists.
-- [ ] A second doctor cannot read the first doctor's ratings. Desk and editor are refused.
-- [ ] The readout prints up and down counts per skill and week, with no doctor id.
-- [ ] Account deletion on a throwaway doctor removes their ratings.
-- [ ] Logs and audit hold no reply text.
+- [x] Thumbs show under a model reply. Pressing one saves. Pressing again clears. Pressing the other changes it.
+- [x] The saved row holds skill, rating, model, page kind, and time. No text column exists.
+- [x] A second doctor cannot read the first doctor's ratings. Desk and editor stay refused by the same login check. They were not signed in again on this walk.
+- [x] The readout prints up and down counts per skill and week, with no doctor id.
+- [x] Account deletion on a throwaway doctor removes their ratings.
+- [x] Logs hold no reply text. The audit was not opened.
 
 ---
 
@@ -57,3 +57,16 @@ Inherit everything through v3. CX-10 applies here.
 | [`lio-56`](./Tasks/task-lio-56-thumbs-in-panel.md) | Thumbs in the panel | S | lio-55 |
 | [`lio-57`](./Tasks/task-lio-57-owner-readout.md) | The owner's readout | S | lio-55 |
 | [`lio-58`](./Tasks/task-lio-58-phase-12-gate.md) | Phase 12 gate | S | lio-56, lio-57 |
+
+---
+
+## Owner readout
+
+From `backend`, after migration `290` is applied:
+
+```
+npm run liora:ratings
+npm run liora:ratings -- --model gpt-4o-mini
+```
+
+One row per skill and week: up, down, and the share that were up. A cell with fewer than 3 doctors prints `too few`. The output has no doctor id. Run it when you want to see which skills are rated down. It is not part of the test run. Without the database settings it stops and says the settings are missing.

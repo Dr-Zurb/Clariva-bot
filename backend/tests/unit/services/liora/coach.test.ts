@@ -6,13 +6,14 @@ import { answerHaloSense } from '../../../../src/services/liora/answer';
 import { agreeHaloSense } from '../../../../src/services/liora/ask';
 import { lioraProviders, lioraSkills } from '../../../../src/services/liora/registry';
 import {
+  LIORA_CANNOT_HELP,
   LIORA_COACH_MAX_TOKENS,
   LIORA_COACH_TEMPERATURE,
   prepareLioraAsk,
   type LioraModelCall,
 } from '../../../../src/services/liora/rules';
 import { CLINICAL_LINE } from '../../../../src/services/liora/skills/app-help';
-import { coachSkill } from '../../../../src/services/liora/skills/coach';
+import { coachSkill, PRACTICE_ASK, PRACTICE_PAGE } from '../../../../src/services/liora/skills/coach';
 import { createMemoryLioraStore } from '../../../../src/services/liora/store';
 
 const NOW = new Date('2026-11-24T12:00:00.000Z');
@@ -31,6 +32,22 @@ function harness() {
       const count = asked ? Number(asked[1]) : 2;
       return { text: JSON.stringify({ titles: titles(count) }), tokensSent: 3, tokensReceived: 3 };
     }
+    const last = typeof input === 'string' ? '' : (input.messages[input.messages.length - 1]?.content ?? '');
+    if (
+      last === 'i m out of ideas suggest something' ||
+      last === 'i need more' ||
+      last === '5 more in Hindi'
+    ) {
+      return {
+        text: JSON.stringify({
+          kind: 'titles',
+          text: 'A few for this clinic.',
+          titles: titles(5),
+        }),
+        tokensSent: 4,
+        tokensReceived: 4,
+      };
+    }
     return {
       text: JSON.stringify({ kind: 'text', text: 'Hello. Two cards are waiting in Making.' }),
       tokensSent: 4,
@@ -45,7 +62,7 @@ function harness() {
     skills: lioraSkills,
     providers: {
       ...lioraProviders(),
-      profile: () => 'City: Pune\nLanguages: Hindi',
+      profile: () => 'Specialty: Dermatology\nCity: Pune\nLanguages: Hindi',
       board: () => 'Making: 2\nOldest Making card: 9 days',
       notes: () => null,
     },
@@ -156,6 +173,111 @@ describe('social coach', () => {
     );
     expect(result.reply.kind).toBe('titles');
     expect(kit.audits[0]).toMatchObject({ skill_key: 'idea-titles' });
+  });
+
+  it('lets the coach list titles when the question does not name a count', async () => {
+    const result = await answerHaloSense(
+      {
+        doctorId: 'doctor-a',
+        correlationId: 'c5',
+        question: 'i m out of ideas suggest something',
+        pageKey: '/dashboard/social',
+        avoid: ['Winter skin'],
+      },
+      kit.deps
+    );
+    expect(result.reply.kind).toBe('titles');
+    if (result.reply.kind !== 'titles') return;
+    expect(result.reply.titles).toHaveLength(5);
+    expect(result.reply.text).toBe('A few for this clinic.');
+    expect(kit.callModel).toHaveBeenCalledTimes(1);
+    const call = kit.callModel.mock.calls[0]?.[0] as LioraModelCall;
+    expect(call.messages[0]?.content).toContain('Winter skin');
+    expect(call.messages[0]?.content).toContain('Specialty: Dermatology');
+    const audit = JSON.stringify(kit.audits);
+    expect(audit).toContain('coach');
+    expect(audit).not.toContain('idea-titles');
+    expect(audit).not.toContain('Winter skin');
+    expect(audit).not.toContain('Title 1');
+    expect(await kit.store.getAsks('doctor-a', '2026-11-24')).toBe(1);
+  });
+
+  it('continues a list without repeating a title already shown', async () => {
+    const result = await answerHaloSense(
+      {
+        doctorId: 'doctor-a',
+        correlationId: 'c6',
+        question: 'i need more',
+        pageKey: '/dashboard/social',
+        shown: ['Kept title'],
+      },
+      kit.deps
+    );
+    expect(result.reply.kind).toBe('titles');
+    if (result.reply.kind !== 'titles') return;
+    expect(result.reply.titles).not.toContain('Kept title');
+    const call = kit.callModel.mock.calls[0]?.[0] as LioraModelCall;
+    expect(call.messages[0]?.content).toContain('Kept title');
+    expect(await kit.store.getAsks('doctor-a', '2026-11-24')).toBe(1);
+  });
+
+  it('asks for five Hindi titles and refuses a short list', async () => {
+    kit.callModel.mockResolvedValueOnce({
+      text: JSON.stringify({ kind: 'titles', text: 'Short.', titles: titles(4) }),
+      tokensSent: 1,
+      tokensReceived: 1,
+    });
+    const result = await answerHaloSense(
+      {
+        doctorId: 'doctor-a',
+        correlationId: 'c7',
+        question: '5 more in Hindi',
+        pageKey: '/dashboard/social',
+      },
+      kit.deps
+    );
+    expect(result.reply).toMatchObject({ kind: 'text', text: LIORA_CANNOT_HELP });
+    expect((result.reply as { rate?: { skill: string; pageKind: string } }).rate).toMatchObject({
+      skill: 'coach',
+      pageKind: 'content',
+    });
+    const call = kit.callModel.mock.calls[0]?.[0] as LioraModelCall;
+    expect(call.messages[0]?.content).toContain('in Hindi');
+  });
+
+  it('asks once when no specialty is saved, and uses the answer after that', async () => {
+    const noSpecialty = {
+      ...kit.deps,
+      providers: { ...kit.deps.providers, profile: () => 'Languages: English' },
+    };
+    const asked = await answerHaloSense(
+      {
+        doctorId: 'doctor-a',
+        correlationId: 'c8',
+        question: 'i m out of ideas suggest something',
+        pageKey: '/dashboard/social',
+      },
+      noSpecialty
+    );
+    expect(asked.reply).toEqual({ kind: 'link', text: PRACTICE_ASK, pageKey: PRACTICE_PAGE, pageName: 'Practice setup → Practice info' });
+    expect(kit.callModel).not.toHaveBeenCalled();
+    expect(await kit.store.getAsks('doctor-a', '2026-11-24')).toBe(0);
+
+    const next = await answerHaloSense(
+      {
+        doctorId: 'doctor-a',
+        correlationId: 'c9',
+        question: 'i m out of ideas suggest something',
+        pageKey: '/dashboard/social',
+        earlier: [
+          { role: 'assistant', text: PRACTICE_ASK },
+          { role: 'doctor', text: 'Dermatology' },
+        ],
+      },
+      noSpecialty
+    );
+    expect(next.reply.kind).toBe('titles');
+    expect(kit.callModel).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a dose question before the model and does not count it', async () => {

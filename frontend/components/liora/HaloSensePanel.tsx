@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUp, ArrowUpRight, Check, Copy, MoreHorizontal, Pencil, RotateCcw, Square, X } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from "react";
+import { ArrowUp, ArrowUpRight, Check, ChevronsLeftRight, Copy, MoreHorizontal, Pencil, RotateCcw, Square, ThumbsDown, ThumbsUp, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useHaloSenseHandoffState } from "@/components/liora/HaloSenseHandoff";
 import { HaloSenseProfile } from "@/components/liora/HaloSenseProfile";
 import {
@@ -16,27 +17,26 @@ import {
   addHaloSenseNote,
   agreeHaloSense,
   askHaloSense,
+  clearHaloSenseRating,
   getHaloSenseStatus,
+  setHaloSenseRating,
+  streamHaloSenseAsk,
   withdrawHaloSense,
   HALO_SENSE_NOTE_LIMIT,
-  type HaloSenseReply,
   type HaloSenseStatus,
 } from "@/lib/liora/api";
 import { HALO_SENSE_AGREEMENT_COPY } from "@/lib/liora/agreement";
+import { followUpsFor } from "@/components/liora/follow-ups";
+import { HaloSenseReplyText } from "@/components/liora/reply-text";
 import { HALO_SENSE_NAME } from "@/lib/liora/name";
+import { readHaloSenseWide, writeHaloSenseWide } from "@/lib/liora/open-state";
 import type { HaloSensePageKind } from "@/lib/liora/page-map";
 import { cn } from "@/lib/utils";
-
-interface ChatTurn {
-  id: number;
-  role: "doctor" | "assistant";
-  text: string;
-  reply?: HaloSenseReply;
-  sentAs?: string;
-  /** A doctor message that got no answer. It stays in the chat so the words are kept. */
-  state?: "failed" | "stopped";
-  error?: string;
-}
+import {
+  emptyHaloSenseChat,
+  type HaloSenseChat,
+  type HaloSenseChatTurn as ChatTurn,
+} from "@/components/liora/useHaloSensePanel";
 
 /** Three dots while she answers. Still dots when the doctor asks for less motion. */
 function ThinkingDots() {
@@ -60,6 +60,34 @@ function earlierText(turn: ChatTurn): string {
   return `${turn.text}\nProposed: ${note}`;
 }
 
+/** The sentence `ideaTitleReplyText` adds when the list was cut short. */
+function cappedTitleLine(text: string): string | null {
+  const match = /^Here are \d+ titles\. Ask again for the rest\./.exec(text);
+  return match?.[0] ?? null;
+}
+
+/** A short line above the tick boxes. A numbered title reply stays ticks only. */
+function titleIntro(text: string): string | null {
+  const capped = cappedTitleLine(text);
+  if (capped) return capped;
+  if (/(?:^|\n)\d+\. /.test(text)) return null;
+  const line = text.trim();
+  return line.length > 0 ? line : null;
+}
+
+/** The ask rejects more than 40. Newest list first, order inside a list kept. */
+const SHOWN_TITLE_MAX = 40;
+
+function shownTitles(turns: readonly ChatTurn[]): string[] {
+  const lists: string[][] = [];
+  for (const turn of turns) {
+    if (turn.role !== "assistant" || turn.reply?.kind !== "titles") continue;
+    const titles = (turn.reply.titles ?? []).map((title) => title.trim()).filter((title) => title.length > 0);
+    if (titles.length > 0) lists.push(titles);
+  }
+  return lists.reverse().flat().slice(0, SHOWN_TITLE_MAX);
+}
+
 function startersFor(pageKey: string): readonly string[] {
   if (pageKey === "/dashboard/social/idea") {
     return ["Write this idea out"];
@@ -79,6 +107,61 @@ function startersFor(pageKey: string): readonly string[] {
   return ["Where do I set my fee?", "Where are my invoices?", "How do I change my password?"];
 }
 
+function TitleChoices({
+  turnId,
+  titles,
+  dropped,
+  locked,
+  onToggle,
+  onAdd,
+}: {
+  turnId: number;
+  titles: string[];
+  dropped: number[];
+  locked: boolean;
+  onToggle: (index: number, ticked: boolean) => void;
+  onAdd?: (titles: string[]) => void;
+}) {
+  const picked = titles.filter((_, index) => !dropped.includes(index));
+  return (
+    <div className="mt-2">
+      <ul className="space-y-1.5">
+        {titles.map((title, index) => {
+          const id = `halo-sense-title-${turnId}-${index}`;
+          const ticked = !dropped.includes(index);
+          return (
+            <li key={id} className="flex items-start gap-2">
+              <Checkbox
+                id={id}
+                className="mt-0.5"
+                checked={ticked}
+                disabled={locked}
+                aria-label={locked && ticked ? `${title}, added` : title}
+                onCheckedChange={(value) => onToggle(index, value === true)}
+              />
+              <label htmlFor={id} className="text-sm text-foreground">
+                {title}
+                {locked && ticked ? <span className="text-xs text-muted-foreground"> Added</span> : null}
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+      {onAdd ? (
+        <Button
+          type="button"
+          size="sm"
+          className="mt-2"
+          disabled={locked || picked.length === 0}
+          onClick={() => onAdd(picked)}
+        >
+          {locked ? "Added" : `Add ${picked.length} to Ideas`}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 interface HaloSensePanelProps {
   pageName: string;
   pageKey: string;
@@ -91,11 +174,14 @@ interface HaloSensePanelProps {
   ideaTitles?: string[];
   onAddIdeas?: (titles: string[]) => Promise<void>;
   boardCounts?: HaloSenseBoardCounts;
+  /** The shell holds this for the life of the tab. Closing the panel keeps it. */
+  chat: HaloSenseChat;
+  onChatChange: (next: SetStateAction<HaloSenseChat>) => void;
 }
 
 /**
  * Halo Sense beside the page. She suggests. The doctor decides.
- * The conversation lives in this panel only.
+ * The conversation lives in the shell, not in this view.
  */
 export function HaloSensePanel({
   pageName,
@@ -109,10 +195,12 @@ export function HaloSensePanel({
   ideaTitles,
   onAddIdeas,
   boardCounts,
+  chat,
+  onChatChange,
 }: HaloSensePanelProps) {
   const handoff = useHaloSenseHandoffState();
+  const { turns, addedLists, keptNotes, skippedNotes } = chat;
   const [status, setStatus] = useState<HaloSenseStatus | null>(null);
-  const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [menu, setMenu] = useState<"closed" | "open" | "confirm">("closed");
@@ -120,21 +208,24 @@ export function HaloSensePanel({
   const [profileSeen, setProfileSeen] = useState(false);
   const [pendingInsert, setPendingInsert] = useState<{ text: string; label: string } | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [addedLists, setAddedLists] = useState<number[]>([]);
-  const [keptNotes, setKeptNotes] = useState<number[]>([]);
-  const [skippedNotes, setSkippedNotes] = useState<number[]>([]);
+  const [rateNotes, setRateNotes] = useState<Record<number, string>>({});
   const [noteEdit, setNoteEdit] = useState<{ id: number; text: string } | null>(null);
   const [noteNotice, setNoteNotice] = useState<{ id: number; text: string } | null>(null);
   const [editing, setEditing] = useState<{ id: number; text: string } | null>(null);
+  const [droppedTitles, setDroppedTitles] = useState<Record<number, number[]>>({});
+  const [wide, setWide] = useState(false);
+  const [awayFromLatest, setAwayFromLatest] = useState(false);
+  const [spoken, setSpoken] = useState("");
   const [statusTry, setStatusTry] = useState(0);
   const savingNote = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const sendingRef = useRef(false);
   const pendingIdRef = useRef<number | null>(null);
-  const nextId = useRef(1);
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const editRef = useRef<HTMLTextAreaElement>(null);
   const threadRef = useRef<HTMLDivElement>(null);
+  const stickToBottom = useRef(true);
+  const forceBottom = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -150,7 +241,26 @@ export function HaloSensePanel({
     };
   }, [token, statusTry]);
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  const onChatChangeRef = useRef(onChatChange);
+  onChatChangeRef.current = onChatChange;
+
+  useEffect(
+    () => () => {
+      const pendingId = pendingIdRef.current;
+      abortRef.current?.abort();
+      abortRef.current = null;
+      pendingIdRef.current = null;
+      sendingRef.current = false;
+      if (pendingId === null) return;
+      onChatChangeRef.current((current) => ({
+        ...current,
+        turns: current.turns.map((turn) =>
+          turn.id === pendingId && !turn.state ? { ...turn, state: "stopped" } : turn,
+        ),
+      }));
+    },
+    [],
+  );
 
   const editingId = editing?.id;
   useEffect(() => {
@@ -163,7 +273,7 @@ export function HaloSensePanel({
     return () => window.clearTimeout(timer);
   }, [copiedKey]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (status?.agreed) boxRef.current?.focus();
   }, [status?.agreed]);
 
@@ -198,9 +308,17 @@ export function HaloSensePanel({
   }, [draft, status?.agreed]);
 
   useEffect(() => {
+    setWide(readHaloSenseWide());
+  }, []);
+
+  useEffect(() => {
     const thread = threadRef.current;
     if (!thread) return;
+    if (!forceBottom.current && !stickToBottom.current) return;
     thread.scrollTop = thread.scrollHeight;
+    stickToBottom.current = true;
+    forceBottom.current = false;
+    setAwayFromLatest(false);
   }, [turns, sending, failure]);
 
   /** Drops the answer in flight without touching the chat. */
@@ -217,9 +335,10 @@ export function HaloSensePanel({
     const pendingId = pendingIdRef.current;
     cancelPending();
     if (pendingId === null) return;
-    setTurns((current) =>
-      current.map((turn) => (turn.id === pendingId ? { ...turn, state: "stopped" } : turn)),
-    );
+    onChatChange((current) => ({
+      ...current,
+      turns: current.turns.map((turn) => (turn.id === pendingId ? { ...turn, state: "stopped" } : turn)),
+    }));
   }
 
   /**
@@ -236,7 +355,8 @@ export function HaloSensePanel({
       .filter((turn) => !turn.state)
       .slice(-(status.earlierLimit || 6))
       .map((turn) => ({ role: turn.role, text: earlierText(turn) }));
-    const doctorId = nextId.current++;
+    const doctorId = chat.nextId;
+    forceBottom.current = true;
     const controller = new AbortController();
     abortRef.current = controller;
     pendingIdRef.current = doctorId;
@@ -244,42 +364,150 @@ export function HaloSensePanel({
     setSending(true);
     setFailure(null);
     setEditing(null);
-    setTurns([...base, { id: doctorId, role: "doctor", text: question }]);
+    onChatChange({
+      ...chat,
+      nextId: doctorId + 1,
+      turns: [...base, { id: doctorId, role: "doctor", text: question }],
+    });
     if (fromBox) onDraftChange("");
+    setSpoken("");
+    const assistantId = doctorId + 1;
     const summary =
       pageKind === "app" || pageKind === "content" || pageKind === "counts"
         ? handoff.summary ?? undefined
         : undefined;
+    const shown = pageKey === "/dashboard/social" ? shownTitles(base) : [];
+    const body = {
+      question,
+      pageKey,
+      pageSummary: summary,
+      earlier,
+      titles: pageKey === "/dashboard/social" ? ideaTitles : undefined,
+      ...(shown.length > 0 ? { shown } : {}),
+    };
+    const apply = (update: (current: HaloSenseChat) => HaloSenseChat) => {
+      onChatChange((current) => {
+        if (!current.turns.some((turn) => turn.id === doctorId)) return current;
+        return update(current);
+      });
+    };
     try {
-      const res = await askHaloSense(
-        token,
-        {
-          question,
-          pageKey,
-          pageSummary: summary,
-          earlier,
-          titles: pageKey === "/dashboard/social" ? ideaTitles : undefined,
-        },
-        controller.signal,
-      );
+      let streamed = false;
+      if (typeof streamHaloSenseAsk === "function") {
+        const pending = streamHaloSenseAsk(token, body, controller.signal, (event) => {
+          if (event.event === "start") {
+            if (!event.sentAs || controller.signal.aborted) return;
+            apply((current) => ({
+              ...current,
+              turns: current.turns.map((turn) =>
+                turn.id === doctorId && !turn.state ? { ...turn, sentAs: event.sentAs } : turn,
+              ),
+            }));
+            return;
+          }
+          if (event.event === "text") {
+            if (!event.text || controller.signal.aborted) return;
+            apply((current) => {
+              if (!current.turns.some((turn) => turn.id === doctorId && !turn.state)) return current;
+              const existing = current.turns.find((turn) => turn.id === assistantId);
+              if (!existing) {
+                return {
+                  ...current,
+                  nextId: Math.max(current.nextId, assistantId + 1),
+                  turns: [...current.turns, { id: assistantId, role: "assistant", text: event.text }],
+                };
+              }
+              return {
+                ...current,
+                turns: current.turns.map((turn) =>
+                  turn.id === assistantId ? { ...turn, text: turn.text + event.text } : turn,
+                ),
+              };
+            });
+            return;
+          }
+          if (event.event === "reply") {
+            if (controller.signal.aborted) return;
+            apply((current) => {
+              if (!current.turns.some((turn) => turn.id === doctorId && !turn.state)) return current;
+              const existing = current.turns.find((turn) => turn.id === assistantId);
+              const text = event.replaced || !existing?.text ? event.reply.text : existing.text;
+              if (!existing) {
+                return {
+                  ...current,
+                  nextId: Math.max(current.nextId, assistantId + 1),
+                  turns: [...current.turns, { id: assistantId, role: "assistant", text, reply: event.reply }],
+                };
+              }
+              return {
+                ...current,
+                turns: current.turns.map((turn) =>
+                  turn.id === assistantId ? { ...turn, text, reply: event.reply } : turn,
+                ),
+              };
+            });
+            setSpoken(event.reply.text);
+            return;
+          }
+          if (event.event === "end") {
+            setStatus((current) =>
+              current ? { ...current, asksLeft: event.asksLeft, resetsAt: event.resetsAt } : current,
+            );
+            return;
+          }
+          if (event.asksLeft !== undefined && event.resetsAt) {
+            setStatus((current) =>
+              current
+                ? { ...current, asksLeft: event.asksLeft ?? current.asksLeft, resetsAt: event.resetsAt ?? current.resetsAt }
+                : current,
+            );
+          }
+          apply((current) => ({
+            ...current,
+            turns: current.turns
+              .filter((turn) => !(turn.id === assistantId && turn.text.length === 0))
+              .map((turn) =>
+                turn.id === doctorId && !turn.state ? { ...turn, state: "failed", error: event.message } : turn,
+              ),
+          }));
+          setSpoken(event.message);
+        });
+        const outcome = pending instanceof Promise ? await pending : pending;
+        if (controller.signal.aborted) return;
+        streamed = outcome === "streamed";
+      }
+      if (streamed) return;
+      const res = await askHaloSense(token, body, controller.signal);
       if (controller.signal.aborted) return;
       const sentAs = res.data.sentAs;
-      const answerId = nextId.current++;
-      setTurns((current) => [
-        ...current.map((turn) => (turn.id === doctorId && sentAs ? { ...turn, sentAs } : turn)),
-        { id: answerId, role: "assistant", text: res.data.reply.text, reply: res.data.reply },
-      ]);
+      onChatChange((current) => {
+        if (!current.turns.some((turn) => turn.id === doctorId && !turn.state)) return current;
+        const answerId = current.nextId;
+        return {
+          ...current,
+          nextId: answerId + 1,
+          turns: [
+            ...current.turns.map((turn) => (turn.id === doctorId && sentAs ? { ...turn, sentAs } : turn)),
+            { id: answerId, role: "assistant", text: res.data.reply.text, reply: res.data.reply },
+          ],
+        };
+      });
       setStatus((current) =>
         current
           ? { ...current, asksLeft: res.data.asksLeft, resetsAt: res.data.resetsAt }
           : current,
       );
+      setSpoken(res.data.reply.text);
     } catch (error) {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) return;
       const message = error instanceof Error ? error.message : `${HALO_SENSE_NAME} could not answer just now.`;
-      setTurns((current) =>
-        current.map((turn) => (turn.id === doctorId ? { ...turn, state: "failed", error: message } : turn)),
-      );
+      onChatChange((current) => ({
+        ...current,
+        turns: current.turns.map((turn) =>
+          turn.id === doctorId ? { ...turn, state: "failed", error: message } : turn,
+        ),
+      }));
+      setSpoken(message);
     } finally {
       if (!controller.signal.aborted) {
         abortRef.current = null;
@@ -310,6 +538,43 @@ export function HaloSensePanel({
     if (question) void send(question.text, question.id);
   }
 
+  function setTurnRating(turnId: number, rating: "up" | "down" | undefined) {
+    onChatChange((current) => ({
+      ...current,
+      turns: current.turns.map((turn) => (turn.id === turnId ? { ...turn, rating } : turn)),
+    }));
+  }
+
+  async function rateReply(turnId: number, next: "up" | "down") {
+    const turn = turns.find((item) => item.id === turnId);
+    const ticket = turn?.reply?.rate;
+    if (!turn || !ticket) return;
+    const previous = turn.rating;
+    const clearing = previous === next;
+    setTurnRating(turnId, clearing ? undefined : next);
+    setRateNotes((notes) => {
+      if (!notes[turnId]) return notes;
+      const rest = { ...notes };
+      delete rest[turnId];
+      return rest;
+    });
+    try {
+      if (clearing) await clearHaloSenseRating(token, ticket.id);
+      else {
+        await setHaloSenseRating(token, {
+          id: ticket.id,
+          skill: ticket.skill,
+          model: ticket.model,
+          pageKind: ticket.pageKind,
+          rating: next,
+        });
+      }
+    } catch {
+      setTurnRating(turnId, previous);
+      setRateNotes((notes) => ({ ...notes, [turnId]: "That thumb was not saved." }));
+    }
+  }
+
   async function copyText(key: string, text: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -333,7 +598,10 @@ export function HaloSensePanel({
     setNoteNotice(null);
     try {
       await addHaloSenseNote(token, line);
-      setKeptNotes((current) => (current.includes(id) ? current : [...current, id]));
+      onChatChange((current) => ({
+        ...current,
+        keptNotes: current.keptNotes.includes(id) ? current.keptNotes : [...current.keptNotes, id],
+      }));
       setNoteEdit(null);
     } catch (error) {
       setNoteNotice({
@@ -349,7 +617,8 @@ export function HaloSensePanel({
     await withdrawHaloSense(token);
     cancelPending();
     setEditing(null);
-    setTurns([]);
+    setNoteEdit(null);
+    onChatChange(emptyHaloSenseChat());
     onDraftChange("");
     setFailure(null);
     setStatus((current) => (current ? { ...current, agreed: false } : current));
@@ -389,6 +658,7 @@ export function HaloSensePanel({
       className={cn(
         "flex min-h-0 flex-col bg-background text-foreground",
         "fixed inset-0 z-[70] md:relative md:inset-auto md:z-[70] md:w-96 md:shrink-0 md:border-l md:border-border",
+        wide && "lg:w-[36rem]",
       )}
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
@@ -403,6 +673,20 @@ export function HaloSensePanel({
             On <span className="text-foreground">{pageName}</span>
           </p>
         </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="hidden lg:inline-flex"
+          aria-label={wide ? "Usual width" : "Wider panel"}
+          onClick={() => {
+            const next = !wide;
+            setWide(next);
+            writeHaloSenseWide(next);
+          }}
+        >
+          <ChevronsLeftRight aria-hidden="true" />
+        </Button>
         <Button
           type="button"
           variant="ghost"
@@ -426,7 +710,8 @@ export function HaloSensePanel({
               onClick={() => {
                 cancelPending();
                 setEditing(null);
-                setTurns([]);
+                setNoteEdit(null);
+                onChatChange(emptyHaloSenseChat());
                 onDraftChange("");
                 setFailure(null);
                 setMenu("closed");
@@ -487,10 +772,25 @@ export function HaloSensePanel({
         </div>
       ) : null}
 
+      <p
+        className="sr-only"
+        aria-live="polite"
+        aria-atomic="true"
+        aria-label={spoken || undefined}
+        data-testid="halo-sense-spoken"
+      />
       <div
         ref={threadRef}
+        data-testid="halo-sense-thread"
+        onScroll={() => {
+          const thread = threadRef.current;
+          if (!thread) return;
+          const atBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight <= 24;
+          stickToBottom.current = atBottom;
+          setAwayFromLatest(!atBottom);
+        }}
         className={cn("flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4", profileOpen && "hidden")}
-        aria-live="polite"
+        aria-live="off"
       >
         {status === null && !failure ? <p className="text-sm text-muted-foreground">One moment.</p> : null}
         {status && !status.agreed ? (
@@ -616,7 +916,13 @@ export function HaloSensePanel({
           <div key={turn.id} className="flex justify-start">
             <div className="w-full max-w-[85%] pr-2 text-sm">
               <span className="sr-only">{HALO_SENSE_NAME}</span>
-              <p className="whitespace-pre-wrap text-foreground">{turn.text}</p>
+              {turn.reply?.kind === "titles" && turn.reply.titles && turn.reply.titles.length > 0 ? (
+                titleIntro(turn.text) ? (
+                  <p className="text-foreground">{titleIntro(turn.text)}</p>
+                ) : null
+              ) : (
+                <HaloSenseReplyText text={turn.text} />
+              )}
               {turn.reply?.note && !skippedNotes.includes(turn.id) ? (
                 keptNotes.includes(turn.id) ? (
                   <p className="mt-2 text-sm text-muted-foreground">Saved.</p>
@@ -664,7 +970,12 @@ export function HaloSensePanel({
                             size="sm"
                             variant="ghost"
                             onClick={() =>
-                              setSkippedNotes((current) => (current.includes(turn.id) ? current : [...current, turn.id]))
+                              onChatChange((current) => ({
+                                ...current,
+                                skippedNotes: current.skippedNotes.includes(turn.id)
+                                  ? current.skippedNotes
+                                  : [...current.skippedNotes, turn.id],
+                              }))
                             }
                           >
                             No
@@ -686,21 +997,35 @@ export function HaloSensePanel({
                   <ArrowUpRight aria-hidden="true" className="size-4 shrink-0" />
                 </button>
               ) : null}
-              {turn.reply?.kind === "titles" && turn.reply.titles && onAddIdeas ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  className="mt-2"
-                  disabled={addedLists.includes(turn.id)}
-                  onClick={() => {
-                    const titles = turn.reply?.titles ?? [];
-                    void onAddIdeas(titles).then(() => {
-                      setAddedLists((current) => (current.includes(turn.id) ? current : [...current, turn.id]));
+              {turn.reply?.kind === "titles" && turn.reply.titles && turn.reply.titles.length > 0 ? (
+                <TitleChoices
+                  turnId={turn.id}
+                  titles={turn.reply.titles}
+                  dropped={droppedTitles[turn.id] ?? []}
+                  locked={addedLists.includes(turn.id)}
+                  onToggle={(index, ticked) => {
+                    setDroppedTitles((current) => {
+                      const next = new Set(current[turn.id] ?? []);
+                      if (ticked) next.delete(index);
+                      else next.add(index);
+                      return { ...current, [turn.id]: [...next] };
                     });
                   }}
-                >
-                  {addedLists.includes(turn.id) ? "Added" : "Add to Ideas"}
-                </Button>
+                  onAdd={
+                    onAddIdeas
+                      ? (picked) => {
+                          void onAddIdeas(picked).then(() => {
+                            onChatChange((current) => ({
+                              ...current,
+                              addedLists: current.addedLists.includes(turn.id)
+                                ? current.addedLists
+                                : [...current.addedLists, turn.id],
+                            }));
+                          });
+                        }
+                      : undefined
+                  }
+                />
               ) : null}
               {turn.reply?.checks && turn.reply.checks.length > 0 ? (
                 <div className="mt-2 rounded-xl border border-border bg-background p-3">
@@ -755,6 +1080,32 @@ export function HaloSensePanel({
                 </div>
               ) : null}
               <div className="mt-1 flex items-center gap-0.5 text-muted-foreground">
+                {turn.reply?.rate ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7"
+                      aria-label="Thumbs up"
+                      aria-pressed={turn.rating === "up"}
+                      onClick={() => void rateReply(turn.id, "up")}
+                    >
+                      <ThumbsUp aria-hidden="true" className="size-3.5" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7"
+                      aria-label="Thumbs down"
+                      aria-pressed={turn.rating === "down"}
+                      onClick={() => void rateReply(turn.id, "down")}
+                    >
+                      <ThumbsDown aria-hidden="true" className="size-3.5" />
+                    </Button>
+                  </>
+                ) : null}
                 {turn.reply?.kind !== "draft" ? (
                   <Button
                     type="button"
@@ -785,11 +1136,32 @@ export function HaloSensePanel({
                   </Button>
                 ) : null}
               </div>
+              {rateNotes[turn.id] ? <p className="text-xs text-muted-foreground">{rateNotes[turn.id]}</p> : null}
+              {index === turns.length - 1 &&
+              !sending &&
+              editing === null &&
+              !overLimit &&
+              followUpsFor(turn.reply?.kind).length > 0 ? (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {followUpsFor(turn.reply?.kind).map((words) => (
+                    <button
+                      key={words}
+                      type="button"
+                      className="rounded-full border border-border bg-background px-2.5 py-1 text-left text-xs text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                      onClick={() => void send(words)}
+                    >
+                      {words}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
           </div>
           ),
         )}
-        {sending ? <ThinkingDots /> : null}
+        {sending && !(turns[turns.length - 1]?.role === "assistant" && turns[turns.length - 1].text.length > 0) ? (
+          <ThinkingDots />
+        ) : null}
         {failure ? (
           <div className="text-sm">
             <p>{failure}</p>
@@ -834,6 +1206,25 @@ export function HaloSensePanel({
 
       {status?.agreed ? (
         <div className={cn("px-3 pb-3 pt-1", profileOpen && "hidden")}>
+          {awayFromLatest ? (
+            <div className="mb-2 flex justify-center">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  const thread = threadRef.current;
+                  if (!thread) return;
+                  thread.scrollTop = thread.scrollHeight;
+                  stickToBottom.current = true;
+                  forceBottom.current = false;
+                  setAwayFromLatest(false);
+                }}
+              >
+                Jump to latest
+              </Button>
+            </div>
+          ) : null}
           {low ? (
             <p className="mb-2 px-1 text-xs text-muted-foreground">{status.asksLeft} asks left today.</p>
           ) : null}

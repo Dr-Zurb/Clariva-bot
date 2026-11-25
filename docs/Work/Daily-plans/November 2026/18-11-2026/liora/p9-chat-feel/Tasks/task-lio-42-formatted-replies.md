@@ -9,7 +9,7 @@ Halo Sense often answers with numbered lists and bold words, and the panel shows
 **Batch:** [`plan-p9-liora-chat-feel-batch.md`](../plan-p9-liora-chat-feel-batch.md) — CF-3
 **Execution order:** [`EXECUTION-ORDER-p9-liora-chat-feel.md`](./EXECUTION-ORDER-p9-liora-chat-feel.md)
 **Estimated Time:** 3 hours
-**Status:** ⏳ PENDING
+**Status:** Coded 25 Nov 2026. A small renderer in the repo. No markdown library.
 
 **Change Type:**
 - [x] **Create new** — a reply renderer
@@ -18,7 +18,7 @@ Halo Sense often answers with numbered lists and bold words, and the panel shows
 **Current State:**
 - ✅ **What exists:** Every reply's `text` renders as one `<p className="whitespace-pre-wrap">`. The talk test "shows text as text…" proves `<img src=x onerror=alert(1)>` renders as text and no `<img>` appears. There is no markdown library in `frontend/package.json`.
 - ❌ **What's missing:** Paragraphs, bold, italics, and lists.
-- ⚠️ **Notes:** Choose either a small owned renderer or a vetted library with raw HTML off. Write the choice and the reason in the notes. A new dependency needs a pinned version.
+- ⚠️ **Notes:** Choice: a small renderer in `frontend/components/liora/reply-text.tsx`. No library. The set is paragraphs, bold, italics, and lists, and the renderer builds React elements, so a reply cannot become HTML.
 
 **Scope Guard:**
 - Expected files touched: a new renderer under `frontend/components/liora/`, `HaloSensePanel.tsx`, tests, `package.json` only if a library is chosen

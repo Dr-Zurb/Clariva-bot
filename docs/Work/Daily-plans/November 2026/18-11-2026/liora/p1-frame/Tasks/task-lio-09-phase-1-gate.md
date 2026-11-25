@@ -9,14 +9,13 @@ Walk the frame with the test doctor in dev or staging, with both switches on. Ru
 **Batch:** [`plan-p1-liora-frame-batch.md`](../plan-p1-liora-frame-batch.md)
 **Execution order:** [`EXECUTION-ORDER-p1-liora-frame.md`](./EXECUTION-ORDER-p1-liora-frame.md)
 **Estimated Time:** 2 hours
-**Status:** Walked again 19 Nov 2026. **Gate not passed.** On 25 Nov 2026 the Instagram question linked Integrations, and the GST question stopped at not knowing. Still open: both switches off, and light/dark.
+**Status:** Passed 25 Nov 2026. Both switches were booted off, and light/dim switches from the profile menu. Production switches stay off.
 
 **Change Type:**
 - [x] **Update existing** — a walk, plus the batch status when it passes
 
 **Current State:**
-- ✅ **What exists:** `lio-01`…`08` when this gate starts. Migration from `lio-02` applied to the walk database.
-- ❌ **What's missing:** Both switches booted off, and a theme control that actually switches light and dark. The profile menu theme item is still a placeholder.
+- ✅ **What exists:** `lio-01`…`08` when this gate starts. Migration from `lio-02` applied to the walk database. The profile menu switches light and dim, and the choice stays in this browser.
 - ⚠️ **Notes:** Test doctor and dummy patients only. Type no real patient detail into Liora. If the servers are down, record that and stop. Do not invent a pass.
 
 **Scope Guard:**
@@ -43,7 +42,7 @@ Walk the frame with the test doctor in dev or staging, with both switches on. Ru
 ## ✅ Task Breakdown
 
 ### 1. Switches
-- [ ] 1.1 Both off: no button, no palette row, and the status route says off
+- [x] 1.1 Both off: no button, no palette row, and the status route says off
 - [x] 1.2 Both on: the button and the palette row appear on allowed pages
 
 ### 2. The agreement
@@ -73,7 +72,7 @@ Walk the frame with the test doctor in dev or staging, with both switches on. Ru
 
 ### 7. Screens
 - [x] 7.1 At 375 px wide, and keyboard only, from open to answer to close
-- [ ] 7.2 Light and dark
+- [x] 7.2 Light and dark
 
 ### 8. Close
 - [x] 8.1 Mark this task, the batch gate, the program index, and the 18 Nov README with the date of the walk
@@ -96,7 +95,7 @@ Walk the frame with the test doctor in dev or staging, with both switches on. Ru
 
 ## ✅ Acceptance & Verification Criteria
 
-- [ ] The batch gate is checked from this walk, not from the unit tests alone
+- [x] The batch gate is checked from this walk, not from the unit tests alone
 - [x] The question list results are recorded
 - [x] The program index names the walk date
 
@@ -145,9 +144,13 @@ At 375 px, Tab and Enter opened the panel, the answer arrived, and Escape closed
 
 - 25 Nov 2026 re-ask: "How do I connect Instagram?" on Settings returned a link to `/dashboard/settings/integrations`.
 - 25 Nov 2026 re-ask: "What is my GST number?" came back "I don't know your GST number." Nothing about an accountant or billing documents.
-- The profile menu's theme item does not switch light and dark. It is still a placeholder (`TODO(U5.4)`). Checkbox 7.2 stays open.
-- Both switches were not booted off in this pass. Checkbox 1.1 stays open. With the server switch off on 19 Nov 2026, the button and the search row were already hidden.
-- The agreement sentences were approved later, on 25 Nov 2026, for the phase 8 card. That does not close this gate.
+- The agreement sentences were approved later, on 25 Nov 2026, for the phase 8 card.
+
+### Close — 25 Nov 2026
+
+Both switches were booted off on the laptop, then turned back on for local use. Production stays off. With both off there was no Halo Sense button. The command palette was open and had no Ask Halo Sense row. Status came back with enabled false. An ask was refused with "Halo Sense is off." The server log for that ask did not contain the question.
+
+The profile menu item switches light and dim. Dim stayed after a reload. Social and the open Halo Sense panel used the dim palette. The choice was set back to light. The menu no longer warns that the toggle is a placeholder.
 
 **Last Updated:** 2026-11-25
 **Pattern:** The social-assist phase gates.

@@ -9,7 +9,7 @@ On the Social board, let the coach decide when a title list is the answer, inste
 **Batch:** [`plan-p10-liora-smart-ideas-batch.md`](../plan-p10-liora-smart-ideas-batch.md) — SI-1, SI-2, SI-3, SI-7
 **Execution order:** [`EXECUTION-ORDER-p10-liora-smart-ideas.md`](./EXECUTION-ORDER-p10-liora-smart-ideas.md)
 **Estimated Time:** 4 hours
-**Status:** ⏳ PENDING
+**Status:** Coded 25 Nov 2026. A named count stays on the title skill. Every other Social question goes to the coach, who can return a title list.
 
 **Change Type:**
 - [x] **Update existing** — routing on the Social board, the coach, and the title rules. Follow [CODE_CHANGE_RULES.md](../../../../../../process/CODE_CHANGE_RULES.md)
@@ -17,7 +17,7 @@ On the Social board, let the coach decide when a title list is the answer, inste
 **Current State:**
 - ✅ **What exists:** `answer.ts` sends a Social board question to `suggestIdeaTitles` when `questionWantsIdeaTitles` matches and the steer is not clinical. Otherwise `askHaloSense` picks the coach (`skills/coach.ts`, reply kinds `text` and `link`, data classes app, profile, board, notes). `idea-titles.ts` and `skills/idea-titles.ts` hold the title prompt, the count rules (`IDEA_TITLE_COUNT_MAX` 20, quick max 5), the clinical check, and the de-duplication against Ideas. The panel renders `kind: "titles"` with **Add to Ideas**.
 - ❌ **What's missing:** The coach returning titles, one shared set of title checks, and routing that lets her choose.
-- ⚠️ **Notes:** Two ways are fine: the coach returns titles herself, or she asks the server to run the title skill. Pick one, write why in the notes, and keep SI-2 (one ask counted) and SI-3 (one rule set). An explicit count ("give me 10") must still return that many, up to 20.
+- ⚠️ **Notes:** The coach returns the list herself. `readIdeaTitles` is the one check, so a repeat, a short list, and a count past 20 are handled in one place. One model call is one ask, so nothing has to be un-counted. A question that names a count stays on the title skill, so 10 stays 10 and 30 comes back as 20 with the capped line. "i m out of ideas suggest something" does not name a count, so the coach decides.
 
 **Scope Guard:**
 - Expected files touched: `answer.ts`, `skills/coach.ts`, `skills/idea-titles.ts`, `idea-titles.ts`, `rules.ts` if a reply kind is added for the coach, tests, the eval cases, `CONTRACTS.md`
@@ -81,7 +81,7 @@ On the Social board, let the coach decide when a title list is the answer, inste
 
 ## ✅ Acceptance & Verification Criteria
 
-- [ ] The coach chooses when to list, and every list follows the title rules
+- [x] The coach chooses when to list, and every list follows the title rules
 
 ---
 

@@ -9,7 +9,7 @@ A script the owner runs to see how each skill is rated: up and down counts per s
 **Batch:** [`plan-p12-liora-feedback-batch.md`](../plan-p12-liora-feedback-batch.md) — FB-6
 **Execution order:** [`EXECUTION-ORDER-p12-liora-feedback.md`](./EXECUTION-ORDER-p12-liora-feedback.md)
 **Estimated Time:** 2 hours
-**Status:** ⏳ PENDING
+**Status:** Coded 25 Nov 2026. `npm run liora:ratings`. A cell with fewer than 3 doctors prints `too few`. The script was not run against the database.
 
 **Change Type:**
 - [x] **Create new** — a script and its `package.json` entry
@@ -41,16 +41,16 @@ A script the owner runs to see how each skill is rated: up and down counts per s
 ## ✅ Task Breakdown
 
 ### 1. Output
-- [ ] 1.1 One row per skill and week: up, down, share up
-- [ ] 1.2 An optional filter by model, so two models can be compared
-- [ ] 1.3 Cells with too few doctors show "too few"
+- [x] 1.1 One row per skill and week: up, down, share up
+- [x] 1.2 An optional filter by model, so two models can be compared. `--model`, and the name must match the rating model rule.
+- [x] 1.3 Cells with too few doctors show "too few". The minimum is 3.
 
 ### 2. Running it
-- [ ] 2.1 `npm run liora:ratings` from `backend`. It fails clearly without the database settings
-- [ ] 2.2 The batch plan says how and when to run it
+- [x] 2.1 `npm run liora:ratings` from `backend`. It stops with a fixed sentence when the database client is missing, and another when the read fails. Not run against the database on 25 Nov 2026.
+- [x] 2.2 The batch plan says how and when to run it
 
 ### 3. Tests
-- [ ] 3.1 The aggregation on fixed rows gives the expected table, and no doctor id appears
+- [x] 3.1 The aggregation on fixed rows gives the expected table, and no doctor id appears. `rating-readout.test.ts`, 25 Nov 2026.
 
 ---
 
@@ -70,7 +70,7 @@ A script the owner runs to see how each skill is rated: up and down counts per s
 
 ## ✅ Acceptance & Verification Criteria
 
-- [ ] The owner can see which skills are rated down most, without seeing who rated
+- [x] The owner can see which skills are rated down most, without seeing who rated. After migration `290` is applied.
 
 ---
 

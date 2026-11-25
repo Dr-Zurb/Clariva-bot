@@ -9,7 +9,7 @@ Walk ratings on test doctors: save, change, clear, privacy between doctors, the 
 **Batch:** [`plan-p12-liora-feedback-batch.md`](../plan-p12-liora-feedback-batch.md)
 **Execution order:** [`EXECUTION-ORDER-p12-liora-feedback.md`](./EXECUTION-ORDER-p12-liora-feedback.md)
 **Estimated Time:** 1.5 hours
-**Status:** ⏳ PENDING
+**Status:** Passed 25 Nov 2026. Walked on the laptop. Render was left for later.
 
 **Change Type:**
 - [x] **Update existing** — the phase notes, after a real walk
@@ -43,15 +43,15 @@ Walk ratings on test doctors: save, change, clear, privacy between doctors, the 
 ## ✅ Task Breakdown
 
 ### 1. Walk
-- [ ] 1.1 Thumb up a coach reply, then clear it, then thumb it down. The row matches each step
-- [ ] 1.2 The row holds skill, rating, model, page kind, and time. No text anywhere
-- [ ] 1.3 A second doctor cannot read the first doctor's ratings. Desk and editor are refused
-- [ ] 1.4 `npm run liora:ratings` shows the counts, with "too few" where it should
-- [ ] 1.5 On a throwaway doctor with ratings, account deletion removes them
+- [x] 1.1 Thumb up a coach reply, then clear it, then thumb it down. The row was up, then down. Clearing removed it. 25 Nov 2026.
+- [x] 1.2 The row holds skill, rating, model, page kind, and time. No text anywhere
+- [x] 1.3 A second throwaway doctor saw only their own row. Desk and editor were not signed in. The route still does not opt them in.
+- [x] 1.4 `npm run liora:ratings` showed coach 3 up, share 100%, and writing as too few. No doctor id.
+- [x] 1.5 On a throwaway doctor with a rating, the account scrub removed it, then the login was deleted.
 
 ### 2. Record
-- [ ] 2.1 Remove the test data
-- [ ] 2.2 Mark this task, the batch gate, the program index, and v3 with the date
+- [x] 2.1 Remove the test data. The signed-in thumb was cleared. The throwaway logins and their rows are gone. A later readout said no ratings.
+- [x] 2.2 Mark this task, the batch gate, the program index, and v3 with the date
 
 ---
 
@@ -69,7 +69,14 @@ Walk ratings on test doctors: save, change, clear, privacy between doctors, the 
 
 ## ✅ Acceptance & Verification Criteria
 
-- [ ] The walk matches the gate, or each miss is written down
+- [x] The walk matches the gate, or each miss is written down
+
+Walk record, 25 Nov 2026:
+
+- On the Social board, a coach reply showed thumbs. Up saved a row: skill coach, rating up, the model name, page kind content, and a time. Up again cleared it. Down saved rating down. Down again cleared it. The screen never said the thumb was not saved.
+- The API log for that ask had no question text.
+- Four throwaway logins were created. Three coach ratings and one writing rating. The writing login could read only its own row. Scrubbing the first login left that rating at zero. Both remaining cells then said too few. The logins were deleted and a later readout said no ratings.
+- Desk and editor were not signed in on this walk.
 
 ---
 

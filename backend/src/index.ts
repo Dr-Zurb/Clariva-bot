@@ -17,6 +17,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import compression from 'compression';
+import { compressionFilter } from './middleware/compress-filter';
 import { ZodError } from 'zod';
 import routes from './routes';
 import { initializeDatabase } from './config/database';
@@ -384,6 +385,8 @@ app.use(
   compression({
     threshold: 1024, // Only compress responses larger than 1KB
     level: 6, // Compression level (1-9, 6 is good balance)
+    // An event stream must not wait for the 1KB threshold.
+    filter: compressionFilter,
   })
 );
 

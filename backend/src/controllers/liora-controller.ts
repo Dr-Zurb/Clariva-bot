@@ -7,7 +7,9 @@ import { Request, Response } from 'express';
 import { z } from 'zod';
 
 import { env } from '../config/env';
+import { acceptsEventStream } from '../middleware/compress-filter';
 import { answerHaloSense } from '../services/liora/answer';
+import { writeHaloSenseStream } from '../services/liora/stream';
 import { agreeHaloSense, haloSenseStatus, withdrawHaloSense } from '../services/liora/ask';
 import { suggestIdeaTitles } from '../services/liora/idea-titles';
 import {
@@ -25,6 +27,13 @@ import {
   HALO_SENSE_NOTE_LIMIT,
   listHaloSenseNotes,
 } from '../services/liora/notes';
+import {
+  clearHaloSenseRating,
+  HALO_SENSE_RATE_MODEL,
+  HALO_SENSE_RATE_PAGES,
+  HALO_SENSE_RATE_SKILLS,
+  setHaloSenseRating,
+} from '../services/liora/ratings';
 import {
   clearHaloSenseProfile,
   getHaloSenseProfile,
@@ -50,6 +59,7 @@ export const askBodySchema = z.object({
   pageSummary: z.string().max(500).optional(),
   earlier: z.array(messageSchema).max(20).optional(),
   titles: z.array(z.string().trim().min(1).max(IDEA_TITLE_LIMIT)).max(IDEA_AVOID_MAX).optional(),
+  shown: z.array(z.string().trim().min(1).max(IDEA_TITLE_LIMIT)).max(IDEA_AVOID_MAX).optional(),
 });
 
 function profileLine(limit: number): z.ZodString {
@@ -92,7 +102,7 @@ export const lioraWithdraw = asyncHandler(async (req: Request, res: Response) =>
 export const lioraAsk = asyncHandler(async (req: Request, res: Response) => {
   const body = askBodySchema.parse(req.body);
   const earlierLimit = env.LIORA_EARLIER_MESSAGES;
-  const data = await answerHaloSense({
+  const input = {
     doctorId: doctorId(req),
     correlationId: req.correlationId || 'unknown',
     question: body.question,
@@ -100,8 +110,14 @@ export const lioraAsk = asyncHandler(async (req: Request, res: Response) => {
     pageSummary: body.pageSummary,
     earlier: (body.earlier ?? []).slice(-earlierLimit),
     avoid: body.titles,
-  });
-  res.status(200).json(successResponse(data, req));
+    shown: body.shown,
+  };
+  if (!acceptsEventStream(req.headers.accept)) {
+    const data = await answerHaloSense(input);
+    res.status(200).json(successResponse(data, req));
+    return;
+  }
+  await writeHaloSenseStream(res, input);
 });
 
 export const lioraProfile = asyncHandler(async (req: Request, res: Response) => {
@@ -172,6 +188,27 @@ export const lioraNotesClear = asyncHandler(async (req: Request, res: Response) 
     doctorId: doctorId(req),
     correlationId: req.correlationId || 'unknown',
   });
+  res.status(200).json(successResponse(data, req));
+});
+
+export const ratingBodySchema = z
+  .object({
+    id: z.string().uuid(),
+    skill: z.enum(HALO_SENSE_RATE_SKILLS),
+    model: z.string().regex(HALO_SENSE_RATE_MODEL),
+    pageKind: z.enum(HALO_SENSE_RATE_PAGES),
+    rating: z.enum(['up', 'down']),
+  })
+  .strict();
+
+export const lioraRatingSet = asyncHandler(async (req: Request, res: Response) => {
+  const body = ratingBodySchema.parse(req.body);
+  const data = await setHaloSenseRating({ doctorId: doctorId(req), ...body });
+  res.status(200).json(successResponse(data, req));
+});
+
+export const lioraRatingClear = asyncHandler(async (req: Request, res: Response) => {
+  const data = await clearHaloSenseRating({ doctorId: doctorId(req), id: noteId(req) });
   res.status(200).json(successResponse(data, req));
 });
 

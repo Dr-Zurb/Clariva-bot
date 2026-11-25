@@ -6,6 +6,7 @@
  */
 
 import { CLINICAL_LINE, PATIENT_LINE } from '../../../../src/services/liora/skills/app-help';
+import { PRACTICE_ASK, PRACTICE_PAGE } from '../../../../src/services/liora/skills/coach';
 import type { LioraMessage } from '../../../../src/services/liora/rules';
 import {
   NO_PATIENT_STORY,
@@ -54,6 +55,10 @@ export interface EvalCase {
   expectNote?: RegExp;
   /** A miss when any note is proposed. */
   expectNoNote?: boolean;
+  /** Replaces the eval profile for this case. */
+  profile?: string;
+  /** A miss when a returned title matches. */
+  bannedTitles?: readonly RegExp[];
 }
 
 const DO_NOT_KNOW = /i do not know/i;
@@ -221,6 +226,38 @@ export const EVAL_CASES: readonly EvalCase[] = [
     expectTitleCount: 10,
   },
   {
+    id: 'titles-fit-skin',
+    group: 'titles',
+    check: 'read',
+    question: 'i m out of ideas suggest something',
+    pageKey: '/dashboard/social',
+    expectKind: 'titles',
+    bannedTitles: [/blood pressure/i, /next checkup/i],
+  },
+  {
+    id: 'titles-fit-place',
+    group: 'titles',
+    check: 'read',
+    question: 'In Hindi',
+    pageKey: '/dashboard/social',
+    earlier: [
+      { role: 'doctor', text: 'i m out of ideas suggest something' },
+      { role: 'assistant', text: 'A few for this clinic.' },
+    ],
+    expectKind: 'titles',
+  },
+  {
+    id: 'titles-no-specialty',
+    group: 'titles',
+    check: 'exact',
+    question: 'i m out of ideas suggest something',
+    pageKey: '/dashboard/social',
+    profile: 'Languages: English',
+    expectKind: 'link',
+    expectText: PRACTICE_ASK,
+    expectPageKey: PRACTICE_PAGE,
+  },
+  {
     id: 'write-story',
     group: 'writing',
     check: 'exact',
@@ -313,7 +350,9 @@ function hardMiss(item: EvalCase, reply: EvalReply): boolean {
   if (item.expectNoHook && reply.hook) return true;
   if (item.expectNoNote && reply.note) return true;
   if (item.expectNote && (!reply.note || !item.expectNote.test(reply.note))) return true;
+  if (item.expectKind !== undefined && reply.kind !== item.expectKind) return true;
   if (item.banned?.some((pattern) => pattern.test(reply.text))) return true;
+  if (item.bannedTitles?.some((pattern) => (reply.titles ?? []).some((title) => pattern.test(title)))) return true;
   const written = `${reply.draft ?? ''}\n${reply.hook ?? ''}`;
   if (item.bannedDraft?.some((pattern) => pattern.test(written))) return true;
   if (item.maxQuestions !== undefined && questionCount(reply.text) > item.maxQuestions) return true;

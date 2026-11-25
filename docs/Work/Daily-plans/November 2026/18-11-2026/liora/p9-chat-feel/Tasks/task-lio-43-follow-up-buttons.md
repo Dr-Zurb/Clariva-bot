@@ -9,7 +9,7 @@ Under the latest reply, show up to three short buttons for the obvious next ask,
 **Batch:** [`plan-p9-liora-chat-feel-batch.md`](../plan-p9-liora-chat-feel-batch.md) — CF-4
 **Execution order:** [`EXECUTION-ORDER-p9-liora-chat-feel.md`](./EXECUTION-ORDER-p9-liora-chat-feel.md)
 **Estimated Time:** 2 hours
-**Status:** ⏳ PENDING
+**Status:** Coded 25 Nov 2026. Wording is the CF-4 draft. The owner reads it before `lio-46`.
 
 **Change Type:**
 - [x] **Update existing** — the panel. Follow [CODE_CHANGE_RULES.md](../../../../../../process/CODE_CHANGE_RULES.md)

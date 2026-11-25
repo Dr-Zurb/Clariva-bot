@@ -1,6 +1,7 @@
 /**
  * The coach on the Social board.
- * She talks. An app question still comes from the guide. Titles stay on the title list.
+ * She talks, and she decides when a title list is the answer.
+ * An app question still comes from the guide. A named count stays on the title skill.
  */
 
 import {
@@ -13,6 +14,31 @@ import {
   withOfferedNote,
 } from '../rules';
 import { CLINICAL_LINE, PATIENT_LINE } from './app-help';
+import {
+  ideaTitleCountFromQuestion,
+  ideaTitleReplyText,
+  questionContinuesTitles,
+  questionWantsIdeaTitles,
+  readIdeaTitles,
+} from './idea-titles';
+
+/** Asked once, when no specialty is saved and this chat has not named one. */
+export const PRACTICE_ASK = 'What do you practise? I will use that for ideas in this chat.';
+export const PRACTICE_PAGE = '/dashboard/settings/practice-setup/practice-info';
+
+export function profileHasSpecialty(profile: string | null | undefined): boolean {
+  return /^Specialty:\s*\S/m.test(profile ?? '');
+}
+
+/** True after she asked what they practise and the doctor answered later in this chat. */
+export function practiceAnswered(earlier: readonly { role: string; text: string }[]): boolean {
+  let askedAt = -1;
+  earlier.forEach((message, index) => {
+    if (message.role === 'assistant' && message.text.includes('What do you practise?')) askedAt = index;
+  });
+  if (askedAt < 0) return false;
+  return earlier.slice(askedAt + 1).some((message) => message.role === 'doctor' && message.text.trim().length > 0);
+}
 
 const CLINICAL =
   /\b(diagnos\w*|dose|dosing|what medicine|which medicine|what drug|which drug|treatment plan)\b/i;
@@ -54,7 +80,7 @@ export const coachSkill: LioraSkill = {
   pageKeys: ['/dashboard/social'],
   pageKinds: ['content'],
   dataClasses: ['app', 'profile', 'board', 'notes'],
-  replyKinds: ['text', 'link'],
+  replyKinds: ['text', 'link', 'titles'],
   temperature: LIORA_COACH_TEMPERATURE,
   maxTokens: LIORA_COACH_MAX_TOKENS,
   textLimit: LIORA_COACH_TEXT_LIMIT,
@@ -68,7 +94,8 @@ export const coachSkill: LioraSkill = {
     'Never say you saved, posted, moved, or changed anything. You can name the button the doctor presses.',
     'When the doctor states one lasting fact about themselves or their social work, add one note they could keep. One short line, at most 160 characters. Skip greetings, questions, and one-off remarks. Skip a note already under Notes, and a line already marked Proposed in this conversation. Never a patient, and never anyone\'s health. Put it on the JSON as note. Omit note when there is nothing to keep.',
     'Do not write a hook, a caption, a script, or a first comment. If they ask, say that is coming.',
-    'Reply as JSON only: {"kind":"text","text":"..."} or {"kind":"link","text":"...","pageKey":"/dashboard/..."}. Add "note" only when there is a line to keep.',
+    'When they want post ideas, or they ask for more, different ones, more like these, in Hindi, or shorter titles after a list, answer with a title list. Use 5 titles unless they name a count, and never more than 20. A language they name wins, otherwise use the profile languages. Shorter titles are shorter versions of the last list. Do not repeat a title already in Ideas or already shown in this chat. The short line is one sentence, not the numbered list. Use the board: skip topics already there and fill what is missing. Fit the titles to the specialty and the city.',
+    'Reply as JSON only: {"kind":"text","text":"..."} or {"kind":"link","text":"...","pageKey":"/dashboard/..."}. A title list is {"kind":"titles","text":"...","titles":["..."]}. Add "note" only on a text or link reply, and only when there is a line to keep.',
   ].join(' '),
   localReply(input: LioraTurnInput): LioraReply | null {
     if (CLINICAL.test(input.question)) {
@@ -80,6 +107,16 @@ export const coachSkill: LioraSkill = {
       !ABOUT_THE_PAGE.test(input.question)
     ) {
       return { kind: 'text', text: PATIENT_LINE };
+    }
+    const wantsList = questionWantsIdeaTitles(input.question) || questionContinuesTitles(input.question);
+    const profile = input.data.profile;
+    if (
+      wantsList &&
+      profile !== undefined &&
+      !profileHasSpecialty(profile) &&
+      !practiceAnswered(input.earlier)
+    ) {
+      return { kind: 'link', text: PRACTICE_ASK, pageKey: PRACTICE_PAGE };
     }
     return null;
   },
@@ -93,6 +130,8 @@ export const coachSkill: LioraSkill = {
       input.data.notes ? `Notes:\n${input.data.notes}` : '',
       input.data.board ? `Board:\n${input.data.board}` : '',
       input.data.app ? `Guide:\n${input.data.app}` : '',
+      input.avoid ? listed('Already in Ideas', input.avoid) : '',
+      input.shown ? listed('Already shown in this chat', input.shown) : '',
     ]
       .filter((part) => part.length > 0)
       .join('\n\n');
@@ -107,6 +146,20 @@ export const coachSkill: LioraSkill = {
     if (row.kind === 'link' && typeof row.text === 'string' && typeof row.pageKey === 'string') {
       return withOfferedNote({ kind: 'link', text: row.text, pageKey: row.pageKey }, raw);
     }
+    if (row.kind === 'titles' && typeof row.text === 'string' && Array.isArray(row.titles)) {
+      const aim = ideaTitleCountFromQuestion(input?.question ?? '');
+      const blocked = [...(input?.avoid ?? []), ...(input?.shown ?? [])];
+      const titles = readIdeaTitles({ titles: row.titles }, aim.count, blocked);
+      if (!titles) return null;
+      const text = aim.capped ? ideaTitleReplyText(titles, true) : row.text.trim();
+      if (!text) return null;
+      return { kind: 'titles', text, titles };
+    }
     return null;
   },
 };
+
+function listed(label: string, titles: readonly string[]): string {
+  const lines = titles.map((title) => title.trim()).filter((title) => title.length > 0);
+  return `${label}:\n${lines.length > 0 ? lines.map((title) => `- ${title}`).join('\n') : '(none)'}`;
+}

@@ -8,7 +8,7 @@ export type LioraPageKind = 'app' | 'content' | 'counts' | 'patient-list' | 'one
 
 export type LioraDataClass = 'app' | 'profile' | 'content' | 'counts' | 'board' | 'notes' | 'one-patient';
 
-export type LioraReplyKind = 'text' | 'draft' | 'link';
+export type LioraReplyKind = 'text' | 'draft' | 'link' | 'titles';
 
 export interface LioraPage {
   pageKey: string;

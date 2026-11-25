@@ -9,7 +9,7 @@ The chat jumps to the bottom on every change, even while the doctor is reading h
 **Batch:** [`plan-p9-liora-chat-feel-batch.md`](../plan-p9-liora-chat-feel-batch.md) — CF-6, CF-7
 **Execution order:** [`EXECUTION-ORDER-p9-liora-chat-feel.md`](./EXECUTION-ORDER-p9-liora-chat-feel.md)
 **Estimated Time:** 2 hours
-**Status:** ⏳ PENDING
+**Status:** Coded 25 Nov 2026. Follow pauses when scrolled up. Width is a separate browser key.
 
 **Change Type:**
 - [x] **Update existing** — the panel and the open-state helper. Follow [CODE_CHANGE_RULES.md](../../../../../../process/CODE_CHANGE_RULES.md)

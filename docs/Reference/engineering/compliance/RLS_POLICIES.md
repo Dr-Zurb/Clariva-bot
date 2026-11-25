@@ -603,6 +603,15 @@ Private bucket. Path `{doctor_id}/logo.{png|jpg}`. Doctors get SELECT-own on the
 
 **Writes:** No insert, update, or delete policy. The service role writes city, languages, and claims. Specialty is not in this table. A desk login reads nothing. Deleting the account deletes the row. Migration `288` applied 21 Nov 2026.
 
+## `liora_ratings` (migration 290)
+
+**RLS Enabled:** ✅ Yes
+
+**Policies:**
+- `liora_ratings_select_own` — `SELECT` where `doctor_id = auth.uid()`.
+
+**Writes:** No insert, update, or delete policy. The service role writes the skill, the rating, the model, the page kind, and the time. The row holds no question and no answer. A desk login reads nothing. Deleting the account deletes the rows. The owner applied migration `290` on 25 Nov 2026.
+
 ## 🚫 Never Do These
 
 **AI Agents MUST NEVER:**

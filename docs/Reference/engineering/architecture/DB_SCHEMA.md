@@ -980,7 +980,7 @@ CREATE INDEX idx_appointments_doctor_date ON appointments(doctor_id, appointment
 
 ## Halo Sense
 
-Three records per doctor. None of them holds a question, an answer, a page name, or a summary. Migration `287` is the agreement and the daily count. Migration `288` is the profile. Applied 21 Nov 2026.
+None of these records holds a question or an answer. Migration `287` is the agreement and the daily count. Migration `288` is the profile. Applied 21 Nov 2026. Migration `289` is notes. Migration `290` is ratings. Applied 25 Nov 2026.
 
 ### `liora_agreements`
 
@@ -993,6 +993,10 @@ One row per doctor per practice day. The primary key is `(doctor_id, day)`, so t
 ### `liora_profiles`
 
 One row per doctor. `doctor_id` references `auth.users` and is removed with the account. `city` is optional and at most 80 characters. `languages` is at most 8 lines of 40 characters. `claims` is at most 12 lines of 160 characters. Specialty stays in `doctor_settings`. These three fields are their own table so clearing the profile does not clear the agreement or the daily count, and turning Halo Sense off does not clear them. `liora_profile_limits` checks the lists on write and is granted to `service_role` only.
+
+### `liora_ratings`
+
+One row per rated reply. `id` is the reply's rating id. `doctor_id` references `auth.users` and is removed with the account. `skill` is one of `app-help`, `coach`, `idea-note`, `idea-titles`, `writing`. `rating` is `up` or `down`. `model` is the model name, at most 64 characters, with no spaces. `page_kind` is `app`, `content`, `counts`, or `patient-list`. `rated_at` is when the thumb was set or changed. There is no column for a question, an answer, a title, or a note. A doctor can select only their own rows. The service role writes. The owner applied migration `290` on 25 Nov 2026.
 
 ---
 

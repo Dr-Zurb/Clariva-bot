@@ -17,6 +17,8 @@ describe('Halo Sense routes', () => {
       "router.post('/idea-titles', authenticateToken, lioraAskLimiter, lioraIdeaTitles)"
     );
     expect(route).toContain("router.post('/ask', authenticateToken, lioraAskLimiter, lioraAsk)");
+    expect(route).toContain("router.post('/ratings', authenticateToken, lioraRatingSet)");
+    expect(route).toContain("router.delete('/ratings/:id', authenticateToken, lioraRatingClear)");
     expect(route).not.toContain('staffAllowed');
     expect(route).not.toContain('editorAllowed');
     expect(index).toContain("router.use('/liora', lioraRoutes)");

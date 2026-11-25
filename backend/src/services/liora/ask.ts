@@ -5,9 +5,11 @@
  * No question or answer is logged or stored.
  */
 
+import { randomUUID } from 'crypto';
+
 import { env } from '../../config/env';
 import { logger } from '../../config/logger';
-import { getOpenAIClient, getOpenAILioraConfig, lioraChatRequest } from '../../config/openai';
+import { getOpenAIClient, getOpenAILioraConfig, lioraChatRequest, lioraChatStreamRequest } from '../../config/openai';
 import { getDoctorTimezone } from '../doctor-settings-service';
 import { logAuditEvent } from '../../utils/audit-logger';
 import { ForbiddenError, ServiceUnavailableError, TooManyRequestsError } from '../../utils/errors';
@@ -27,6 +29,8 @@ import { lioraAskProviders, lioraProviders, lioraSkills } from './registry';
 import { createSupabaseLioraStore, type LioraStore } from './store';
 import { screenProposedNote } from './notes';
 import { resolveServerPage } from './pages';
+import { rateTicket } from './ratings';
+import { coachStreamPrompt, CoachStreamHold, splitCoachStream } from './stream-format';
 
 export const HALO_SENSE_OFF = 'Halo Sense is off.';
 export const HALO_SENSE_AGREE = 'Agree before asking Halo Sense.';
@@ -50,13 +54,39 @@ export interface HaloSenseAskResult {
   sentAs?: string;
 }
 
+export interface HaloSenseStreamModelResult {
+  text: string;
+  tokensSent: number;
+  tokensReceived: number;
+  stopped: boolean;
+  shown: string;
+}
+
+/** Set only on the event-stream path. The JSON ask leaves this unset. */
+export interface HaloSenseStreamHooks {
+  signal: AbortSignal;
+  onStart: (sentAs?: string) => void;
+  onText: (piece: string) => void;
+  onReply: (reply: LioraReply, replaced: boolean) => void;
+  onEnd: (asksLeft: number, resetsAt: string) => void;
+  onError: (error: { message: string; status: number; asksLeft?: number; resetsAt?: string }) => void;
+}
+
 export interface HaloSenseDeps {
   store: LioraStore;
   now: () => Date;
   zone: (doctorId: string) => Promise<string>;
   skills: readonly LioraSkill[];
   providers: Partial<Record<string, LioraProvider>>;
-  callModel: (call: LioraModelCall) => Promise<{ text: string; tokensSent: number; tokensReceived: number }>;
+  callModel: (
+    call: LioraModelCall,
+    signal?: AbortSignal
+  ) => Promise<{ text: string; tokensSent: number; tokensReceived: number }>;
+  streamModel?: (
+    call: LioraModelCall,
+    signal: AbortSignal,
+    onText: (piece: string) => void
+  ) => Promise<HaloSenseStreamModelResult>;
   audit: (metadata: Record<string, unknown>, status: 'success' | 'failure', doctorId: string, correlationId: string) => Promise<void>;
   enabled: boolean;
   dailyLimit: number;
@@ -83,7 +113,8 @@ function defaultDeps(): HaloSenseDeps {
 }
 
 async function callLioraModel(
-  call: LioraModelCall
+  call: LioraModelCall,
+  signal?: AbortSignal
 ): Promise<{ text: string; tokensSent: number; tokensReceived: number }> {
   const client = getOpenAIClient();
   if (!client) throw new ServiceUnavailableError(HALO_SENSE_UNAVAILABLE);
@@ -95,13 +126,67 @@ async function callLioraModel(
       temperature: call.temperature,
       maxTokens: call.maxTokens,
       reasoningEffort: config.reasoningEffort,
-    })
+    }),
+    signal ? { signal } : undefined
   );
   return {
     text: completion.choices[0]?.message?.content ?? '',
     tokensSent: completion.usage?.prompt_tokens ?? 0,
     tokensReceived: completion.usage?.completion_tokens ?? 0,
   };
+}
+
+function isAbortError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const name = (error as { name?: string }).name;
+  return name === 'AbortError' || name === 'APIUserAbortError';
+}
+
+/** Coach words only. The JSON ask still uses callLioraModel. */
+export async function streamLioraModel(
+  call: LioraModelCall,
+  signal: AbortSignal,
+  onText: (piece: string) => void
+): Promise<HaloSenseStreamModelResult> {
+  const client = getOpenAIClient();
+  if (!client) throw new ServiceUnavailableError(HALO_SENSE_UNAVAILABLE);
+  const config = getOpenAILioraConfig();
+  const hold = new CoachStreamHold();
+  let tokensSent = 0;
+  let tokensReceived = 0;
+  const emit = (piece: string): void => {
+    if (piece) onText(piece);
+  };
+  const stopped = (): HaloSenseStreamModelResult => {
+    emit(hold.abortTail());
+    return { text: hold.raw(), tokensSent, tokensReceived, stopped: true, shown: hold.shown() };
+  };
+  try {
+    const stream = await client.chat.completions.create(
+      lioraChatStreamRequest({
+        model: config.model,
+        messages: call.messages,
+        temperature: call.temperature,
+        maxTokens: call.maxTokens,
+        reasoningEffort: config.reasoningEffort,
+      }),
+      { signal }
+    );
+    for await (const chunk of stream) {
+      if (signal.aborted) return stopped();
+      const piece = chunk.choices[0]?.delta?.content ?? '';
+      if (piece) emit(hold.push(piece));
+      if (chunk.usage) {
+        tokensSent = chunk.usage.prompt_tokens ?? tokensSent;
+        tokensReceived = chunk.usage.completion_tokens ?? tokensReceived;
+      }
+    }
+  } catch (error) {
+    if (signal.aborted || isAbortError(error)) return stopped();
+    throw error;
+  }
+  emit(hold.end());
+  return { text: hold.raw(), tokensSent, tokensReceived, stopped: false, shown: hold.shown() };
 }
 
 async function writeAudit(
@@ -184,10 +269,19 @@ export async function askHaloSense(
     pageKey: string;
     pageSummary?: string;
     earlier?: readonly LioraMessage[];
+    avoid?: readonly string[];
+    shown?: readonly string[];
   },
-  deps?: Partial<HaloSenseDeps>
+  deps?: Partial<HaloSenseDeps>,
+  hooks?: HaloSenseStreamHooks
 ): Promise<HaloSenseAskResult> {
   const full = { ...defaultDeps(), ...deps };
+  const gone = (): HaloSenseAskResult => ({
+    reply: { kind: 'text', text: '' },
+    asksLeft: 0,
+    resetsAt: new Date(0).toISOString(),
+  });
+  if (hooks?.signal.aborted) return gone();
   const page = resolveServerPage(input.pageKey);
   if (page.kind === 'one-patient') {
     throw new ForbiddenError(LIORA_NOT_ON_PAGE);
@@ -224,6 +318,8 @@ export async function askHaloSense(
     question: input.question,
     earlier,
     pageSummary: input.pageSummary,
+    avoid: input.avoid,
+    shown: input.shown,
     providers,
   });
   if (!prepared.ok) throw new ForbiddenError(prepared.message);
@@ -250,11 +346,15 @@ export async function askHaloSense(
       input.doctorId,
       input.correlationId
     );
-    return {
+    const result = {
       reply: prepared.local,
       asksLeft: Math.max(0, full.dailyLimit - used),
       resetsAt: reset,
     };
+    hooks?.onStart();
+    hooks?.onReply(result.reply, false);
+    hooks?.onEnd(result.asksLeft, result.resetsAt);
+    return result;
   }
 
   let book: PatientNameBook = { names: [], cueNames: [], available: false };
@@ -275,6 +375,8 @@ export async function askHaloSense(
     question: input.question,
     earlier,
     pageSummary: input.pageSummary,
+    avoid: input.avoid,
+    shown: input.shown,
     providers,
     mask: {
       patientNames: book.names,
@@ -286,26 +388,41 @@ export async function askHaloSense(
   });
   if (!masked.ok) throw new ForbiddenError(masked.message);
   if (masked.local) {
-    return {
+    const result = {
       reply: masked.local,
       asksLeft: Math.max(0, full.dailyLimit - used),
       resetsAt: reset,
     };
+    hooks?.onStart();
+    hooks?.onReply(result.reply, false);
+    hooks?.onEnd(result.asksLeft, result.resetsAt);
+    return result;
   }
 
+  if (hooks?.signal.aborted) return gone();
+  const streaming = Boolean(hooks && masked.skill.key === 'coach' && full.streamModel);
+  hooks?.onStart(masked.sentAs);
+
   const maskMeta = maskAuditFields(masked.maskCounts, masked.namesAvailable);
+  const cap = masked.maxTokens ?? getOpenAILioraConfig().maxTokens;
+  const modelCall: LioraModelCall = {
+    messages: [
+      { role: 'system', content: streaming ? coachStreamPrompt(masked.prompt) : masked.prompt },
+      ...masked.turns,
+    ],
+    temperature: masked.temperature,
+    maxTokens: cap,
+  };
   let model: { text: string; tokensSent: number; tokensReceived: number };
-  try {
-    const cap = masked.maxTokens ?? getOpenAILioraConfig().maxTokens;
-    model = await full.callModel({
-      messages: [{ role: 'system', content: masked.prompt }, ...masked.turns],
-      temperature: masked.temperature,
-      maxTokens: cap,
-    });
-  } catch {
-    logger.warn({ correlationId: input.correlationId }, 'Halo Sense model call failed');
+  let streamed: HaloSenseStreamModelResult | null = null;
+  const countedLeft = (): number => Math.max(0, full.dailyLimit - (used + 1));
+  const failModel = async (
+    tokensSent: number,
+    tokensReceived: number,
+    outcome: 'failure' | 'stopped'
+  ): Promise<void> => {
     try {
-      await full.store.countAsk(input.doctorId, day, 0, 0);
+      await full.store.countAsk(input.doctorId, day, tokensSent, tokensReceived);
     } catch {
       logger.warn({ correlationId: input.correlationId }, 'Halo Sense count failed');
     }
@@ -314,19 +431,46 @@ export async function askHaloSense(
         ...baseMeta,
         ...maskMeta,
         model: full.modelName,
-        tokens_sent: 0,
-        tokens_received: 0,
+        tokens_sent: tokensSent,
+        tokens_received: tokensReceived,
         reply_kind: 'text',
-        outcome: 'failure',
+        outcome,
       },
       'failure',
       input.doctorId,
       input.correlationId
     );
+  };
+  try {
+    if (streaming && full.streamModel && hooks) {
+      streamed = await full.streamModel(modelCall, hooks.signal, (piece) => hooks.onText(piece));
+      model = streamed;
+    } else {
+      model = await full.callModel(modelCall, hooks?.signal);
+    }
+  } catch (error) {
+    if (hooks?.signal.aborted || isAbortError(error)) {
+      await failModel(0, 0, 'stopped');
+      hooks?.onEnd(countedLeft(), reset);
+      return { reply: { kind: 'text', text: '' }, asksLeft: countedLeft(), resetsAt: reset };
+    }
+    logger.warn({ correlationId: input.correlationId }, 'Halo Sense model call failed');
+    await failModel(0, 0, 'failure');
+    if (hooks) {
+      hooks.onError({ message: HALO_SENSE_MODEL_FAILED, status: 503, asksLeft: countedLeft(), resetsAt: reset });
+      return { reply: { kind: 'text', text: '' }, asksLeft: countedLeft(), resetsAt: reset };
+    }
     throw new ServiceUnavailableError(HALO_SENSE_MODEL_FAILED);
   }
 
-  const checked = finalizeReply(masked.skill, parseModelReply(model.text), masked.turn);
+  if (streamed?.stopped) {
+    await failModel(streamed.tokensSent, streamed.tokensReceived, 'stopped');
+    hooks?.onEnd(countedLeft(), reset);
+    return { reply: { kind: 'text', text: '' }, asksLeft: countedLeft(), resetsAt: reset };
+  }
+
+  const raw = streamed ? splitCoachStream(streamed.text) : parseModelReply(model.text);
+  const checked = finalizeReply(masked.skill, raw, masked.turn);
   const offered = await screenProposedNote(
     {
       skillKey: masked.skill.key,
@@ -340,6 +484,13 @@ export async function askHaloSense(
   const reply: LioraReply = { ...checked };
   delete reply.note;
   if (offered) reply.note = offered;
+  const ticket = rateTicket({
+    id: randomUUID(),
+    skill: masked.skill.key,
+    model: full.modelName,
+    pageKind: masked.pageKind,
+  });
+  if (ticket) reply.rate = ticket;
   try {
     await full.store.countAsk(input.doctorId, day, model.tokensSent, model.tokensReceived);
   } catch {
@@ -359,7 +510,10 @@ export async function askHaloSense(
     input.doctorId,
     input.correlationId
   );
-  const asksLeft = Math.max(0, full.dailyLimit - (used + 1));
+  const asksLeft = countedLeft();
+  const replaced = streamed !== null && streamed.shown.trim() !== reply.text.trim();
+  hooks?.onReply(reply, replaced);
+  hooks?.onEnd(asksLeft, reset);
   return {
     reply,
     asksLeft,

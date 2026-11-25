@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HaloSenseHandoffProvider } from "@/components/liora/HaloSenseHandoff";
-import { HaloSensePanel } from "@/components/liora/HaloSensePanel";
+import { HeldHaloSensePanel as HaloSensePanel } from "@/components/liora/__tests__/held-panel";
 import { askHaloSense } from "@/lib/liora/api";
 import { MakingCardHandoff, type MakingField } from "../MakingCardHandoff";
 
@@ -21,6 +21,7 @@ vi.mock("@/lib/liora/api", () => ({
   agreeHaloSense: vi.fn(),
   withdrawHaloSense: vi.fn(),
   askHaloSense: vi.fn(),
+  streamHaloSenseAsk: vi.fn(() => "fallback" as const),
   getHaloSenseProfile: vi.fn(async () => ({
     data: { specialty: null, city: null, languages: [], claims: [] },
   })),

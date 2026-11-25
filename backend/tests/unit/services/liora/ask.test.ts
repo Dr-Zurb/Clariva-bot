@@ -15,7 +15,6 @@ import { getOpenAILioraConfig } from '../../../../src/config/openai';
 import { LIORA_CANNOT_HELP, LIORA_NOT_ON_PAGE, type LioraModelCall } from '../../../../src/services/liora/rules';
 import { appHelpSkill } from '../../../../src/services/liora/skills/app-help';
 import { createMemoryLioraStore } from '../../../../src/services/liora/store';
-import { lioraProviders } from '../../../../src/services/liora/registry';
 import { ForbiddenError, ServiceUnavailableError, TooManyRequestsError } from '../../../../src/utils/errors';
 
 const NOW = new Date('2026-11-18T12:00:00.000Z');
@@ -23,11 +22,11 @@ const ZONE = 'Asia/Kolkata';
 
 function harness() {
   const store = createMemoryLioraStore();
-  const callModel = jest.fn(async (prompt: string) => ({
+  const callModel = jest.fn(async (call: LioraModelCall) => ({
     text: JSON.stringify({ kind: 'text', text: 'Open Billing for invoices.' }),
     tokensSent: 11,
     tokensReceived: 7,
-    prompt,
+    prompt: call.messages.map((message) => message.content).join('\n'),
   }));
   const audits: Record<string, unknown>[] = [];
   const deps = {
@@ -36,7 +35,6 @@ function harness() {
     zone: async () => ZONE,
     skills: [appHelpSkill],
     callModel: async (call: LioraModelCall) => callModel(call),
-    callModel: async (prompt: string) => callModel(prompt),
     audit: async (metadata: Record<string, unknown>) => {
       audits.push(metadata);
     },
@@ -139,6 +137,7 @@ describe('Halo Sense ask', () => {
         earlier: [{ role: 'doctor', text: 'ada@clinic.test' }],
       },
       kit.deps
+    );
     const call = kit.callModel.mock.calls[0]?.[0];
     const joined = call?.messages.map((message) => message.content).join('\n') ?? '';
     expect(call?.messages[0]?.role).toBe('system');
@@ -153,7 +152,6 @@ describe('Halo Sense ask', () => {
     expect(result.sentAs).toBeDefined();
     expect(result.sentAs).not.toContain('ada@clinic.test');
     expect(result.sentAs).not.toContain('9876543210');
-    expect(prompt).toContain('[REDACTED_EMAIL]');
     expect(result.reply.kind).toBe('text');
     expect(result.asksLeft).toBe(49);
     expect(await kit.store.getAsks('doctor-a', '2026-11-18')).toBe(1);
@@ -221,7 +219,9 @@ describe('Halo Sense ask', () => {
         callModel: async () => ({ text: 'Hello from the board.', tokensSent: 1, tokensReceived: 1 }),
       }
     );
-    expect(plain.reply).toEqual({ kind: 'text', text: 'Hello from the board.' });
+    const { rate: plainRate, ...plainRest } = plain.reply;
+    expect(plainRest).toEqual({ kind: 'text', text: 'Hello from the board.' });
+    expect(plainRate).toMatchObject({ skill: 'app-help', model: 'gpt-4o-mini', pageKind: 'app' });
 
     const empty = await askHaloSense(
       { doctorId: 'doctor-a', correlationId: 'c2', question: 'hello again', pageKey: '/dashboard/settings' },
@@ -230,7 +230,9 @@ describe('Halo Sense ask', () => {
         callModel: async () => ({ text: '   ', tokensSent: 1, tokensReceived: 0 }),
       }
     );
-    expect(empty.reply).toEqual({ kind: 'text', text: LIORA_CANNOT_HELP });
+    const { rate: emptyRate, ...emptyRest } = empty.reply;
+    expect(emptyRest).toEqual({ kind: 'text', text: LIORA_CANNOT_HELP });
+    expect(emptyRate).toMatchObject({ skill: 'app-help', pageKind: 'app' });
   });
 
   it('passes a looser token cap when the skill declares one', async () => {

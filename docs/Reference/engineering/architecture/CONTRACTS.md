@@ -954,7 +954,7 @@ Deletes every note for this doctor. Agreement is not required. The profile stays
 }
 ```
 
-`question` is 1–2000 characters. `pageKey` is a key from the server page list. `pageSummary` is optional and at most 500 characters. `earlier` is at most 20 messages; the server sends only the configured count (default 6). Each message `text` is at most 2000 characters. `role` is `doctor` or `assistant`. `titles` is optional, at most 40 strings, each at most 200 characters. On the Social board those are titles already in Ideas.
+`question` is 1–2000 characters. `pageKey` is a key from the server page list. `pageSummary` is optional and at most 500 characters. `earlier` is at most 20 messages; the server sends only the configured count (default 6). Each message `text` is at most 2000 characters. `role` is `doctor` or `assistant`. `titles` is optional, at most 40 strings, each at most 200 characters. On the Social board those are titles already in Ideas. `shown` is optional, at most 40 strings, each at most 200 characters. On the Social board those are titles already shown in this chat, newest list first. A request with more than 40 is rejected. The server does not store them. A title list skips a title already in `titles` or `shown`.
 
 The model receives the instructions first, then each earlier line as its own turn, then the question. Every line is masked, then redacted, before it is sent. The mask hides a person, a contact, a place smaller than the doctor's city, an exact date, and an ID. Age, sex, and the condition stay. When a rare-list condition is in the line, the age becomes a ten-year band and a place smaller than the doctor's city is dropped. The doctor's city stays. If the line named a smaller place, that place is replaced by the city.
 
@@ -980,11 +980,31 @@ A one-patient page key, including an unknown key, returns 403 `Halo Sense is not
 
 `reply.kind` is `text`, `draft`, `link`, or `titles`. A draft also has `draft`. A link also has `pageKey` and `pageName`. A reply outside the skill's kinds comes back as text: `Halo Sense cannot help with that here.`
 
+A reply that called the model also has `rate`. A local refusal omits it. `rate` is how the panel rates that reply. It holds no words from the chat.
+
+```json
+{ "id": "11111111-1111-4111-8111-111111111111", "skill": "app-help", "model": "gpt-4o-mini", "pageKind": "app" }
+```
+
+`id` identifies that reply while the chat is open. `skill` is `app-help`, `coach`, `idea-note`, `idea-titles`, or `writing`. `model` is the model name, at most 64 characters, with no spaces. `pageKind` is `app`, `content`, `counts`, or `patient-list`. The server does not store this until the doctor rates it. Chat text is still not stored. The owner accepted this wording on 25 Nov 2026 and applied migration `290` the same day.
+
 The coach and the writing skill may also add `note`: one short line, at most 160 characters, about the doctor or their social work. It is a question, not a save. The panel shows it as "Remember this?" Yes saves it through the notes route. Edit changes the line, then saves. No drops it. A line about a patient, a line about anyone's health, a line the mask would change, a line already saved, or a line already marked `Proposed:` in this conversation is left off the reply. The reply text still comes back. The proposed line is not stored and not written to the audit. App help, the idea note, and the title list do not propose a note.
 
 On an open Making or Ready card, one ask returns one reply. A Reel draft may also include `hook` (one line) and `checks` (medical-fact sentences). A Post draft has `draft` and no `hook`. A Story returns text `Not yet.` and does not call the model. **Check this** is `checks`. Insert uses `hook` or `draft` only. A caption over 2200 characters, or an empty caption, comes back as text. The idea-note draft still clips at 2000 characters. A draft that contains a never-list phrase, or a line from the profile's will-not-claim list, is not offered: the reply is text that says why.
 
-On the Social board, the default skill is the coach. She talks about the board and about posting. An app question is still answered from the guide, with a link to a page on the list. She does not invent a page, a setting, a price, or a feature. A question that asks for post titles returns `kind: "titles"` and a `titles` array. One reply holds at most 20 titles. Asking for more returns 20, and `text` says another ask can do the rest. An unnamed count is 5. The open idea sheet stays a note draft. Other pages stay on app help. This reply does not create a card.
+On the Social board, the default skill is the coach. She talks about the board and about posting. An app question is still answered from the guide, with a link to a page on the list. She does not invent a page, a setting, a price, or a feature. She may return `kind: "titles"`. `text` is one short line. `titles` is the list. A question that names a count still returns that many, at most 20, from the title list. One reply holds at most 20 titles. Asking for more returns 20, and `text` says another ask can do the rest. An unnamed count is 5. With no specialty saved, and none given earlier in this chat, she asks once what the doctor practises and links Practice info. That ask does not reach the model and is not counted. The open idea sheet stays a note draft. Other pages stay on app help. This reply does not create a card.
+
+The same ask is a stream when the request `Accept` header includes `text/event-stream`. Approved 25 Nov 2026. The body, the login, and the limiter are unchanged. Any other `Accept` still returns the JSON body above. Desk and editor are still refused by `authenticateToken` with that route's usual JSON error, before any event.
+
+The stream is `text/event-stream`. Each event is one `event` line and one JSON `data` line. Nothing in an event is logged or stored.
+
+- `error` — `{ "message": "Halo Sense is off.", "status": 403 }`. This is the only event when the ask is refused before the model. Nothing is counted. When the model was called and then failed, the same event also has `asksLeft` and `resetsAt`, and there is no `reply`.
+- `start` — `{ }` or `{ "sentAs": "Patient A asked about PCOS" }`. Sent once the ask is going ahead, before the model. `sentAs` follows the same rule as the JSON body.
+- `text` — `{ "text": "Fees are " }`. The new words only. Coach prose only. A title list, a draft, app help, and a local refusal send no `text` event.
+- `reply` — `{ "reply": { "kind": "link", "text": "Fees are on Pricing.", "pageKey": "/dashboard/settings/practice-setup/services-catalog", "pageName": "Practice setup → Pricing" }, "replaced": true }`. `reply` is the checked reply, the same shape as the JSON body. `replaced` is present only when that text differs from the words already sent. The panel then shows this text instead.
+- `end` — `{ "asksLeft": 49, "resetsAt": "2026-11-18T18:30:00.000Z" }`.
+
+Order for a coach reply: `start`, zero or more `text`, `reply`, `end`. A stopped call, after the model was called, is `start`, the `text` already sent, then `end`. It is counted. The audit outcome is `stopped`. A refusal before the model is one `error` and is not counted.
 
 ### `POST /api/v1/liora/idea-titles`
 
@@ -1009,6 +1029,48 @@ A counted list of idea titles. The same switch, agreement, and daily limit as an
 ```
 
 `sentAs` follows the same rule as an ask. On this route it is the masked question, or the masked steer when the request has no question. The profile text is not masked. A care question in the steer returns 403 `Halo Sense helps with the app, not with patient care.` and is not counted. A failed profile read still returns titles. Over the daily limit returns 429 and nothing is sent to the model. A model failure returns 503 `Halo Sense could not answer just now.` That ask is counted.
+
+### `POST /api/v1/liora/ratings`
+
+Doctor only. Desk and editor are refused. The switch applies. Agreement is not required. The body is strict. A field named `text`, or any field other than these five, is rejected.
+
+```json
+{
+  "id": "11111111-1111-4111-8111-111111111111",
+  "skill": "coach",
+  "model": "gpt-4o-mini",
+  "pageKind": "content",
+  "rating": "up"
+}
+```
+
+`rating` is `up` or `down`. The same id again changes the rating and keeps the skill, model, and page kind from the first save. An id that belongs to another doctor is not found.
+
+```json
+{
+  "success": true,
+  "data": {
+    "rating": {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "skill": "coach",
+      "rating": "up",
+      "model": "gpt-4o-mini",
+      "pageKind": "content",
+      "ratedAt": "2026-11-25T12:00:00.000Z"
+    }
+  }
+}
+```
+
+Nothing in this body or this response is a question or an answer.
+
+### `DELETE /api/v1/liora/ratings/:id`
+
+Clears that doctor's rating. Another doctor's id is not found. The switch applies.
+
+```json
+{ "success": true, "data": { "cleared": true } }
+```
 
 ### `GET /api/v1/liora/profile`
 
@@ -1044,8 +1106,8 @@ Clears city, languages, and claims. Specialty stays. The response is the same sh
 
 ## 📝 Version
 
-**Last Updated:** 2026-11-24  
-**Version:** 1.2.0
+**Last Updated:** 2026-11-25  
+**Version:** 1.4.0
 
 ---
 

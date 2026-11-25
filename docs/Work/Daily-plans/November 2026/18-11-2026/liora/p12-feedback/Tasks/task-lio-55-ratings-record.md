@@ -9,7 +9,7 @@ Store a doctor's thumbs up or down on a reply, with metadata only. Add a doctor-
 **Batch:** [`plan-p12-liora-feedback-batch.md`](../plan-p12-liora-feedback-batch.md) — FB-1…FB-5, FB-7
 **Execution order:** [`EXECUTION-ORDER-p12-liora-feedback.md`](./EXECUTION-ORDER-p12-liora-feedback.md)
 **Estimated Time:** 4 hours
-**Status:** ⏳ PENDING
+**Status:** Done 25 Nov 2026. The owner applied migration `290` the same day and accepted the contract wording.
 
 **Change Type:**
 - [x] **Create new** — a migration, store methods, a route
@@ -46,24 +46,24 @@ Store a doctor's thumbs up or down on a reply, with metadata only. Add a doctor-
 ## ✅ Task Breakdown
 
 ### 1. Migration
-- [ ] 1.1 Read migrations in order, with `288` and `289` in full
-- [ ] 1.2 A ratings table: doctor, skill key, rating (up or down only), model, page kind, time. RLS on, select-own policy, following `289`
-- [ ] 1.3 The owner applies it in each environment. Record the date
+- [x] 1.1 Read `288` and `289` in full and followed that pattern. 25 Nov 2026.
+- [x] 1.2 A ratings table: doctor, skill key, rating (up or down only), model, page kind, time. RLS on, select-own policy, following `289`
+- [x] 1.3 The owner applied it on 25 Nov 2026.
 
 ### 2. Route and service
-- [ ] 2.1 Save, change, and clear a rating for one reply. Zod in the controller, rules in the service
-- [ ] 2.2 Doctor only. The switch applies. Desk and editor refused
-- [ ] 2.3 The reply tells the panel what it needs to rate it, with no words
+- [x] 2.1 Save, change, and clear a rating for one reply. Zod in the controller, rules in the service
+- [x] 2.2 Doctor only. The switch applies. Desk and editor refused by `authenticateToken`, same as the other Halo Sense routes
+- [x] 2.3 The reply carries `rate`: id, skill, model, page kind. No chat words. A local refusal omits it. The chat is not stored, so the server cannot look the reply up until the doctor rates it.
 
 ### 3. Deletion and records
-- [ ] 3.1 The account-deletion scrub clears ratings, beside notes and the profile
-- [ ] 3.2 `COMPLIANCE.md` names ratings: metadata, purpose (tuning skills), retention, deletion
-- [ ] 3.3 `CONTRACTS.md` documents the route and the reply field. The owner approves the wording
+- [x] 3.1 The account-deletion scrub clears ratings, beside notes and the profile
+- [x] 3.2 `COMPLIANCE.md` names ratings: metadata, purpose (tuning skills), retention, deletion
+- [x] 3.3 `CONTRACTS.md` documents the route and the reply field. The owner accepted the wording on 25 Nov 2026.
 
 ### 4. Tests
-- [ ] 4.1 A second doctor cannot read or change a rating
-- [ ] 4.2 A body with text in it is refused by Zod
-- [ ] 4.3 The scrub leaves no ratings
+- [x] 4.1 A second doctor cannot read or change a rating. Memory store, 25 Nov 2026. The select-own policy is in the migration and is not applied yet.
+- [x] 4.2 A body with text in it is refused by Zod
+- [x] 4.3 The scrub leaves no ratings. The test checks the three tables are cleared.
 
 ---
 
@@ -86,7 +86,7 @@ Store a doctor's thumbs up or down on a reply, with metadata only. Add a doctor-
 
 ## ✅ Acceptance & Verification Criteria
 
-- [ ] A rating saves with no words, and only its doctor can read it
+- [x] A rating saves with no words, and only its doctor can read it. The live table was walked the same day.
 
 ---
 

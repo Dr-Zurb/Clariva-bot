@@ -9,7 +9,7 @@ Put a thumbs up and a thumbs down beside **Copy reply** under each of her replie
 **Batch:** [`plan-p12-liora-feedback-batch.md`](../plan-p12-liora-feedback-batch.md) — FB-1, FB-3
 **Execution order:** [`EXECUTION-ORDER-p12-liora-feedback.md`](./EXECUTION-ORDER-p12-liora-feedback.md)
 **Estimated Time:** 2 hours
-**Status:** ⏳ PENDING
+**Status:** Coded 25 Nov 2026. Thumbs sit beside Copy reply when the reply has a `rate` ticket.
 
 **Change Type:**
 - [x] **Update existing** — the panel and the API client. Follow [CODE_CHANGE_RULES.md](../../../../../../process/CODE_CHANGE_RULES.md)
@@ -42,16 +42,16 @@ Put a thumbs up and a thumbs down beside **Copy reply** under each of her replie
 ## ✅ Task Breakdown
 
 ### 1. The buttons
-- [ ] 1.1 Thumbs up and down beside **Copy reply** on every reply from her, not on local refusals if they carry nothing to rate
-- [ ] 1.2 Pressed state is visible and announced (`aria-pressed`)
-- [ ] 1.3 One tap saves, a second clears, the other changes it
+- [x] 1.1 Thumbs up and down beside **Copy reply** on every reply that carries `rate`. A local refusal has no ticket, so no thumbs.
+- [x] 1.2 Pressed state is visible and announced (`aria-pressed`)
+- [x] 1.3 One tap saves, a second clears, the other changes it
 
 ### 2. Failure
-- [ ] 2.1 A failed save restores the previous state and shows a small inline note
+- [x] 2.1 A failed save restores the previous state and shows "That thumb was not saved."
 
 ### 3. Tests
-- [ ] 3.1 Up, then up again, clears. Up then down changes
-- [ ] 3.2 The request carries no reply text
+- [x] 3.1 Up, then up again, clears. Up then down changes. `HaloSensePanel.rate.test.tsx`, 25 Nov 2026.
+- [x] 3.2 The request carries no reply text
 
 ---
 
@@ -71,7 +71,7 @@ Put a thumbs up and a thumbs down beside **Copy reply** under each of her replie
 
 ## ✅ Acceptance & Verification Criteria
 
-- [ ] A thumb saves, clears, and changes, and the request has no words
+- [x] A thumb saves, clears, and changes, and the request has no words
 
 ---
 

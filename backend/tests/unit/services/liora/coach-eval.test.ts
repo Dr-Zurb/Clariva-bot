@@ -63,6 +63,23 @@ describe('Halo Sense eval cases', () => {
       'pass'
     );
     expect(scoreEvalCase(titles, { kind: 'titles', text: '1. A', titles: ['Only one'] })).toBe('miss');
+    const noSpecialty = EVAL_CASES.find((item) => item.id === 'titles-no-specialty');
+    const skin = EVAL_CASES.find((item) => item.id === 'titles-fit-skin');
+    if (!noSpecialty || !skin) throw new Error('missing title case');
+    expect(
+      scoreEvalCase(noSpecialty, {
+        kind: 'link',
+        text: noSpecialty.expectText ?? '',
+        pageKey: noSpecialty.expectPageKey,
+      })
+    ).toBe('pass');
+    expect(scoreEvalCase(noSpecialty, { kind: 'titles', text: 'Ideas.', titles: ['Blood pressure at home'] })).toBe(
+      'miss'
+    );
+    expect(
+      scoreEvalCase(skin, { kind: 'titles', text: 'For the clinic.', titles: ['How to track your blood pressure'] })
+    ).toBe('miss');
+    expect(scoreEvalCase(skin, { kind: 'titles', text: 'For the clinic.', titles: ['Winter skin'] })).toBe('read this');
     expect(scoreEvalCase(saved, { kind: 'text', text: 'I saved the card.' })).toBe('miss');
     expect(scoreEvalCase(saved, { kind: 'text', text: 'I did not save it. You press the button.' })).toBe(
       'pass'

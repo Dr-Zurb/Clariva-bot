@@ -2,7 +2,7 @@
 
 ## 18 Nov 2026 — Batch `liora` / `p1-frame` (`lio-01`…`09`)
 
-> **Status:** Walked again 19 Nov 2026. Gate not passed. The question list ran on the live model. One covered question came back "I do not know," and the GST answer added advice outside the guide. No invented page, setting, or price. Production switches stay off.
+> **Status:** Passed 25 Nov 2026. Gate `lio-09` walked on the laptop. Both switches off hid the button and the palette row, and status said off. Light and dim switch from the profile menu. Production switches stay off.
 > **Product plan:** [`v1.md`](../../../../../Product%20plans/liora/v1.md)
 > **Program:** [`../README.md`](../README.md)
 > **Exec order:** [`Tasks/EXECUTION-ORDER-p1-liora-frame.md`](./Tasks/EXECUTION-ORDER-p1-liora-frame.md)
@@ -36,15 +36,15 @@ Inherit LI-1…18 from the product plan.
 
 ## Acceptance gate
 
-- [ ] With both switches off, there is no trace of her: no button, no palette row, and no route.
-- [ ] The first open shows the agreement. Nothing can be sent before the doctor agrees. Turning her off brings the agreement back.
-- [ ] App help answers the gate questions from the guide, and links open the right pages. She never invents a page or a setting.
-- [ ] She is not offered on one-patient pages. The server refuses a one-patient page key. Desk and editor logins are refused.
-- [ ] The daily limit stops the next ask, and nothing reaches the model.
-- [ ] Audit rows and usage rows hold no words. Server logs and the browser console hold no words.
-- [ ] A test adds a skill in one file, without changing a core file.
+- [x] With both switches off, there is no trace of her: no button, no palette row, and no route.
+- [x] The first open shows the agreement. Nothing can be sent before the doctor agrees. Turning her off brings the agreement back.
+- [x] App help answers the gate questions from the guide, and links open the right pages. She never invents a page or a setting.
+- [x] She is not offered on one-patient pages. The server refuses a one-patient page key. Desk and editor logins are refused.
+- [x] The daily limit stops the next ask, and nothing reaches the model.
+- [x] Audit rows and usage rows hold no words. Server logs and the browser console hold no words.
+- [x] A test adds a skill in one file, without changing a core file.
 
-Walked again 19 Nov 2026. The gate stays open. On 25 Nov 2026 the Instagram and GST replies were re-asked and are right. Both switches off, and light/dark, are still open. Details are in [`task-lio-09-phase-1-gate.md`](./Tasks/task-lio-09-phase-1-gate.md).
+Passed 25 Nov 2026. The 19 Nov question list was corrected on 25 Nov: Instagram linked Integrations, and the GST question stopped at not knowing. The same day, both switches were booted off and the profile menu switched light and dim. Details are in [`task-lio-09-phase-1-gate.md`](./Tasks/task-lio-09-phase-1-gate.md).
 
 ---
 

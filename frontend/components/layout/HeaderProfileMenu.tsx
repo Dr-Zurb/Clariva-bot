@@ -1,8 +1,10 @@
 "use client";
 
-import { User, Settings, Sun, LogOut, ShieldCheck } from "lucide-react";
+import { useEffect, useState } from "react";
+import { User, Settings, Sun, Moon, LogOut, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useLogout } from "@/hooks/useLogout";
+import { applyTheme, readTheme, type AppTheme } from "@/lib/theme";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -25,7 +27,7 @@ interface HeaderProfileMenuProps {
  * Items:
  *   1. Doctor email (muted label)
  *   2. Settings → /dashboard/settings
- *   3. Theme toggle placeholder (U5.4 will wire dim mode)
+ *   3. Theme — light, or dim (the `.dark` palette)
  *   4. Admin console → /admin/verifications (admins only)
  *   5. ── separator ──
  *   6. Log out (calls supabase.auth.signOut)
@@ -41,12 +43,16 @@ export function HeaderProfileMenu({
   isAdmin = false,
 }: HeaderProfileMenuProps) {
   const handleLogout = useLogout();
+  const [theme, setTheme] = useState<AppTheme>("light");
+
+  useEffect(() => {
+    setTheme(readTheme());
+  }, []);
 
   function handleThemeToggle() {
-    // TODO(U5.4): wire dim-mode toggle when theme system ships.
-    console.warn(
-      "[HeaderProfileMenu] Theme toggle is a placeholder — U5.4 will wire it."
-    );
+    const next: AppTheme = theme === "dark" ? "light" : "dark";
+    applyTheme(next);
+    setTheme(next);
   }
 
   return (
@@ -83,8 +89,12 @@ export function HeaderProfileMenu({
           onClick={handleThemeToggle}
           className="flex cursor-pointer items-center gap-2"
         >
-          <Sun className="h-4 w-4" />
-          Theme: light / dim
+          {theme === "dark" ? (
+            <Moon className="h-4 w-4" />
+          ) : (
+            <Sun className="h-4 w-4" />
+          )}
+          {theme === "dark" ? "Theme: dim" : "Theme: light"}
         </DropdownMenuItem>
 
         {isAdmin ? (

@@ -2,7 +2,7 @@
 
 ## 25 Nov 2026 — Batch `liora` / `p11-streaming` (`lio-51`…`54`)
 
-> **Status:** Planned 25 Nov 2026. Not started. Starts after gate `lio-50`. No migration. One contract change (a streamed ask).
+> **Status:** In progress 25 Nov 2026. `lio-51` through `lio-53` coded and unit-tested. JSON eval: 28 pass, 0 miss, 20 read this. Walked on the laptop the same day. Gate `lio-54` is not passed. It still needs this backend on Render. No migration. One contract change (a streamed ask), approved 25 Nov 2026 when the owner said to move to the next phase.
 > **Product plan:** [`v3.md`](../../../../../Product%20plans/liora/v3.md) — CX-9
 > **Program:** [`../README.md`](../README.md) · Prior phase [`../p10-smart-ideas/`](../p10-smart-ideas/)
 > **Exec order:** [`Tasks/EXECUTION-ORDER-p11-liora-streaming.md`](./Tasks/EXECUTION-ORDER-p11-liora-streaming.md)
@@ -30,6 +30,38 @@ Inherit everything through v3. CX-9 applies here.
 | **ST-5** | **Sent as** is known before the model runs and arrives first. Asks left and the reset time arrive at the end. |
 | **ST-6** | The non-streamed ask keeps working. The eval runner uses it, and the panel falls back to it if a stream cannot start. |
 | **ST-7** | Nothing streamed is logged. Audit stays metadata only, with token counts from the finished call. |
+
+---
+
+## Design
+
+Approved 25 Nov 2026. The owner said to move to the next phase. That is the contract approval for this section.
+
+**Transport.** The same `POST /api/v1/liora/ask`, the same body, the same login, and the same limiter. The response is a stream only when `Accept` includes `text/event-stream`. Any other ask stays one JSON body, which is what the eval and the panel fallback use. The browser cannot use `EventSource` because the panel sends a Bearer token. A second route would mean a second limiter and a second body check.
+
+**Compression.** The compression filter returns false when `Accept` includes `text/event-stream`. The filter runs before the handler sets the content type, so the header is the reliable signal. The handler also sets `Content-Type: text/event-stream; charset=utf-8`, `Cache-Control: no-cache, no-transform`, `Connection: keep-alive`, and `X-Accel-Buffering: no`, then flushes the headers.
+
+**Events.** Each one is `event:` plus one JSON `data:` line. Order:
+
+- `error` alone, before `start`, when the ask is refused before the model. Shape: `{ message, status }`. Nothing is counted. Desk and editor never get here: `authenticateToken` returns its usual JSON error before any event.
+- `start` once the ask is going ahead. `sentAs` is included only when the question was masked.
+- `text` only for coach words. Shape: `{ text }` — the new words, not the whole reply.
+- `reply` after the checks. Shape: `{ reply, replaced?: true }`. `replaced` is present only when the checked text differs from the words already sent.
+- `end`: `{ asksLeft, resetsAt }`.
+
+If the model was called and then fails, the ask is counted, the audit outcome is `failure`, and the error event also carries `asksLeft` and `resetsAt`. There is no `reply` event. If the doctor stops, or the connection drops, after the model was called, the audit outcome is `stopped` (the audit status stays `failure`, which is the only failure value the writer accepts), the ask is counted, and the stream ends with `end` and no `reply`. Words already sent stay. Nothing is written after the socket is gone.
+
+A local reply (the specialty question, a clinical line, app help that never calls the model) is `start`, no `text`, `reply`, `end`. It is not counted when today's ask does not count it.
+
+**Coach format, stream path only.** The JSON sentence stays on the non-stream ask, so the eval is unchanged. The stream call replaces that sentence. The model writes the words, then a line that is exactly `---`, then one JSON object. A title list writes no words before the mark. The server holds back the last four characters so the mark never appears in a `text` event. If the output starts as JSON, or starts with the mark, no `text` event is sent and the old parse is used. If the mark never comes, the words are a text reply. If the mark comes but the JSON is broken, the checks reject it and the fallback line replaces what was shown.
+
+After the call, the same `finalizeReply`, note screen, count, and audit run. Other skills, and a named-count title list, send `start`, `reply`, and `end` with no `text` events. Their model call is still the JSON call.
+
+**Stop.** The OpenAI call receives the request's abort signal. Closing the response before it finishes aborts that signal. The limiter still counts the HTTP request once.
+
+**Panel.** Dots until the first words, then the reply grows in place. A link and a note appear only on `reply`. `replaced` swaps the shown text. `end` updates asks left. Stop aborts the read, keeps the words, and marks the doctor's message Stopped, with Try again. If the request fails before any response, the panel calls the JSON ask once. A JSON body from a server that ignored `Accept` is used as the answer and is not asked again. The thread is `aria-live="off"`. A separate polite line announces the finished reply once.
+
+**Logs.** No event, no question, and no reply is logged. The audit stays metadata and token counts.
 
 ---
 

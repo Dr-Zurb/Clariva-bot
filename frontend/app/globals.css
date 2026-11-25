@@ -17,8 +17,8 @@
  *   - Status   : emerald (success) / amber (warning) / rose (destructive)
  *                / sky (info)
  *
- * `.dark` block is prepared so any later theme toggle can ship without
- * touching components. No toggle ships in this batch.
+ * `.dark` is the dim palette. The profile menu toggles that class.
+ * Do not add per-component dark overrides.
  * ========================================================================== */
 
 @layer base {

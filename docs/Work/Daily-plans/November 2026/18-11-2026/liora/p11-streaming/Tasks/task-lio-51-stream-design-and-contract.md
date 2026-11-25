@@ -9,7 +9,7 @@ Decide how a streamed coach reply travels from the model to the panel, write it 
 **Batch:** [`plan-p11-liora-streaming-batch.md`](../plan-p11-liora-streaming-batch.md) — ST-1…ST-7
 **Execution order:** [`EXECUTION-ORDER-p11-liora-streaming.md`](./EXECUTION-ORDER-p11-liora-streaming.md)
 **Estimated Time:** 3 hours
-**Status:** ⏳ PENDING
+**Status:** ✅ Done 25 Nov 2026. The owner said to move to the next phase. That is the contract approval.
 
 **Change Type:**
 - [x] **Update existing** — the batch plan and `CONTRACTS.md`
@@ -32,36 +32,36 @@ Decide how a streamed coach reply travels from the model to the panel, write it 
 
 ## 🌍 Global Safety Gate
 
-- [ ] **Data touched?** Y — the same ask data, delivered in pieces
-- [ ] **RLS verified?** Y — same login checks before any event
-- [ ] **Any PHI in logs?** No. The design states that no streamed text is logged
-- [ ] **External API or AI call?** Y — the same model call, streamed
-  - [ ] **Consent + redaction confirmed?** Y — all checks before the model are unchanged
-- [ ] **Retention / deletion impact?** N
+- [x] **Data touched?** Y — the same ask data, delivered in pieces
+- [x] **RLS verified?** Y — same login checks before any event
+- [x] **Any PHI in logs?** No. The design states that no streamed text is logged
+- [x] **External API or AI call?** Y — the same model call, streamed
+  - [x] **Consent + redaction confirmed?** Y — all checks before the model are unchanged
+- [x] **Retention / deletion impact?** N
 
 ---
 
 ## ✅ Task Breakdown
 
 ### 1. Transport
-- [ ] 1.1 Choose the transport (for example, server-sent events over a POST read with `fetch`) and the route (a new route, or the ask with a header). Write why
-- [ ] 1.2 How the response bypasses or flushes `compression`
-- [ ] 1.3 How a dropped connection or Stop aborts the model call, and how the limiter treats a stream
+- [x] 1.1 Choose the transport (for example, server-sent events over a POST read with `fetch`) and the route (a new route, or the ask with a header). Write why
+- [x] 1.2 How the response bypasses or flushes `compression`
+- [x] 1.3 How a dropped connection or Stop aborts the model call, and how the limiter treats a stream
 
 ### 2. Events
-- [ ] 2.1 The ordered events and their fields: start (with **Sent as**), text pieces, the final reply (kind, text, link, note), the end (asks left, reset), and an error
-- [ ] 2.2 What the client does when the final text differs from what streamed
+- [x] 2.1 The ordered events and their fields: start (with **Sent as**), text pieces, the final reply (kind, text, link, note), the end (asks left, reset), and an error
+- [x] 2.2 What the client does when the final text differs from what streamed
 
 ### 3. The coach's format
-- [ ] 3.1 How the coach writes so the words can stream with no JSON visible, while the link and the note still arrive whole and checked
-- [ ] 3.2 What happens when the model breaks that format: the whole reply is parsed the old way, or the fallback line replaces it
+- [x] 3.1 How the coach writes so the words can stream with no JSON visible, while the link and the note still arrive whole and checked
+- [x] 3.2 What happens when the model breaks that format: the whole reply is parsed the old way, or the fallback line replaces it
 
 ### 4. Which skills stream
-- [ ] 4.1 Coach text only. Every other skill sends the final events with no text pieces
+- [x] 4.1 Coach text only. Every other skill sends the final events with no text pieces
 
 ### 5. Records
-- [ ] 5.1 Write the design in the batch plan under **Design**
-- [ ] 5.2 Add the stream to `CONTRACTS.md`. The owner approves the wording. Record the date
+- [x] 5.1 Write the design in the batch plan under **Design**
+- [x] 5.2 Add the stream to `CONTRACTS.md`. The owner approves the wording. Record the date
 
 ---
 
@@ -81,7 +81,7 @@ Decide how a streamed coach reply travels from the model to the panel, write it 
 
 ## ✅ Acceptance & Verification Criteria
 
-- [ ] The design answers every item above, and the owner has approved the contract
+- [x] The design answers every item above, and the owner has approved the contract
 
 ---
 

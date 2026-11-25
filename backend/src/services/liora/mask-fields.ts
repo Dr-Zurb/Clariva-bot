@@ -12,6 +12,7 @@ export interface MaskFieldInput {
   pageSummary?: string;
   steer?: string;
   avoid?: readonly string[];
+  shown?: readonly string[];
   patientNames?: readonly string[];
   cueNames?: readonly string[];
   doctorCity?: string | null;
@@ -24,6 +25,7 @@ export interface MaskedFields {
   pageSummary: string;
   steer: string;
   avoid: string[];
+  shown: string[];
   sentAs?: string;
   counts: MaskCounts;
 }
@@ -57,12 +59,13 @@ export function maskHaloSenseFields(input: MaskFieldInput): MaskedFields {
   const steerSource = input.steer ?? '';
   const steer = input.steer === undefined ? '' : apply(steerSource);
   const avoid = (input.avoid ?? []).map((title) => apply(title));
+  const shown = (input.shown ?? []).map((title) => apply(title));
 
   let sentAs: string | undefined;
   if (input.question !== undefined && question !== questionSource) sentAs = question;
   else if (input.steer !== undefined && steer !== steerSource) sentAs = steer;
 
-  return { question, earlier, pageSummary, steer, avoid, ...(sentAs ? { sentAs } : {}), counts };
+  return { question, earlier, pageSummary, steer, avoid, shown, ...(sentAs ? { sentAs } : {}), counts };
 }
 
 export function maskAuditFields(counts: MaskCounts, namesAvailable: boolean): Record<string, number | boolean> {

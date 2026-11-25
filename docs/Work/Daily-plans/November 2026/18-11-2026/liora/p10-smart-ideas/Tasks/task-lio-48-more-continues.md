@@ -9,7 +9,7 @@ After a title list, "more", "5 more", "different ones", "in Hindi", **More like 
 **Batch:** [`plan-p10-liora-smart-ideas-batch.md`](../plan-p10-liora-smart-ideas-batch.md) — SI-3, SI-4, SI-5
 **Execution order:** [`EXECUTION-ORDER-p10-liora-smart-ideas.md`](./EXECUTION-ORDER-p10-liora-smart-ideas.md)
 **Estimated Time:** 4 hours
-**Status:** ⏳ PENDING
+**Status:** Coded 25 Nov 2026. The ask sends `shown`. A follow-up continues the list. More than 40 shown titles is rejected.
 
 **Change Type:**
 - [x] **Update existing** — the ask request, the panel, and the title checks. Follow [CODE_CHANGE_RULES.md](../../../../../../process/CODE_CHANGE_RULES.md)
@@ -17,7 +17,7 @@ After a title list, "more", "5 more", "different ones", "in Hindi", **More like 
 **Current State:**
 - ✅ **What exists:** On the Social board the panel sends `titles` (the titles in Ideas, from the idea bridge) with each ask. Earlier lines carry each reply's `text`, so a past list reaches the model only as numbered text. The title skill de-duplicates against the Ideas titles (`avoid`, bounded by `IDEA_AVOID_MAX`).
 - ❌ **What's missing:** The titles shown in this chat, sent and de-duplicated, and follow-ups that keep the list going.
-- ⚠️ **Notes:** This is a contract change to the ask request. `AI_AGENT_RULES.md` says a contract change needs explicit approval. The owner approved the phase plan on 25 Nov 2026. Show the owner the exact `CONTRACTS.md` wording before merging, and record that approval with its date.
+- ⚠️ **Notes:** The owner approved the `CONTRACTS.md` wording on 25 Nov 2026. `shown` is optional, at most 40 strings, each at most 200 characters, newest list first. More than 40 is rejected. The server does not store them.
 
 **Scope Guard:**
 - Expected files touched: `frontend/lib/liora/api.ts`, `HaloSensePanel.tsx`, the Liora controller's Zod schema, `answer.ts`, the title checks, tests, `CONTRACTS.md`
@@ -75,7 +75,7 @@ After a title list, "more", "5 more", "different ones", "in Hindi", **More like 
 
 ## ✅ Acceptance & Verification Criteria
 
-- [ ] Two lists in a row share no title
+- [x] Two lists in a row share no title
 
 ---
 

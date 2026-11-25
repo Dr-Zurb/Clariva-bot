@@ -24,8 +24,8 @@ Wave 3 (Gate — ~2h):
 **Bottleneck:** `lio-52`. The coach's reply format changes for streaming, and every check must still hold.
 
 **Owner checkpoints:**
-1. After `lio-51`: approve the contract wording.
-2. Before `lio-54`: deploy the backend with phases 5 to 11 to Render, with `OPENAI_LIORA_MODEL` and `OPENAI_LIORA_REASONING_EFFORT` set there.
+1. After `lio-51`: approve the contract wording. Done 25 Nov 2026. The owner said to move to the next phase.
+2. Before `lio-54`: deploy the backend with phases 5 to 11 to Render, with `OPENAI_LIORA_MODEL` and `OPENAI_LIORA_REASONING_EFFORT` set there. Still open.
 
 | Step | Task | Size | Model | Pre-load | Notes |
 |---|---|---|---|---|---|

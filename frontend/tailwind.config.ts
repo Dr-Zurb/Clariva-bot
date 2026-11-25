@@ -5,8 +5,8 @@ import containerQueries from "@tailwindcss/container-queries";
  * UI-1 — Design tokens.
  *
  * Semantic color tokens read CSS variables defined in app/globals.css.
- * Two palettes are prepared (`:root` light and `.dark` dim); only the
- * light palette is exposed to users in this batch (no theme toggle ships).
+ * Two palettes are prepared (`:root` light and `.dark` dim). The profile
+ * menu adds or removes `.dark` on the document.
  *
  * Legacy raw classes (e.g. `bg-blue-600`, `text-gray-900`) remain
  * available because we only EXTEND the default Tailwind palette here.

@@ -9,7 +9,7 @@ The 25 Nov list ("What to bring to your next checkup", "How to keep track of you
 **Batch:** [`plan-p10-liora-smart-ideas-batch.md`](../plan-p10-liora-smart-ideas-batch.md) — SI-6
 **Execution order:** [`EXECUTION-ORDER-p10-liora-smart-ideas.md`](./EXECUTION-ORDER-p10-liora-smart-ideas.md)
 **Estimated Time:** 3 hours
-**Status:** ⏳ PENDING
+**Status:** Coded 25 Nov 2026. No specialty asks once and links Practice info. Titles receive the board. The live skin and Hindi lists wait on the eval.
 
 **Change Type:**
 - [x] **Update existing** — the title prompt and what it receives. Follow [CODE_CHANGE_RULES.md](../../../../../../process/CODE_CHANGE_RULES.md)
@@ -17,7 +17,7 @@ The 25 Nov list ("What to bring to your next checkup", "How to keep track of you
 **Current State:**
 - ✅ **What exists:** The title call in `idea-titles.ts` receives the profile (`profileTextForSkill`: specialty from doctor settings, plus city, languages, and claims) and notes (`notesTextForSkill`). It does not receive board state. The coach receives board state from the provider built in `lio-24`. On 25 Nov the test profile had no city, and English was added that day. Whether it had a specialty is not recorded.
 - ❌ **What's missing:** The cause of the generic list, board state for titles, and the one question when the specialty is unknown.
-- ⚠️ **Notes:** Record the cause in the notes before changing the prompt: no specialty, a prompt that does not use it, or the model ignoring it.
+- ⚠️ **Notes:** The 25 Nov list was generic because the phrase rule skipped the coach, and the title prompt treats a blank steer as everyday topics for the specialty and city. That profile had no city, and no specialty was recorded, so nothing asked what the doctor practises. The coach now asks once and links Practice info. A later answer in the same chat is used. The title call also receives the board. A failed board read still returns titles and the audit leaves that class out.
 
 **Scope Guard:**
 - Expected files touched: `idea-titles.ts`, `skills/idea-titles.ts`, the coach if she asks the question, tests, eval cases

@@ -216,7 +216,7 @@ export function Header({
         {/* Notifications bell — preserved; hidden when no token */}
         {token ? <DashboardEventsBell token={token} /> : null}
 
-        {/* Profile dropdown — logout + settings + theme placeholder */}
+        {/* Profile dropdown — logout + settings + light/dim */}
         <HeaderProfileMenu userEmail={userEmail} isAdmin={isAdmin} />
       </div>
     </header>

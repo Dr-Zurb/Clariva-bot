@@ -2,10 +2,12 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import { agreeHaloSense, HALO_SENSE_AGREE, HALO_SENSE_MODEL_FAILED, HALO_SENSE_OFF } from '../../../../src/services/liora/ask';
 import { suggestIdeaTitles } from '../../../../src/services/liora/idea-titles';
-import { ideaTitlesSchema } from '../../../../src/controllers/liora-controller';
+import { askBodySchema, ideaTitlesSchema } from '../../../../src/controllers/liora-controller';
 import {
   CLINICAL_LINE,
   ideaTitleCountFromQuestion,
+  ideaTitleCountIsNamed,
+  questionContinuesTitles,
   questionWantsIdeaTitles,
   readIdeaTitles,
 } from '../../../../src/services/liora/skills/idea-titles';
@@ -36,6 +38,7 @@ function harness() {
     dailyLimit: 50,
     modelName: 'gpt-4o-mini',
     patientNames: async () => ({ names: [], cueNames: [], available: true }),
+    board: async (): Promise<string | null> => null,
   };
   return { store, callModel, audits, deps };
 }
@@ -61,6 +64,16 @@ describe('idea titles', () => {
     );
     expect(() => ideaTitlesSchema.parse({})).toThrow(/Nothing to ask/);
     expect(() => ideaTitlesSchema.parse({ count: 21 })).toThrow();
+    expect(askBodySchema.parse({ question: 'More', pageKey: '/dashboard/social', shown: [' Fees '] }).shown).toEqual([
+      'Fees',
+    ]);
+    expect(() =>
+      askBodySchema.parse({
+        question: 'More',
+        pageKey: '/dashboard/social',
+        shown: Array.from({ length: 41 }, (_, index) => `Title ${index}`),
+      })
+    ).toThrow();
   });
 
   it('reads a named count and tells a title request from an app question', () => {
@@ -68,6 +81,15 @@ describe('idea titles', () => {
     expect(ideaTitleCountFromQuestion('Give me ten ideas')).toEqual({ count: 10, capped: false });
     expect(ideaTitleCountFromQuestion('Give me ideas about fees')).toEqual({ count: 5, capped: false });
     expect(ideaTitleCountFromQuestion('Give me 30 ideas')).toEqual({ count: 20, capped: true });
+    expect(ideaTitleCountIsNamed('Give me 10 ideas')).toBe(true);
+    expect(ideaTitleCountIsNamed('Give me ten ideas')).toBe(true);
+    expect(ideaTitleCountIsNamed('i m out of ideas suggest something')).toBe(false);
+    expect(questionContinuesTitles('i need more')).toBe(true);
+    expect(questionContinuesTitles('5 more in Hindi')).toBe(true);
+    expect(questionContinuesTitles('In Hindi')).toBe(true);
+    expect(questionContinuesTitles('Shorter titles')).toBe(true);
+    expect(questionContinuesTitles('More like these')).toBe(true);
+    expect(questionContinuesTitles('What are the columns on Social?')).toBe(false);
     expect(questionWantsIdeaTitles('Give me 10 ideas about fees')).toBe(true);
     expect(questionWantsIdeaTitles('Suggest post titles for parents')).toBe(true);
     expect(questionWantsIdeaTitles('I want 8 posts about fees')).toBe(true);
@@ -121,6 +143,27 @@ describe('idea titles', () => {
     expect(result.titles).toHaveLength(2);
     expect(JSON.stringify(kit.audits)).not.toContain('profile');
     expect(kit.callModel.mock.calls[0]?.[0] ?? '').not.toContain('Will not claim');
+  });
+
+  it('puts the board in the prompt and leaves it out of the audit when the read fails', async () => {
+    kit.deps.board = async () => 'Making: 2\nIdeas:\n- Winter skin';
+    const withBoard = await suggestIdeaTitles(
+      { doctorId: 'doctor-a', correlationId: 'c-board', count: 2, steer: '', avoid: [] },
+      kit.deps
+    );
+    expect(withBoard.titles).toHaveLength(2);
+    const boardCall = kit.callModel.mock.calls[kit.callModel.mock.calls.length - 1]?.[0] ?? '';
+    expect(boardCall).toContain('Making: 2');
+    expect(JSON.stringify(kit.audits[kit.audits.length - 1])).toContain('board');
+
+    kit.deps.board = async () => {
+      throw new Error('board down');
+    };
+    await suggestIdeaTitles(
+      { doctorId: 'doctor-a', correlationId: 'c-board-down', count: 2, steer: '', avoid: [] },
+      kit.deps
+    );
+    expect(JSON.stringify(kit.audits[kit.audits.length - 1])).not.toContain('board');
   });
 
   it('drops a repeated title and fails closed when fewer than the count remain', async () => {

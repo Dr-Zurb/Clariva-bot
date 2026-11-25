@@ -252,6 +252,8 @@ function DashboardShellInner({
             token={token ?? ""}
             onDraftChange={haloSense.setDraft}
             onClose={haloSense.closePanel}
+            chat={haloSense.chat}
+            onChatChange={haloSense.setChat}
             onOpenPage={(key) => router.push(key)}
             ideaTitles={haloSense.pageKey === "/dashboard/social" ? ideaBridge?.titles : undefined}
             onAddIdeas={ideaBridge?.add}

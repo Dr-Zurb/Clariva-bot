@@ -250,7 +250,9 @@ describe('hook and caption skill', () => {
       },
       kit.deps
     );
-    expect(longCaption.reply).toEqual({ kind: 'text', text: DRAFT_TOO_LONG });
+    const { rate, ...rest } = longCaption.reply;
+    expect(rest).toEqual({ kind: 'text', text: DRAFT_TOO_LONG });
+    expect(rate).toMatchObject({ skill: 'writing', pageKind: 'content' });
 
     const kept = 'k'.repeat(2100);
     kit.callModel.mockResolvedValueOnce(replyOf({ kind: 'draft', text: 'Here is a draft.', draft: kept }));

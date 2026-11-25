@@ -17,6 +17,7 @@ import { nextLocalMidnight, practiceDay } from './day';
 import { maskAuditFields, maskHaloSenseFields } from './mask-fields';
 import { readDoctorPatientNames, type PatientNameBook } from './patient-names';
 import { notesTextForSkill } from './notes';
+import { boardTextForSkill } from './board';
 import { profileTextForSkill } from './profile';
 import { parseModelReply } from './rules';
 import {
@@ -47,7 +48,11 @@ export interface IdeaTitleDeps {
   now: () => Date;
   zone: (doctorId: string) => Promise<string>;
   profile: (doctorId: string) => Promise<string | null>;
-  callModel: (prompt: string) => Promise<{ text: string; tokensSent: number; tokensReceived: number }>;
+  callModel: (
+    prompt: string,
+    signal?: AbortSignal
+  ) => Promise<{ text: string; tokensSent: number; tokensReceived: number }>;
+  signal?: AbortSignal;
   audit: (
     metadata: Record<string, unknown>,
     status: 'success' | 'failure',
@@ -60,6 +65,7 @@ export interface IdeaTitleDeps {
   modelName: string;
   patientNames: (doctorId: string, correlationId: string) => Promise<PatientNameBook>;
   notes?: (doctorId: string, correlationId: string) => Promise<string | null>;
+  board?: (doctorId: string, correlationId: string) => Promise<string | null>;
 }
 
 function defaultDeps(): IdeaTitleDeps {
@@ -77,11 +83,13 @@ function defaultDeps(): IdeaTitleDeps {
     modelName: getOpenAILioraConfig().model,
     patientNames: readDoctorPatientNames,
     notes: (doctorId, correlationId) => notesTextForSkill(doctorId, correlationId, { store, enabled: true }),
+    board: (doctorId, correlationId) => boardTextForSkill(doctorId, correlationId),
   };
 }
 
 async function callLioraModel(
-  prompt: string
+  prompt: string,
+  signal?: AbortSignal
 ): Promise<{ text: string; tokensSent: number; tokensReceived: number }> {
   const client = getOpenAIClient();
   if (!client) throw new ServiceUnavailableError(HALO_SENSE_UNAVAILABLE);
@@ -93,7 +101,8 @@ async function callLioraModel(
       temperature: 0.4,
       maxTokens: config.maxTokens,
       reasoningEffort: config.reasoningEffort,
-    })
+    }),
+    signal ? { signal } : undefined
   );
   return {
     text: completion.choices[0]?.message?.content ?? '',
@@ -132,6 +141,7 @@ export async function suggestIdeaTitles(
     avoid: readonly string[];
     question?: string;
     earlier?: readonly { role: string; text: string }[];
+    shown?: readonly string[];
     capped?: boolean;
   },
   deps?: Partial<IdeaTitleDeps>
@@ -172,6 +182,14 @@ export async function suggestIdeaTitles(
   } catch {
     notesText = null;
   }
+  let boardText: string | null = null;
+  if (full.board) {
+    try {
+      boardText = await full.board(input.doctorId, input.correlationId);
+    } catch {
+      boardText = null;
+    }
+  }
   let book: PatientNameBook = { names: [], cueNames: [], available: false };
   try {
     book = await full.patientNames(input.doctorId, input.correlationId);
@@ -190,6 +208,7 @@ export async function suggestIdeaTitles(
     earlier,
     steer: input.steer,
     avoid: input.avoid,
+    shown: input.shown,
     patientNames: book.names,
     cueNames: book.cueNames,
     doctorCity,
@@ -198,6 +217,7 @@ export async function suggestIdeaTitles(
   const dataClasses = ['content'];
   if (profileText !== null) dataClasses.unshift('profile');
   if (notesText) dataClasses.push('notes');
+  if (boardText) dataClasses.push('board');
   const prompt = redactPhiForAI(
     ideaTitlePrompt({
       count: input.count,
@@ -205,8 +225,10 @@ export async function suggestIdeaTitles(
       avoid: masked.avoid,
       profile: profileText,
       notes: notesText,
+      board: boardText,
       question: input.question === undefined ? undefined : masked.question,
       earlier: masked.earlier,
+      shown: masked.shown,
     })
   );
   const maskMeta = maskAuditFields(masked.counts, book.available);
@@ -220,14 +242,15 @@ export async function suggestIdeaTitles(
 
   let model: { text: string; tokensSent: number; tokensReceived: number };
   try {
-    model = await full.callModel(prompt);
+    model = await full.callModel(prompt, full.signal);
   } catch {
     logger.warn({ correlationId: input.correlationId }, 'Halo Sense model call failed');
     await countedFailure(full, input, day, baseMeta);
     throw new ServiceUnavailableError(HALO_SENSE_MODEL_FAILED);
   }
 
-  const titles = readIdeaTitles(parseModelReply(model.text), input.count, input.avoid);
+  const blocked = [...input.avoid, ...(input.shown ?? []), ...masked.avoid, ...masked.shown];
+  const titles = readIdeaTitles(parseModelReply(model.text), input.count, blocked);
   if (!titles) {
     await countedFailure(full, input, day, baseMeta);
     throw new ServiceUnavailableError(HALO_SENSE_MODEL_FAILED);

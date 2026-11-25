@@ -26,6 +26,16 @@ export interface LioraNote {
   updatedAt: string;
 }
 
+/** One thumb. No question and no answer. */
+export interface LioraRating {
+  id: string;
+  skill: string;
+  rating: 'up' | 'down';
+  model: string;
+  pageKind: string;
+  ratedAt: string;
+}
+
 export interface LioraStore {
   getAgreement(doctorId: string): Promise<LioraAgreement | null>;
   saveAgreement(doctorId: string, version: string, at: string): Promise<void>;
@@ -45,6 +55,10 @@ export interface LioraStore {
   updateNote(doctorId: string, id: string, text: string, at: string): Promise<boolean>;
   deleteNote(doctorId: string, id: string): Promise<boolean>;
   clearNotes(doctorId: string): Promise<void>;
+  getRating(doctorId: string, id: string): Promise<LioraRating | null>;
+  /** Writes this doctor's row. Returns null when the id belongs to someone else. A change keeps the first skill, model, and page kind. */
+  saveRating(doctorId: string, rating: LioraRating): Promise<LioraRating | null>;
+  clearRating(doctorId: string, id: string): Promise<boolean>;
 }
 
 interface UsageRow {
@@ -64,6 +78,7 @@ export function createMemoryLioraStore(): LioraStore {
   const usage = new Map<string, UsageRow>();
   const profiles = new Map<string, LioraProfileFields>();
   const notes = new Map<string, LioraNote[]>();
+  const ratings = new Map<string, LioraRating & { doctorId: string }>();
   let chain = Promise.resolve();
 
   function enqueue<T>(work: () => T): Promise<T> {
@@ -142,6 +157,40 @@ export function createMemoryLioraStore(): LioraStore {
     async clearNotes(doctorId): Promise<void> {
       notes.delete(doctorId);
     },
+    async getRating(doctorId, id): Promise<LioraRating | null> {
+      const row = ratings.get(id);
+      if (!row || row.doctorId !== doctorId) return null;
+      return {
+        id: row.id,
+        skill: row.skill,
+        rating: row.rating,
+        model: row.model,
+        pageKind: row.pageKind,
+        ratedAt: row.ratedAt,
+      };
+    },
+    async saveRating(doctorId, rating): Promise<LioraRating | null> {
+      const current = ratings.get(rating.id);
+      if (current && current.doctorId !== doctorId) return null;
+      const next: LioraRating & { doctorId: string } = current
+        ? { ...current, rating: rating.rating, ratedAt: rating.ratedAt }
+        : { ...rating, doctorId };
+      ratings.set(rating.id, next);
+      return {
+        id: next.id,
+        skill: next.skill,
+        rating: next.rating,
+        model: next.model,
+        pageKind: next.pageKind,
+        ratedAt: next.ratedAt,
+      };
+    },
+    async clearRating(doctorId, id): Promise<boolean> {
+      const current = ratings.get(id);
+      if (!current || current.doctorId !== doctorId) return false;
+      ratings.delete(id);
+      return true;
+    },
   };
 }
 
@@ -155,6 +204,26 @@ function admin(): SupabaseClient {
 
 function noteFromRow(row: NoteRow): LioraNote {
   return { id: row.id, text: row.line, updatedAt: row.updated_at };
+}
+
+interface RatingRow {
+  id: string;
+  skill: string;
+  rating: 'up' | 'down';
+  model: string;
+  page_kind: string;
+  rated_at: string;
+}
+
+function ratingFromRow(row: RatingRow): LioraRating {
+  return {
+    id: row.id,
+    skill: row.skill,
+    rating: row.rating,
+    model: row.model,
+    pageKind: row.page_kind,
+    ratedAt: row.rated_at,
+  };
 }
 
 export function createSupabaseLioraStore(): LioraStore {
@@ -280,6 +349,62 @@ export function createSupabaseLioraStore(): LioraStore {
     async clearNotes(doctorId): Promise<void> {
       const { error } = await admin().from('liora_notes').delete().eq('doctor_id', doctorId);
       if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+    },
+    async getRating(doctorId, id): Promise<LioraRating | null> {
+      const { data, error } = await admin()
+        .from('liora_ratings')
+        .select('id, skill, rating, model, page_kind, rated_at')
+        .eq('doctor_id', doctorId)
+        .eq('id', id)
+        .maybeSingle();
+      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      if (!data) return null;
+      return ratingFromRow(data as RatingRow);
+    },
+    async saveRating(doctorId, rating): Promise<LioraRating | null> {
+      const { data: existing, error: readError } = await admin()
+        .from('liora_ratings')
+        .select('doctor_id')
+        .eq('id', rating.id)
+        .maybeSingle();
+      if (readError) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      const owner = existing as { doctor_id: string } | null;
+      if (owner && owner.doctor_id !== doctorId) return null;
+      if (owner) {
+        const { data, error } = await admin()
+          .from('liora_ratings')
+          .update({ rating: rating.rating })
+          .eq('doctor_id', doctorId)
+          .eq('id', rating.id)
+          .select('id, skill, rating, model, page_kind, rated_at')
+          .maybeSingle();
+        if (error || !data) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+        return ratingFromRow(data as RatingRow);
+      }
+      const { data, error } = await admin()
+        .from('liora_ratings')
+        .insert({
+          id: rating.id,
+          doctor_id: doctorId,
+          skill: rating.skill,
+          rating: rating.rating,
+          model: rating.model,
+          page_kind: rating.pageKind,
+        })
+        .select('id, skill, rating, model, page_kind, rated_at')
+        .single();
+      if (error || !data) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      return ratingFromRow(data as RatingRow);
+    },
+    async clearRating(doctorId, id): Promise<boolean> {
+      const { data, error } = await admin()
+        .from('liora_ratings')
+        .delete()
+        .eq('doctor_id', doctorId)
+        .eq('id', id)
+        .select('id');
+      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      return Array.isArray(data) && data.length > 0;
     },
   };
 }

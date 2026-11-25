@@ -18,6 +18,8 @@ import {
   lioraProfile,
   lioraProfileClear,
   lioraProfileUpdate,
+  lioraRatingClear,
+  lioraRatingSet,
   lioraStatus,
   lioraWithdraw,
 } from '../../../controllers/liora-controller';
@@ -37,7 +39,10 @@ router.post('/notes', authenticateToken, lioraNoteAdd);
 router.delete('/notes', authenticateToken, lioraNotesClear);
 router.patch('/notes/:id', authenticateToken, lioraNoteEdit);
 router.delete('/notes/:id', authenticateToken, lioraNoteDelete);
+router.post('/ratings', authenticateToken, lioraRatingSet);
+router.delete('/ratings/:id', authenticateToken, lioraRatingClear);
 router.post('/idea-titles', authenticateToken, lioraAskLimiter, lioraIdeaTitles);
+// Accept: text/event-stream streams the same ask. Any other request stays one JSON body.
 router.post('/ask', authenticateToken, lioraAskLimiter, lioraAsk);
 
 export default router;

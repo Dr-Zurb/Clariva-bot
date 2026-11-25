@@ -156,7 +156,7 @@ describe('halo sense notes', () => {
         };
       },
     });
-    expect(seen).toEqual(['liora_notes:doctor-a', 'liora_profiles:doctor-a']);
+    expect(seen).toEqual(['liora_notes:doctor-a', 'liora_profiles:doctor-a', 'liora_ratings:doctor-a']);
   });
 
   it('stays off when the switch is off', async () => {

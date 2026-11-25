@@ -10,7 +10,10 @@
  */
 
 import OpenAI from 'openai';
-import type { ChatCompletionCreateParamsNonStreaming } from 'openai/resources/chat/completions';
+import type {
+  ChatCompletionCreateParamsNonStreaming,
+  ChatCompletionCreateParamsStreaming,
+} from 'openai/resources/chat/completions';
 import { env } from './env';
 
 /** Default model when OPENAI_MODEL is not set (reply-tier: gpt-5.6-luna). */
@@ -444,5 +447,20 @@ export function lioraChatRequest(input: {
     messages,
     temperature: input.temperature,
     max_tokens: input.maxTokens,
+  };
+}
+
+/** Same body as a Halo Sense call, with usage on the last chunk. */
+export function lioraChatStreamRequest(input: {
+  model: string;
+  messages: readonly LioraChatMessage[];
+  temperature: number;
+  maxTokens: number;
+  reasoningEffort: LioraReasoningEffort;
+}): ChatCompletionCreateParamsStreaming {
+  return {
+    ...lioraChatRequest(input),
+    stream: true,
+    stream_options: { include_usage: true },
   };
 }

@@ -29,7 +29,8 @@
     "locale-arms:apply": "node -r ts-node/register scripts/apply-locale-arms.ts",
     "backfill:artifact-index": "node -r dotenv/config -r ts-node/register scripts/backfill-recording-artifact-index.ts",
     "clinic-staff:provision": "node -r dotenv/config -r ts-node/register scripts/provision-clinic-staff.ts",
-    "liora:eval": "node -r dotenv/config -r ts-node/register scripts/liora-eval.ts"
+    "liora:eval": "node -r dotenv/config -r ts-node/register scripts/liora-eval.ts",
+    "liora:ratings": "node -r dotenv/config -r ts-node/register scripts/liora-ratings.ts"
   },
   "keywords": [
     "ai",

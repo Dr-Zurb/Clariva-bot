@@ -3,7 +3,7 @@ import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HaloSenseHandoffProvider, useHaloSenseHandoff } from "@/components/liora/HaloSenseHandoff";
-import { HaloSensePanel } from "@/components/liora/HaloSensePanel";
+import { HeldHaloSensePanel as HaloSensePanel } from "@/components/liora/__tests__/held-panel";
 import { HALO_SENSE_AGREEMENT_COPY } from "@/lib/liora/agreement";
 import { HALO_SENSE_NAME } from "@/lib/liora/name";
 import { HALO_SENSE_OPEN_KEY } from "@/lib/liora/open-state";
@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   agreeHaloSense: vi.fn(),
   withdrawHaloSense: vi.fn(),
   askHaloSense: vi.fn(),
+  streamHaloSenseAsk: vi.fn(() => "fallback" as const),
   addHaloSenseNote: vi.fn(),
   HALO_SENSE_NOTE_LIMIT: 160,
 }));

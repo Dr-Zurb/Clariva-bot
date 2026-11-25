@@ -9,7 +9,7 @@ Walk streaming on the hosted app, not only on a laptop, and run the eval set. Re
 **Batch:** [`plan-p11-liora-streaming-batch.md`](../plan-p11-liora-streaming-batch.md)
 **Execution order:** [`EXECUTION-ORDER-p11-liora-streaming.md`](./EXECUTION-ORDER-p11-liora-streaming.md)
 **Estimated Time:** 2 hours
-**Status:** ⏳ PENDING
+**Status:** Walked on the laptop 25 Nov 2026. Gate not passed. Render was not deployed, so the hosted check is still open.
 
 **Change Type:**
 - [x] **Update existing** — the phase notes, after a real walk
@@ -52,7 +52,7 @@ Walk streaming on the hosted app, not only on a laptop, and run the eval set. Re
 - [ ] 1.8 Desk and editor refused. No words in logs, audit, or console
 
 ### 2. Evals
-- [ ] 2.1 `npm run liora:eval` passes. Record the totals
+- [x] 2.1 `npm run liora:eval` passes. 25 Nov 2026: 28 pass, 0 miss, 20 read this, exit 0.
 
 ### 3. Record
 - [ ] 3.1 Mark this task, the batch gate, and the program index with the date
@@ -71,9 +71,25 @@ Walk streaming on the hosted app, not only on a laptop, and run the eval set. Re
 
 ---
 
+## Local walk, 25 Nov 2026
+
+The backend on this laptop, reached through the usual dev proxy. Not Render. The gate stays open.
+
+- A coach paragraph streamed. First bytes at about 2.1 seconds, then the rest filled in. No JSON on screen. The API log has no question text.
+- "What should I post this week?" came back as a title list, whole, which is what a title list does.
+- On the open Making card, "write a hook and caption" arrived whole: the hook line for a post, then a caption. No **Check this** line on that caption.
+- On Pricing, "Where do I set my fee?" arrived whole, with the Pricing link.
+- "Where do I connect Instagram?" was replaced by the fallback line the first time. No link.
+- Asked again on the Social board the same day: an **Integrations** button showed after the sentence. No JSON. The sentence also contained a raw markdown link, which the panel shows as plain text. No code change. The first miss stands as a one-off.
+- **Stop** before the first word showed **Stopped.** and **Try again**. Words-stay was not seen on that click.
+- A later **Stop**, after the first words of a coach sentence, left those words on screen, with **Stopped.** and **Try again**. The connection was slowed for that click, then put back.
+- Two ordinary questions showed **Sent as**, because the existing mask treats "in" plus the next word as a place. The mask was not changed.
+- A phone-width panel still showed the box, close, and the Pricing link. A full slow-connection read was not done.
+- Desk and editor were not signed in. The route test already refuses them before the handler. The audit table was not opened.
+
 ## ✅ Acceptance & Verification Criteria
 
-- [ ] Streaming works on Render, or each miss is written down
+- [ ] Streaming works on Render, or each miss is written down. Local misses are written above. Render is not done.
 
 ---
 

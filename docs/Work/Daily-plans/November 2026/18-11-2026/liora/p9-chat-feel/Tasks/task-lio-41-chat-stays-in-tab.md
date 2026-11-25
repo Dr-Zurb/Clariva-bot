@@ -9,7 +9,7 @@ Today the conversation is state inside `HaloSensePanel`, and `DashboardShell` un
 **Batch:** [`plan-p9-liora-chat-feel-batch.md`](../plan-p9-liora-chat-feel-batch.md) — CF-1, CF-2
 **Execution order:** [`EXECUTION-ORDER-p9-liora-chat-feel.md`](./EXECUTION-ORDER-p9-liora-chat-feel.md)
 **Estimated Time:** 3 hours
-**Status:** ⏳ PENDING
+**Status:** Coded 25 Nov 2026. The chat lives in the shell, in memory only.
 
 **Change Type:**
 - [x] **Update existing** — the panel, its hook, and the shell. Follow [CODE_CHANGE_RULES.md](../../../../../../process/CODE_CHANGE_RULES.md)

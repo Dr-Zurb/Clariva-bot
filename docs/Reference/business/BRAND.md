@@ -53,7 +53,7 @@ All values are defined as CSS variables in `frontend/app/globals.css`. The Tailw
 
 **Status colors** (`--success`, `--warning`, `--info`, `--destructive`) are used in chips and banners only. Never as full-page backgrounds.
 
-**Dark mode:** The `.dark` block in `globals.css` is populated and ready. No UI toggle ships in V1 (deferred to U5.4). Do not add per-component dark overrides — wait for the promoted `.dark` class.
+**Dark mode:** The `.dark` block in `globals.css` is the dim palette. The profile menu switches light and dim, and the choice is kept in this browser under `clariva.theme`. Do not add per-component dark overrides — the `.dark` class owns the palette.
 
 ---
 

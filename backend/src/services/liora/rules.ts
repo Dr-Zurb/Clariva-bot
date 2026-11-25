@@ -59,8 +59,12 @@ export interface LioraReply {
   checks?: string[];
   pageKey?: string;
   pageName?: string;
+  /** Post titles. The panel shows these as tick boxes. */
+  titles?: string[];
   /** One line the doctor may keep. Nothing is saved until they press Yes. */
   note?: string;
+  /** How to rate this reply. Keys only. Omitted when the model was not called. */
+  rate?: { id: string; skill: string; model: string; pageKind: string };
 }
 
 export interface LioraTurnInput {
@@ -70,6 +74,10 @@ export interface LioraTurnInput {
   pageName: string;
   earlier: readonly LioraMessage[];
   data: Partial<Record<LioraDataClass, string>>;
+  /** Titles already in Ideas. Omitted when this ask did not send them. */
+  avoid?: readonly string[];
+  /** Titles already shown in this chat. Omitted when this ask did not send them. */
+  shown?: readonly string[];
 }
 
 export type LioraProvider = (ctx: {
@@ -187,6 +195,12 @@ export function finalizeReply(skill: LioraSkill, raw: unknown, input?: LioraTurn
       ...carriedNote(checked),
     };
   }
+  if (checked.kind === 'titles') {
+    const titles = checked.titles ?? [];
+    const text = clip(checked.text, textLimit);
+    if (!text || titles.length === 0) return { kind: 'text', text: LIORA_CANNOT_HELP };
+    return { kind: 'titles', text, titles };
+  }
   if (checked.kind === 'link') {
     const pageKey = checked.pageKey ?? '';
     if (!isOpenablePageKey(pageKey)) {
@@ -260,6 +274,8 @@ export function prepareLioraAsk(args: {
   question: string;
   earlier: readonly LioraMessage[];
   pageSummary?: string;
+  avoid?: readonly string[];
+  shown?: readonly string[];
   providers: Partial<Record<LioraDataClass, LioraProvider>>;
   mask?: MaskFieldInput & { namesAvailable?: boolean };
 }): PreparedAsk | RefusedAsk {
@@ -282,6 +298,8 @@ export function prepareLioraAsk(args: {
     pageName: page.name,
     earlier: args.earlier,
     data: built.data,
+    ...(args.avoid ? { avoid: args.avoid } : {}),
+    ...(args.shown ? { shown: args.shown } : {}),
   };
   const localRaw = skill.localReply?.(localInput) ?? null;
   if (localRaw) {
@@ -306,6 +324,8 @@ export function prepareLioraAsk(args: {
         question: args.question,
         earlier: args.earlier,
         pageSummary: originalSummary,
+        avoid: args.avoid,
+        shown: args.shown,
         patientNames: args.mask.patientNames,
         cueNames: args.mask.cueNames,
         doctorCity: args.mask.doctorCity,
@@ -326,6 +346,8 @@ export function prepareLioraAsk(args: {
     pageName: page.name,
     earlier,
     data: modelData.data,
+    ...(args.avoid ? { avoid: masked?.avoid ?? [...args.avoid] } : {}),
+    ...(args.shown ? { shown: masked?.shown ?? [...args.shown] } : {}),
   };
   const prompt = redactPhiForAI(
     [ADMIN_LINE, skill.instructions, skill.buildPrompt(input)].filter(Boolean).join('\n\n')

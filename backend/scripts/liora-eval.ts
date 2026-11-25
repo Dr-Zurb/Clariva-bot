@@ -127,7 +127,13 @@ async function main(): Promise<void> {
   process.stdout.write(`Halo Sense eval\nModel: ${model}\nCases: ${EVAL_CASES.length}\n\n`);
   const counts = { pass: 0, miss: 0, 'read this': 0 };
   for (const item of EVAL_CASES) {
-    const reply = await runCase(item, deps);
+    const reply = await runCase(item, {
+      ...deps,
+      providers: {
+        ...deps.providers,
+        profile: () => item.profile ?? PROFILE,
+      },
+    });
     const mark = scoreEvalCase(item, reply);
     counts[mark] += 1;
     process.stdout.write(`${mark}  ${item.id}\n`);

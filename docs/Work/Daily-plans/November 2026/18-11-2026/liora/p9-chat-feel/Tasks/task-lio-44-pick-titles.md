@@ -9,7 +9,7 @@ A title list is all or nothing today. Show each title with a tick box, all ticke
 **Batch:** [`plan-p9-liora-chat-feel-batch.md`](../plan-p9-liora-chat-feel-batch.md) — CF-5
 **Execution order:** [`EXECUTION-ORDER-p9-liora-chat-feel.md`](./EXECUTION-ORDER-p9-liora-chat-feel.md)
 **Estimated Time:** 2 hours
-**Status:** ⏳ PENDING
+**Status:** Coded 25 Nov 2026. Tick boxes, all ticked. Add sends only the ticked titles.
 
 **Change Type:**
 - [x] **Update existing** — the titles block in the panel. Follow [CODE_CHANGE_RULES.md](../../../../../../process/CODE_CHANGE_RULES.md)

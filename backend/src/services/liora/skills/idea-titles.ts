@@ -56,6 +56,25 @@ const COUNT_WORDS: Readonly<Record<string, number>> = {
   twenty: 20,
 };
 
+/** True when the question names a count, as a digit or a word from one to twenty. */
+export function ideaTitleCountIsNamed(question: string): boolean {
+  if (/\b\d{1,3}\b/.test(question)) return true;
+  return /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\b/i.test(
+    question
+  );
+}
+
+const CONTINUE_EXACT = /^(?:more like these|shorter titles|different ones|in hindi)$/i;
+const CONTINUE_MORE =
+  /^(?:i need more\b.*|(?:\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)?\s*more\b.*)$/i;
+
+/** A follow-up that keeps the last title list going. */
+export function questionContinuesTitles(question: string): boolean {
+  const text = question.trim();
+  if (CONTINUE_EXACT.test(text)) return true;
+  return CONTINUE_MORE.test(text);
+}
+
 /** The count named in the question. Unnamed stays at 5. Past 20 is capped. */
 export function ideaTitleCountFromQuestion(question: string): { count: number; capped: boolean } {
   const digits = question.match(/\b(\d{1,3})\b/);
@@ -83,16 +102,19 @@ export function ideaTitlePrompt(input: {
   avoid: readonly string[];
   profile: string | null;
   notes?: string | null;
+  board?: string | null;
   question?: string;
   earlier?: readonly { role: string; text: string }[];
+  shown?: readonly string[];
 }): string {
   const avoid = input.avoid.map((title) => title.trim()).filter((title) => title.length > 0);
   const lines = [
     `Write ${input.count} short titles for a doctor's Ideas list.`,
     'Each title is one line a doctor could post about, at most 80 characters.',
-    'Use the languages in the profile when they are listed.',
+    'Use the languages in the profile when they are listed. When the question names a language, use that language instead.',
     'When notes are listed, use them. Do not invent a note.',
-    'Do not repeat a title from the list below.',
+    'When a board is listed, skip topics already on it and fill what it is missing.',
+    'Do not repeat a title already in Ideas or already shown in this chat.',
     'Do not claim anything the profile says the doctor will not claim.',
     'Do not diagnose, name a medicine, or name a dose.',
     'A blank steer means everyday topics for this specialty and city.',
@@ -104,10 +126,16 @@ export function ideaTitlePrompt(input: {
   if (input.notes) {
     lines.push('Notes:', input.notes);
   }
+  const board = input.board?.trim() ?? '';
+  if (board) lines.push('Board:', board);
   lines.push(
     'Already in Ideas:',
     avoid.length > 0 ? avoid.map((title) => `- ${title}`).join('\n') : '(none)'
   );
+  const shown = (input.shown ?? []).map((title) => title.trim()).filter((title) => title.length > 0);
+  if (shown.length > 0) {
+    lines.push('Already shown in this chat:', shown.map((title) => `- ${title}`).join('\n'));
+  }
   const steer = input.steer.trim();
   if (steer) lines.push(`Steer: ${steer}`);
   const earlier = (input.earlier ?? [])

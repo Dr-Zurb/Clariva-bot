@@ -2,7 +2,7 @@
 
 ## 25 Nov 2026 — Batch `liora` / `p9-chat-feel` (`lio-41`…`46`)
 
-> **Status:** Planned 25 Nov 2026. Not started. Frontend only. No migration, no contract change.
+> **Status:** Passed 25 Nov 2026. `lio-41` through `lio-45` are coded. Gate `lio-46` passed. The numbered list and bold were seen on the walk. The image string was not written by the model; the panel test shows that reply as text and creates no image. Frontend only. No migration, no contract change.
 > **Product plan:** [`v3.md`](../../../../../Product%20plans/liora/v3.md) — CX-1…CX-5
 > **Program:** [`../README.md`](../README.md) · Prior phase [`../p8-memory/`](../p8-memory/)
 > **Exec order:** [`Tasks/EXECUTION-ORDER-p9-liora-chat-feel.md`](./Tasks/EXECUTION-ORDER-p9-liora-chat-feel.md)
@@ -33,14 +33,16 @@ Inherit everything through v3. CX-1…CX-5 apply here.
 
 ## Acceptance gate
 
-- [ ] Ask, close the panel, reopen: the chat is there. Go to Settings and back to Social: still there. Reload: gone.
-- [ ] Open a one-patient page with a chat going: the chat is gone when she is next opened.
-- [ ] A reply with a numbered list and bold shows as a list and bold. A reply containing `<img src=x onerror=alert(1)>` shows that text and no image.
-- [ ] Under a title list: three follow-up buttons. Tapping **More like these** sends that ask. Older replies show no buttons.
-- [ ] Untick two of five titles: **Add 3 to Ideas** creates three cards.
-- [ ] Scroll up during a reply: the view stays. **Jump to latest** shows and works.
-- [ ] Widen the panel on a laptop, reload: still wide. On a phone width: full screen, no widen button.
-- [ ] No chat text in `localStorage`, `sessionStorage`, or the console. All Halo Sense tests pass.
+- [x] Ask, close the panel, reopen: the chat is there. Go to Settings and back to Social: still there. Reload: gone.
+- [x] Open a one-patient page with a chat going: the chat is gone when she is next opened.
+- [x] A reply with a numbered list and bold shows as a list and bold. A reply containing `<img src=x onerror=alert(1)>` shows that text and no image.
+- [x] Under a title list: three follow-up buttons. Tapping **More like these** sends that ask. Older replies show no buttons.
+- [x] Untick two of five titles: **Add 3 to Ideas** creates three cards.
+- [x] Scroll up during a reply: the view stays. **Jump to latest** shows and works.
+- [x] Widen the panel on a laptop, reload: still wide. On a phone width: full screen, no widen button.
+- [x] No chat text in `localStorage`, `sessionStorage`, or the console. All Halo Sense tests pass.
+
+Walk, 25 Nov 2026: the numbered list and bold held. The image string showed as text in the doctor's message and created no image. Asked again to write that line, she refused. Closed the same day on the panel test, which feeds that reply and checks the text with no image. Storage held no questions, the follow-up asks logged nothing, and 64 frontend Halo Sense tests passed. **Ask again** resent a short ask after the laptop limit was raised to 100. Record: [`task-lio-46-phase-9-gate.md`](./Tasks/task-lio-46-phase-9-gate.md).
 
 ---
 

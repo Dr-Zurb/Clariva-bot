@@ -40,7 +40,7 @@ function harness() {
     skills: [appHelpSkill],
     providers: {
       app: () => 'guide',
-      profile: () => 'Will not claim: claim-marker-xyz',
+      profile: () => 'Specialty: Dermatology\nWill not claim: claim-marker-xyz',
     },
     callModel: async (call: LioraModelCall) => callModel(call),
     audit: async (metadata: Record<string, unknown>) => {

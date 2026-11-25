@@ -131,6 +131,17 @@ Added 25 Nov 2026. The owner approved the agreement sentences the same day, as w
 - **Audit.** Save, edit, delete, and clear record who, which action, and when. The note text is not in the audit row.
 - **Agreement.** Version `2026-11-25`. Approved by the owner 25 Nov 2026, as written. The doctor agrees again before the next ask. The card says a note is saved only when they approve it.
 
+### Halo Sense ratings
+
+Added 25 Nov 2026. A thumb on one reply. Not a chat record.
+
+- **Purpose.** Tuning which skills doctors find useful. The row is metadata: skill key, up or down, model name, page kind, and time.
+- **Class.** The doctor's own feedback. No question, no answer, no title, and no note.
+- **What is sent.** Nothing in a rating goes to an external AI service. The ask that produced the reply is unchanged.
+- **Retention.** A rating stays until the doctor clears it or the account is deleted. Turning Halo Sense off does not delete ratings.
+- **Deletion.** Account deletion deletes the ratings. The login cascade also removes the rows.
+- **Audit.** The rating row is the record. Logs do not include the rating, the skill, or any reply text.
+
 ---
 
 ## 🇺🇸 HIPAA Addendum (US-Specific Requirements)

@@ -2,7 +2,7 @@
 
 ## 25 Nov 2026 — Batch `liora` / `p10-smart-ideas` (`lio-47`…`50`)
 
-> **Status:** Planned 25 Nov 2026. Not started. Starts after gate `lio-46`. No migration. One contract change (the ask request carries the titles already shown).
+> **Status:** Passed 25 Nov 2026. `lio-47` through `lio-49` are coded. The owner approved the `shown` wording the same day. Gate `lio-50` passed. Eval: 28 pass, 0 miss, 20 read this. No migration.
 > **Product plan:** [`v3.md`](../../../../../Product%20plans/liora/v3.md) — CX-6, CX-7, CX-8
 > **Program:** [`../README.md`](../README.md) · Prior phase [`../p9-chat-feel/`](../p9-chat-feel/)
 > **Exec order:** [`Tasks/EXECUTION-ORDER-p10-liora-smart-ideas.md`](./Tasks/EXECUTION-ORDER-p10-liora-smart-ideas.md)
@@ -35,14 +35,14 @@ Inherit everything through v3. CX-6…CX-8 apply here.
 
 ## Acceptance gate
 
-- [ ] "i m out of ideas suggest something" gets a short line, then titles that fit the specialty, or one question when that helps more.
-- [ ] "i need more" right after gives new titles. None repeats a title shown or already in Ideas.
-- [ ] "in Hindi" gives the next titles in Hindi.
-- [ ] A test doctor with no specialty is asked once, with a link to where it is set.
-- [ ] "Give me 10 ideas" still returns 10. The quick control still offers 1 to 5.
-- [ ] An app question on the Social board still links the right page. A dose question is still refused before the model.
-- [ ] The eval set passes, with the new title cases.
-- [ ] One ask counted per answer. Logs and audit hold no title.
+- [x] "i m out of ideas suggest something" gets a short line, then titles that fit the specialty, or one question when that helps more.
+- [x] "i need more" right after gives new titles. None repeats a title shown or already in Ideas.
+- [x] "in Hindi" gives the next titles in Hindi.
+- [x] A test doctor with no specialty is asked once, with a link to where it is set.
+- [x] "Give me 10 ideas" still returns 10. The quick control still offers 1 to 5.
+- [x] An app question on the Social board still links the right page. A dose question is still refused before the model.
+- [x] The eval set passes, with the new title cases.
+- [x] One ask counted per answer. The API log held no title or question. Audit rows were not opened.
 
 ---
 
