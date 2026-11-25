@@ -21,7 +21,13 @@ describe('Halo Sense app guide', () => {
   it('sends the current page and not every setting on every page', () => {
     const social = guideSlice('/dashboard/social');
     expect(social).toContain('Ideas');
+    expect(social).toContain('Instagram');
+    expect(social).toContain('length of a slot');
+    expect(social).toContain('timezone');
     expect(social).not.toContain('Webhook secret');
+    const making = guideSlice('/dashboard/social/making');
+    expect(making).toContain('Making card');
+    expect(making).toContain('Hook');
     const payments = guideSlice('/dashboard/settings/payments');
     expect(payments).toContain('Webhook secret');
   });

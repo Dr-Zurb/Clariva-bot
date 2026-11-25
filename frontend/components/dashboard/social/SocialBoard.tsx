@@ -78,7 +78,9 @@ import {
   pushIdeaStack,
   showsIdeaSense,
 } from "./idea-stack";
+import { haloSenseSheetKey } from "@/lib/liora/sheet-page";
 import { useHaloSenseIdeaBridge, useHaloSenseIdeaPage } from "@/components/liora/idea-page";
+import { boardCountsFromCards } from "@/components/liora/social-starter";
 import { isHaloSenseEnabled } from "@/lib/liora/enabled";
 import { suggestHaloSenseTitles } from "@/lib/liora/api";
 import {
@@ -1726,8 +1728,8 @@ export function SocialBoard({
 
   const open = cards.find((card) => card.id === openId) ?? null;
   useEffect(() => {
-    setIdeaPage(open?.stage === "thoughts");
-    return () => setIdeaPage(false);
+    setIdeaPage(haloSenseSheetKey(open?.stage));
+    return () => setIdeaPage(null);
   }, [open?.stage, setIdeaPage]);
   const addingColumn = columns.find((column) => column.id === adding) ?? null;
   const expandedColumn = columns.find((column) => column.id === expanded) ?? null;
@@ -1941,12 +1943,17 @@ export function SocialBoard({
 
   useEffect(() => {
     if (!isHaloSenseEnabled()) return undefined;
+    if (loading) {
+      setIdeaBridge(null);
+      return undefined;
+    }
     setIdeaBridge({
       titles: ideaAvoidTitles(cards, ideaStack),
+      counts: boardCountsFromCards(cards),
       add: (titles) => placeIdeaCardsRef.current(titles),
     });
     return () => setIdeaBridge(null);
-  }, [cards, ideaStack, setIdeaBridge]);
+  }, [cards, ideaStack, loading, setIdeaBridge]);
 
   const senseControl = isHaloSenseEnabled() ? (
     <IdeaTitleAdd

@@ -1,16 +1,24 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUp, ArrowUpRight, MoreHorizontal, Square, X } from "lucide-react";
+import { ArrowUp, ArrowUpRight, Check, Copy, MoreHorizontal, Pencil, RotateCcw, Square, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { useHaloSenseHandoffState } from "@/components/liora/HaloSenseHandoff";
 import { HaloSenseProfile } from "@/components/liora/HaloSenseProfile";
 import {
+  SOCIAL_STARTER_WAITING,
+  socialStarterAsks,
+  socialStarterLine,
+  type HaloSenseBoardCounts,
+} from "@/components/liora/social-starter";
+import {
+  addHaloSenseNote,
   agreeHaloSense,
   askHaloSense,
   getHaloSenseStatus,
   withdrawHaloSense,
+  HALO_SENSE_NOTE_LIMIT,
   type HaloSenseReply,
   type HaloSenseStatus,
 } from "@/lib/liora/api";
@@ -20,17 +28,47 @@ import type { HaloSensePageKind } from "@/lib/liora/page-map";
 import { cn } from "@/lib/utils";
 
 interface ChatTurn {
+  id: number;
   role: "doctor" | "assistant";
   text: string;
   reply?: HaloSenseReply;
+  sentAs?: string;
+  /** A doctor message that got no answer. It stays in the chat so the words are kept. */
+  state?: "failed" | "stopped";
+  error?: string;
+}
+
+/** Three dots while she answers. Still dots when the doctor asks for less motion. */
+function ThinkingDots() {
+  return (
+    <div className="flex items-center gap-1 py-2" aria-label={`${HALO_SENSE_NAME} is thinking`} role="status">
+      {[0, 150, 300].map((delay) => (
+        <span
+          key={delay}
+          aria-hidden="true"
+          className="size-1.5 rounded-full bg-muted-foreground/70 motion-safe:animate-bounce"
+          style={{ animationDelay: `${delay}ms` }}
+        />
+      ))}
+    </div>
+  );
+}
+
+function earlierText(turn: ChatTurn): string {
+  const note = turn.reply?.note?.trim();
+  if (!note) return turn.text;
+  return `${turn.text}\nProposed: ${note}`;
 }
 
 function startersFor(pageKey: string): readonly string[] {
   if (pageKey === "/dashboard/social/idea") {
     return ["Write this idea out"];
   }
+  if (pageKey === "/dashboard/social/making") {
+    return ["Write a hook and caption"];
+  }
   if (pageKey.startsWith("/dashboard/social")) {
-    return ["What are the columns on Social?", "Where are my invoices?", "Where do I set my fee?"];
+    return SOCIAL_STARTER_WAITING;
   }
   if (pageKey.includes("/availability")) {
     return ["Where do I set my weekly hours?", "What is a slot?", "Where do I set my fee?"];
@@ -52,6 +90,7 @@ interface HaloSensePanelProps {
   onOpenPage: (pageKey: string) => void;
   ideaTitles?: string[];
   onAddIdeas?: (titles: string[]) => Promise<void>;
+  boardCounts?: HaloSenseBoardCounts;
 }
 
 /**
@@ -69,6 +108,7 @@ export function HaloSensePanel({
   onOpenPage,
   ideaTitles,
   onAddIdeas,
+  boardCounts,
 }: HaloSensePanelProps) {
   const handoff = useHaloSenseHandoffState();
   const [status, setStatus] = useState<HaloSenseStatus | null>(null);
@@ -78,12 +118,22 @@ export function HaloSensePanel({
   const [menu, setMenu] = useState<"closed" | "open" | "confirm">("closed");
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileSeen, setProfileSeen] = useState(false);
-  const [pendingInsert, setPendingInsert] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [pendingInsert, setPendingInsert] = useState<{ text: string; label: string } | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [addedLists, setAddedLists] = useState<number[]>([]);
+  const [keptNotes, setKeptNotes] = useState<number[]>([]);
+  const [skippedNotes, setSkippedNotes] = useState<number[]>([]);
+  const [noteEdit, setNoteEdit] = useState<{ id: number; text: string } | null>(null);
+  const [noteNotice, setNoteNotice] = useState<{ id: number; text: string } | null>(null);
+  const [editing, setEditing] = useState<{ id: number; text: string } | null>(null);
+  const [statusTry, setStatusTry] = useState(0);
+  const savingNote = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const sendingRef = useRef(false);
+  const pendingIdRef = useRef<number | null>(null);
+  const nextId = useRef(1);
   const boxRef = useRef<HTMLTextAreaElement>(null);
+  const editRef = useRef<HTMLTextAreaElement>(null);
   const threadRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -97,9 +147,21 @@ export function HaloSensePanel({
       });
     return () => {
       cancelled = true;
-      abortRef.current?.abort();
     };
-  }, [token]);
+  }, [token, statusTry]);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  const editingId = editing?.id;
+  useEffect(() => {
+    if (editingId !== undefined) editRef.current?.focus();
+  }, [editingId]);
+
+  useEffect(() => {
+    if (copiedKey === null) return;
+    const timer = window.setTimeout(() => setCopiedKey(null), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copiedKey]);
 
   useEffect(() => {
     if (status?.agreed) boxRef.current?.focus();
@@ -141,26 +203,49 @@ export function HaloSensePanel({
     thread.scrollTop = thread.scrollHeight;
   }, [turns, sending, failure]);
 
-  function stop() {
+  /** Drops the answer in flight without touching the chat. */
+  function cancelPending() {
     abortRef.current?.abort();
     abortRef.current = null;
+    pendingIdRef.current = null;
     sendingRef.current = false;
     setSending(false);
   }
 
-  async function send(next?: string) {
+  /** Stop keeps the doctor's message, marked Stopped, so it can be sent again or edited. */
+  function stop() {
+    const pendingId = pendingIdRef.current;
+    cancelPending();
+    if (pendingId === null) return;
+    setTurns((current) =>
+      current.map((turn) => (turn.id === pendingId ? { ...turn, state: "stopped" } : turn)),
+    );
+  }
+
+  /**
+   * The message goes into the chat at once and the box clears.
+   * `replaceId` resends from that doctor message: it and everything after it are dropped.
+   */
+  async function send(next?: string, replaceId?: number) {
+    const fromBox = next === undefined;
     const question = (next ?? draft).trim();
     if (!question || sendingRef.current || !status?.agreed || status.asksLeft <= 0) return;
-    if (next !== undefined && next !== draft) onDraftChange(next);
+    const cut = replaceId === undefined ? -1 : turns.findIndex((turn) => turn.id === replaceId);
+    const base = cut >= 0 ? turns.slice(0, cut) : turns;
+    const earlier = base
+      .filter((turn) => !turn.state)
+      .slice(-(status.earlierLimit || 6))
+      .map((turn) => ({ role: turn.role, text: earlierText(turn) }));
+    const doctorId = nextId.current++;
     const controller = new AbortController();
     abortRef.current = controller;
+    pendingIdRef.current = doctorId;
     sendingRef.current = true;
     setSending(true);
     setFailure(null);
-    const earlier = turns.slice(-(status.earlierLimit || 6)).map((turn) => ({
-      role: turn.role,
-      text: turn.text,
-    }));
+    setEditing(null);
+    setTurns([...base, { id: doctorId, role: "doctor", text: question }]);
+    if (fromBox) onDraftChange("");
     const summary =
       pageKind === "app" || pageKind === "content" || pageKind === "counts"
         ? handoff.summary ?? undefined
@@ -178,12 +263,12 @@ export function HaloSensePanel({
         controller.signal,
       );
       if (controller.signal.aborted) return;
+      const sentAs = res.data.sentAs;
+      const answerId = nextId.current++;
       setTurns((current) => [
-        ...current,
-        { role: "doctor", text: question },
-        { role: "assistant", text: res.data.reply.text, reply: res.data.reply },
+        ...current.map((turn) => (turn.id === doctorId && sentAs ? { ...turn, sentAs } : turn)),
+        { id: answerId, role: "assistant", text: res.data.reply.text, reply: res.data.reply },
       ]);
-      onDraftChange("");
       setStatus((current) =>
         current
           ? { ...current, asksLeft: res.data.asksLeft, resetsAt: res.data.resetsAt }
@@ -191,12 +276,46 @@ export function HaloSensePanel({
       );
     } catch (error) {
       if (controller.signal.aborted) return;
-      setFailure(error instanceof Error ? error.message : "Halo Sense could not answer just now.");
+      const message = error instanceof Error ? error.message : `${HALO_SENSE_NAME} could not answer just now.`;
+      setTurns((current) =>
+        current.map((turn) => (turn.id === doctorId ? { ...turn, state: "failed", error: message } : turn)),
+      );
     } finally {
       if (!controller.signal.aborted) {
+        abortRef.current = null;
+        pendingIdRef.current = null;
         sendingRef.current = false;
         setSending(false);
       }
+    }
+  }
+
+  function startEdit(turn: ChatTurn) {
+    if (sendingRef.current) return;
+    setEditing({ id: turn.id, text: turn.text });
+  }
+
+  function cancelEdit() {
+    setEditing(null);
+    requestAnimationFrame(() => boxRef.current?.focus());
+  }
+
+  /** Asks the same question again. The old answer is replaced. */
+  function askAgain(answerId: number) {
+    const at = turns.findIndex((turn) => turn.id === answerId);
+    const question = turns
+      .slice(0, at)
+      .reverse()
+      .find((turn) => turn.role === "doctor");
+    if (question) void send(question.text, question.id);
+  }
+
+  async function copyText(key: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+    } catch {
+      // The browser refused the clipboard. The text is still on screen to select.
     }
   }
 
@@ -207,8 +326,29 @@ export function HaloSensePanel({
     );
   }
 
+  async function keepNote(id: number, text: string) {
+    const line = text.trim();
+    if (!line || savingNote.current) return;
+    savingNote.current = true;
+    setNoteNotice(null);
+    try {
+      await addHaloSenseNote(token, line);
+      setKeptNotes((current) => (current.includes(id) ? current : [...current, id]));
+      setNoteEdit(null);
+    } catch (error) {
+      setNoteNotice({
+        id,
+        text: error instanceof Error ? error.message : `${HALO_SENSE_NAME} could not save this.`,
+      });
+    } finally {
+      savingNote.current = false;
+    }
+  }
+
   async function turnOff() {
     await withdrawHaloSense(token);
+    cancelPending();
+    setEditing(null);
     setTurns([]);
     onDraftChange("");
     setFailure(null);
@@ -216,23 +356,30 @@ export function HaloSensePanel({
     setMenu("closed");
   }
 
-  function insertDraft(text: string) {
-    const field = handoff.readField();
+  function insertDraft(text: string, label: string) {
+    const fields = handoff.readFields();
+    const field = fields.find((item) => item.label === label) ?? (handoff.readField()?.label === label ? handoff.readField() : null);
     if (!field) return;
     if (field.getValue().trim()) {
-      setPendingInsert(text);
+      setPendingInsert({ text, label });
       return;
     }
     field.insert(text);
   }
 
-  async function copyDraft(text: string) {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-  }
-
   const overLimit = Boolean(status?.agreed && status.asksLeft <= 0);
   const low = Boolean(status?.agreed && status.asksLeft > 0 && status.asksLeft <= 5);
+  const onSocialBoard = pageKey === "/dashboard/social";
+  const suggestions = onSocialBoard
+    ? boardCounts
+      ? socialStarterAsks(boardCounts)
+      : SOCIAL_STARTER_WAITING
+    : startersFor(pageKey);
+  const intro = onSocialBoard
+    ? boardCounts
+      ? socialStarterLine(boardCounts)
+      : "I can look at the board with you."
+    : `${HALO_SENSE_NAME} helps with the app. She suggests, and you decide.`;
 
   return (
     <aside
@@ -277,6 +424,8 @@ export function HaloSensePanel({
               size="sm"
               className="w-full justify-start"
               onClick={() => {
+                cancelPending();
+                setEditing(null);
                 setTurns([]);
                 onDraftChange("");
                 setFailure(null);
@@ -358,13 +507,16 @@ export function HaloSensePanel({
           </div>
         ) : null}
         {status?.agreed && turns.length === 0 && !sending && !failure ? (
-          <div className="m-auto flex w-full max-w-sm flex-col items-center gap-4 py-6 text-center">
-            <p className="text-sm text-muted-foreground">
-              {HALO_SENSE_NAME} helps with the app. She suggests, and you decide.
-            </p>
+          <div
+            className={cn(
+              "m-auto flex w-full max-w-sm flex-col gap-4 py-6",
+              onSocialBoard ? "items-stretch text-left" : "items-center text-center",
+            )}
+          >
+            <p className={cn("text-sm", onSocialBoard ? "text-foreground" : "text-muted-foreground")}>{intro}</p>
             {!overLimit ? (
-              <div className="flex w-full flex-col gap-2">
-                {startersFor(pageKey).map((question) => (
+              <div className="flex w-full flex-col gap-2" aria-label="Suggestions">
+                {suggestions.map((question) => (
                   <button
                     key={question}
                     type="button"
@@ -378,11 +530,152 @@ export function HaloSensePanel({
             ) : null}
           </div>
         ) : null}
-        {turns.map((turn, index) => (
-          <div key={`${turn.role}-${index}`} className={cn("flex", turn.role === "doctor" ? "justify-end" : "justify-start")}>
-            <div className={cn("max-w-[85%] text-sm", turn.role === "doctor" ? "rounded-2xl bg-muted px-3 py-2" : "w-full pr-2")}>
-              <span className="sr-only">{turn.role === "doctor" ? "You" : HALO_SENSE_NAME}</span>
+        {turns.map((turn, index) =>
+          turn.role === "doctor" ? (
+            <div key={turn.id} className="flex flex-col items-end gap-1">
+              {editing?.id === turn.id ? (
+                <div className="w-full max-w-[85%] rounded-2xl border border-input bg-background p-2 shadow-sm">
+                  <label htmlFor={`halo-sense-edit-${turn.id}`} className="sr-only">
+                    Edit your message
+                  </label>
+                  <textarea
+                    id={`halo-sense-edit-${turn.id}`}
+                    ref={editRef}
+                    value={editing.text}
+                    rows={2}
+                    onChange={(event) => setEditing({ id: turn.id, text: event.target.value })}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        cancelEdit();
+                        return;
+                      }
+                      if (event.key !== "Enter" || event.shiftKey) return;
+                      event.preventDefault();
+                      void send(editing.text, turn.id);
+                    }}
+                    className="max-h-28 w-full resize-none bg-transparent px-1 py-1 text-sm text-foreground focus-visible:outline-none"
+                  />
+                  <div className="mt-1 flex justify-end gap-2">
+                    <Button type="button" size="sm" variant="ghost" onClick={cancelEdit}>
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={editing.text.trim().length === 0 || sending || overLimit}
+                      onClick={() => void send(editing.text, turn.id)}
+                    >
+                      Send
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="group flex w-full items-start justify-end gap-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Edit message"
+                    disabled={sending}
+                    onClick={() => startEdit(turn)}
+                    className="mt-0.5 h-7 w-7 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
+                  >
+                    <Pencil aria-hidden="true" className="size-3.5" />
+                  </Button>
+                  <div className="max-w-[85%] rounded-2xl bg-muted px-3 py-2 text-sm">
+                    <span className="sr-only">You</span>
+                    <p className="whitespace-pre-wrap text-foreground">{turn.text}</p>
+                    {turn.sentAs ? (
+                      <p className="mt-1 break-words text-xs text-muted-foreground">
+                        <span className="sr-only">Sent as: </span>
+                        <span aria-hidden="true">Sent as </span>
+                        {turn.sentAs}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              )}
+              {turn.state && editing?.id !== turn.id ? (
+                <div className="flex max-w-[85%] flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground">
+                  <span>{turn.state === "stopped" ? "Stopped." : turn.error ?? `${HALO_SENSE_NAME} could not answer just now.`}</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={sending || overLimit}
+                    onClick={() => void send(turn.text, turn.id)}
+                  >
+                    Try again
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          ) : (
+          <div key={turn.id} className="flex justify-start">
+            <div className="w-full max-w-[85%] pr-2 text-sm">
+              <span className="sr-only">{HALO_SENSE_NAME}</span>
               <p className="whitespace-pre-wrap text-foreground">{turn.text}</p>
+              {turn.reply?.note && !skippedNotes.includes(turn.id) ? (
+                keptNotes.includes(turn.id) ? (
+                  <p className="mt-2 text-sm text-muted-foreground">Saved.</p>
+                ) : (
+                  <div className="mt-2 rounded-xl border border-border bg-background p-3">
+                    <p className="text-xs font-medium text-foreground">Remember this?</p>
+                    {noteEdit?.id === turn.id ? (
+                      <>
+                        <label htmlFor={`halo-sense-remember-${turn.id}`} className="sr-only">
+                          Edit the note
+                        </label>
+                        <input
+                          id={`halo-sense-remember-${turn.id}`}
+                          value={noteEdit.text}
+                          maxLength={HALO_SENSE_NOTE_LIMIT}
+                          onChange={(event) => setNoteEdit({ id: turn.id, text: event.target.value })}
+                          className="mt-2 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+                        />
+                        <div className="mt-2 flex gap-2">
+                          <Button type="button" size="sm" disabled={noteEdit.text.trim().length === 0} onClick={() => void keepNote(turn.id, noteEdit.text)}>
+                            Save note
+                          </Button>
+                          <Button type="button" variant="ghost" size="sm" onClick={() => setNoteEdit(null)}>
+                            Cancel
+                          </Button>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <p className="mt-1 whitespace-pre-wrap">{turn.reply.note}</p>
+                        <div className="mt-2 flex gap-2">
+                          <Button type="button" size="sm" onClick={() => void keepNote(turn.id, turn.reply?.note ?? "")}>
+                            Yes
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setNoteEdit({ id: turn.id, text: turn.reply?.note ?? "" })}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() =>
+                              setSkippedNotes((current) => (current.includes(turn.id) ? current : [...current, turn.id]))
+                            }
+                          >
+                            No
+                          </Button>
+                        </div>
+                      </>
+                    )}
+                    {noteNotice?.id === turn.id ? <p className="mt-2 text-sm text-foreground">{noteNotice.text}</p> : null}
+                  </div>
+                )
+              ) : null}
               {turn.reply?.kind === "link" && turn.reply.pageKey ? (
                 <button
                   type="button"
@@ -398,53 +691,134 @@ export function HaloSensePanel({
                   type="button"
                   size="sm"
                   className="mt-2"
-                  disabled={addedLists.includes(index)}
+                  disabled={addedLists.includes(turn.id)}
                   onClick={() => {
                     const titles = turn.reply?.titles ?? [];
                     void onAddIdeas(titles).then(() => {
-                      setAddedLists((current) => (current.includes(index) ? current : [...current, index]));
+                      setAddedLists((current) => (current.includes(turn.id) ? current : [...current, turn.id]));
                     });
                   }}
                 >
-                  {addedLists.includes(index) ? "Added" : "Add to Ideas"}
+                  {addedLists.includes(turn.id) ? "Added" : "Add to Ideas"}
                 </Button>
+              ) : null}
+              {turn.reply?.checks && turn.reply.checks.length > 0 ? (
+                <div className="mt-2 rounded-xl border border-border bg-background p-3">
+                  <p className="text-xs font-medium text-foreground">Check this</p>
+                  <ul className="mt-1 list-disc space-y-1 pl-4 text-sm text-foreground">
+                    {turn.reply.checks.map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              {turn.reply?.kind === "draft" && turn.reply.hook ? (
+                <div className="mt-2 rounded-xl border border-border bg-background p-3">
+                  <p className="text-xs text-muted-foreground">Hook</p>
+                  <p className="whitespace-pre-wrap">{turn.reply.hook}</p>
+                  {handoff.readFields().some((field) => field.label === "Hook") ? (
+                    <Button type="button" size="sm" className="mt-2" onClick={() => insertDraft(turn.reply?.hook ?? "", "Hook")}>
+                      Insert hook
+                    </Button>
+                  ) : null}
+                </div>
               ) : null}
               {turn.reply?.kind === "draft" && turn.reply.draft ? (
                 <div className="mt-2 rounded-xl border border-border bg-background p-3">
+                  {turn.reply.hook ? <p className="text-xs text-muted-foreground">Caption</p> : null}
                   <p className="whitespace-pre-wrap">{turn.reply.draft}</p>
                   <div className="mt-2 flex gap-2">
-                    <Button type="button" size="sm" variant="outline" onClick={() => void copyDraft(turn.reply?.draft ?? "")}>
-                      {copied ? "Copied" : "Copy"}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void copyText(`${turn.id}-draft`, turn.reply?.draft ?? "")}
+                    >
+                      {copiedKey === `${turn.id}-draft` ? "Copied" : "Copy"}
                     </Button>
-                    {handoff.fieldLabel ? (
-                      <Button type="button" size="sm" onClick={() => insertDraft(turn.reply?.draft ?? "")}>
-                        Insert
+                    {handoff.readFields().some((field) => field.label === "Caption") ||
+                    (!turn.reply.hook && handoff.fieldLabel) ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() =>
+                          insertDraft(
+                            turn.reply?.draft ?? "",
+                            turn.reply?.hook ? "Caption" : (handoff.readField()?.label ?? handoff.fieldLabel ?? ""),
+                          )
+                        }
+                      >
+                        {turn.reply.hook ? "Insert caption" : "Insert"}
                       </Button>
                     ) : null}
                   </div>
                 </div>
               ) : null}
+              <div className="mt-1 flex items-center gap-0.5 text-muted-foreground">
+                {turn.reply?.kind !== "draft" ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7"
+                    aria-label={copiedKey === `${turn.id}-text` ? "Copied reply" : "Copy reply"}
+                    onClick={() => void copyText(`${turn.id}-text`, turn.text)}
+                  >
+                    {copiedKey === `${turn.id}-text` ? (
+                      <Check aria-hidden="true" className="size-3.5" />
+                    ) : (
+                      <Copy aria-hidden="true" className="size-3.5" />
+                    )}
+                  </Button>
+                ) : null}
+                {index === turns.length - 1 ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7"
+                    aria-label="Ask again"
+                    disabled={sending || overLimit}
+                    onClick={() => askAgain(turn.id)}
+                  >
+                    <RotateCcw aria-hidden="true" className="size-3.5" />
+                  </Button>
+                ) : null}
+              </div>
             </div>
           </div>
-        ))}
-        {sending ? <p className="text-sm text-muted-foreground">Thinking</p> : null}
+          ),
+        )}
+        {sending ? <ThinkingDots /> : null}
         {failure ? (
           <div className="text-sm">
             <p>{failure}</p>
-            <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => void send()}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="mt-2"
+              onClick={() => {
+                setFailure(null);
+                setStatusTry((current) => current + 1);
+              }}
+            >
               Try again
             </Button>
           </div>
         ) : null}
         {pendingInsert ? (
           <div className="rounded-md border border-border p-2 text-sm">
-            <p>Replace what is in {handoff.fieldLabel}?</p>
+            <p>Replace what is in {pendingInsert.label}?</p>
             <div className="mt-2 flex gap-2">
               <Button
                 type="button"
                 size="sm"
                 onClick={() => {
-                  handoff.readField()?.insert(pendingInsert);
+                  const field =
+                    handoff.readFields().find((item) => item.label === pendingInsert.label) ??
+                    handoff.readField();
+                  field?.insert(pendingInsert.text);
                   setPendingInsert(null);
                 }}
               >
@@ -477,9 +851,16 @@ export function HaloSensePanel({
               id="halo-sense-box"
               ref={boxRef}
               value={draft}
-              disabled={sending || overLimit}
+              disabled={overLimit}
               onChange={(event) => onDraftChange(event.target.value)}
               onKeyDown={(event) => {
+                if (event.key === "ArrowUp" && draft.length === 0 && !sending) {
+                  const last = [...turns].reverse().find((turn) => turn.role === "doctor");
+                  if (!last) return;
+                  event.preventDefault();
+                  startEdit(last);
+                  return;
+                }
                 if (event.key !== "Enter" || event.shiftKey) return;
                 event.preventDefault();
                 void send();

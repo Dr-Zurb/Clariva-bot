@@ -9,17 +9,22 @@ import { isHaloSenseOffered, resolveHaloSensePage } from "@/lib/liora/page-map";
 /**
  * Open, close, and the wall. The draft lives only in this state.
  * Entering a one-patient page closes her and drops the text.
+ * A reload keeps the panel open. The typed chat is not stored.
+ * While the server switch is still loading, the saved open flag stays put.
  */
-export function useHaloSensePanel(pathname: string | null, serverOn = true) {
+export function useHaloSensePanel(pathname: string | null, serverOn: boolean | null = true) {
   const enabled = isHaloSenseEnabled();
   const page = resolveHaloSensePage(pathname);
-  const offered = enabled && serverOn && isHaloSenseOffered(pathname);
+  const pageOffered = isHaloSenseOffered(pathname);
+  const waiting = enabled && serverOn === null && pageOffered;
+  const offered = enabled && serverOn === true && pageOffered;
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const openerRef = useRef<HTMLElement | null>(null);
   const hydrated = useRef(false);
 
   useEffect(() => {
+    if (waiting) return;
     if (!offered) {
       setOpen(false);
       setDraft("");
@@ -29,7 +34,7 @@ export function useHaloSensePanel(pathname: string | null, serverOn = true) {
     if (hydrated.current) return;
     hydrated.current = true;
     if (readHaloSenseOpen()) setOpen(true);
-  }, [offered]);
+  }, [offered, waiting]);
 
   const openPanel = useCallback(
     (text: string, opener: HTMLElement | null) => {

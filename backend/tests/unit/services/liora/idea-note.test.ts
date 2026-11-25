@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import { agreeHaloSense } from '../../../../src/services/liora/ask';
 import { askHaloSense } from '../../../../src/services/liora/ask';
+import { type LioraModelCall } from '../../../../src/services/liora/rules';
 import { CLINICAL_LINE } from '../../../../src/services/liora/skills/app-help';
 import { lioraProviders, lioraSkills } from '../../../../src/services/liora/registry';
 import { createMemoryLioraStore } from '../../../../src/services/liora/store';
@@ -12,7 +13,7 @@ const NOTE = 'note-body-xyz for parents';
 
 function harness() {
   const store = createMemoryLioraStore();
-  const callModel = jest.fn(async (_prompt: string) => ({
+  const callModel = jest.fn(async (_call: LioraModelCall) => ({
     text: JSON.stringify({
       kind: 'draft',
       text: 'A draft of the note.',
@@ -30,8 +31,10 @@ function harness() {
     providers: {
       ...lioraProviders(),
       profile: () => 'City: Pune',
+      board: () => 'Making: 1\nOldest Making card: 9 days',
+      notes: () => null,
     },
-    callModel: async (prompt: string) => callModel(prompt),
+    callModel: async (call: LioraModelCall) => callModel(call),
     audit: async (metadata: Record<string, unknown>) => {
       audits.push(metadata);
     },
@@ -39,6 +42,7 @@ function harness() {
     dailyLimit: 50,
     earlierLimit: 6,
     modelName: 'gpt-4o-mini',
+    patientNames: async () => ({ names: [], cueNames: [], available: true }),
   };
   return { store, callModel, audits, deps };
 }
@@ -51,7 +55,7 @@ describe('idea note skill', () => {
     await agreeHaloSense('doctor-a', { store: kit.store, enabled: true, now: () => NOW });
   });
 
-  it('drafts on the idea page and leaves the Social board on app help', async () => {
+  it('drafts on the idea page and leaves the Social board on the coach', async () => {
     const drafted = await askHaloSense(
       {
         doctorId: 'doctor-a',
@@ -67,7 +71,8 @@ describe('idea note skill', () => {
     expect(draftAudit).toContain('idea-note');
     expect(draftAudit).toContain('profile');
     expect(draftAudit).not.toContain(NOTE);
-    expect(kit.callModel.mock.calls[0]?.[0] ?? '').toContain(NOTE);
+    const sent = kit.callModel.mock.calls[0]?.[0];
+    expect(sent?.messages.map((message) => message.content).join('\n') ?? '').toContain(NOTE);
 
     kit.callModel.mockResolvedValueOnce({
       text: JSON.stringify({ kind: 'text', text: 'Columns are on the Social board.' }),
@@ -84,8 +89,10 @@ describe('idea note skill', () => {
       kit.deps
     );
     const boardAudit = JSON.stringify(kit.audits[1]);
-    expect(boardAudit).toContain('app-help');
-    expect(boardAudit).not.toContain('profile');
+    expect(boardAudit).toContain('coach');
+    expect(boardAudit).not.toContain('app-help');
+    expect(boardAudit).toContain('profile');
+    expect(boardAudit).toContain('board');
     expect(boardAudit).not.toContain(NOTE);
   });
 

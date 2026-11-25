@@ -1,7 +1,9 @@
 /**
  * Questions a doctor would ask Halo Sense.
  * Fifteen the guide covers, five it does not.
- * lio-09 runs the covered ones against the real model.
+ * lio-09 ran the covered ones by hand. lio-26 asks this whole list in the eval set.
+ * Covered questions are asked on the Social board. "What can I do on this page?"
+ * then expects the Social board.
  */
 
 export interface AppHelpQuestion {

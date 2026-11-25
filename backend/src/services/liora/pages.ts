@@ -6,7 +6,7 @@
 
 export type LioraPageKind = 'app' | 'content' | 'counts' | 'patient-list' | 'one-patient';
 
-export type LioraDataClass = 'app' | 'profile' | 'content' | 'counts' | 'one-patient';
+export type LioraDataClass = 'app' | 'profile' | 'content' | 'counts' | 'board' | 'notes' | 'one-patient';
 
 export type LioraReplyKind = 'text' | 'draft' | 'link';
 
@@ -70,6 +70,7 @@ export const LIORA_PAGES: readonly LioraPage[] = [
   { pageKey: '/dashboard/settings/payments', name: 'Payments', kind: 'app' },
   { pageKey: '/dashboard/social', name: 'Social board', kind: 'content' },
   { pageKey: '/dashboard/social/idea', name: 'Idea', kind: 'content' },
+  { pageKey: '/dashboard/social/making', name: 'Making card', kind: 'content' },
   { pageKey: '/dashboard/insights', name: 'Insights', kind: 'counts' },
   { pageKey: '/dashboard/opd-today', name: 'OPD', kind: 'patient-list' },
   { pageKey: '/dashboard/appointments', name: 'Appointments', kind: 'patient-list' },

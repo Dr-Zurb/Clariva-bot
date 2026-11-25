@@ -26,6 +26,7 @@ export interface HaloSenseAnswer {
   reply: HaloSenseAskResult['reply'] | HaloSenseTitleReply;
   asksLeft: number;
   resetsAt: string;
+  sentAs?: string;
 }
 
 function titleDeps(
@@ -37,12 +38,23 @@ function titleDeps(
     ...(deps?.store ? { store: deps.store } : {}),
     ...(deps?.now ? { now: deps.now } : {}),
     ...(deps?.zone ? { zone: deps.zone } : {}),
-    ...(deps?.callModel ? { callModel: deps.callModel } : {}),
+    ...(deps?.callModel
+      ? {
+          // The title list keeps its own one-message call. A shared test double still receives the prompt string.
+          callModel: (prompt: string) =>
+            (
+              deps.callModel as unknown as (
+                prompt: string
+              ) => Promise<{ text: string; tokensSent: number; tokensReceived: number }>
+            )(prompt),
+        }
+      : {}),
     ...(deps?.audit ? { audit: deps.audit } : {}),
     ...(deps?.enabled !== undefined ? { enabled: deps.enabled } : {}),
     ...(deps?.dailyLimit !== undefined ? { dailyLimit: deps.dailyLimit } : {}),
     ...(deps?.earlierLimit !== undefined ? { earlierLimit: deps.earlierLimit } : {}),
     ...(deps?.modelName ? { modelName: deps.modelName } : {}),
+    ...(deps?.patientNames ? { patientNames: deps.patientNames } : {}),
     ...(profile ? { profile } : {}),
   };
 }
@@ -100,6 +112,7 @@ export async function answerHaloSense(
       },
       asksLeft: list.asksLeft,
       resetsAt: list.resetsAt,
+      ...(list.sentAs ? { sentAs: list.sentAs } : {}),
     };
   }
   return askHaloSense(input, deps);

@@ -82,6 +82,7 @@ export function ideaTitlePrompt(input: {
   steer: string;
   avoid: readonly string[];
   profile: string | null;
+  notes?: string | null;
   question?: string;
   earlier?: readonly { role: string; text: string }[];
 }): string {
@@ -90,6 +91,7 @@ export function ideaTitlePrompt(input: {
     `Write ${input.count} short titles for a doctor's Ideas list.`,
     'Each title is one line a doctor could post about, at most 80 characters.',
     'Use the languages in the profile when they are listed.',
+    'When notes are listed, use them. Do not invent a note.',
     'Do not repeat a title from the list below.',
     'Do not claim anything the profile says the doctor will not claim.',
     'Do not diagnose, name a medicine, or name a dose.',
@@ -98,6 +100,9 @@ export function ideaTitlePrompt(input: {
   ];
   if (input.profile) {
     lines.push('Profile:', input.profile);
+  }
+  if (input.notes) {
+    lines.push('Notes:', input.notes);
   }
   lines.push(
     'Already in Ideas:',

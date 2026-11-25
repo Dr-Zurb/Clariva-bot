@@ -7,17 +7,25 @@
 
 import { env } from '../../config/env';
 import { logger } from '../../config/logger';
-import { getOpenAIClient, getOpenAILioraConfig } from '../../config/openai';
+import { getOpenAIClient, getOpenAILioraConfig, lioraChatRequest } from '../../config/openai';
 import { getDoctorTimezone } from '../doctor-settings-service';
 import { logAuditEvent } from '../../utils/audit-logger';
 import { ForbiddenError, ServiceUnavailableError, TooManyRequestsError } from '../../utils/errors';
 import { HALO_SENSE_AGREEMENT_VERSION } from './agreement';
+import { maskAuditFields } from './mask-fields';
+import { readDoctorPatientNames, type PatientNameBook } from './patient-names';
 import { nextLocalMidnight, practiceDay } from './day';
-import { LIORA_NOT_ON_PAGE, parseModelReply, prepareLioraAsk, finalizeReply } from './rules';
+import {
+  LIORA_NOT_ON_PAGE,
+  parseModelReply,
+  prepareLioraAsk,
+  finalizeReply,
+  type LioraModelCall,
+} from './rules';
 import type { LioraMessage, LioraReply, LioraSkill, LioraProvider } from './rules';
-import { lioraProviders, lioraSkills } from './registry';
+import { lioraAskProviders, lioraProviders, lioraSkills } from './registry';
 import { createSupabaseLioraStore, type LioraStore } from './store';
-import { profileTextForSkill } from './profile';
+import { screenProposedNote } from './notes';
 import { resolveServerPage } from './pages';
 
 export const HALO_SENSE_OFF = 'Halo Sense is off.';
@@ -39,6 +47,7 @@ export interface HaloSenseAskResult {
   reply: LioraReply;
   asksLeft: number;
   resetsAt: string;
+  sentAs?: string;
 }
 
 export interface HaloSenseDeps {
@@ -47,12 +56,13 @@ export interface HaloSenseDeps {
   zone: (doctorId: string) => Promise<string>;
   skills: readonly LioraSkill[];
   providers: Partial<Record<string, LioraProvider>>;
-  callModel: (prompt: string) => Promise<{ text: string; tokensSent: number; tokensReceived: number }>;
+  callModel: (call: LioraModelCall) => Promise<{ text: string; tokensSent: number; tokensReceived: number }>;
   audit: (metadata: Record<string, unknown>, status: 'success' | 'failure', doctorId: string, correlationId: string) => Promise<void>;
   enabled: boolean;
   dailyLimit: number;
   earlierLimit: number;
   modelName: string;
+  patientNames: (doctorId: string, correlationId: string) => Promise<PatientNameBook>;
 }
 
 function defaultDeps(): HaloSenseDeps {
@@ -68,19 +78,25 @@ function defaultDeps(): HaloSenseDeps {
     dailyLimit: env.LIORA_DAILY_ASKS,
     earlierLimit: env.LIORA_EARLIER_MESSAGES,
     modelName: getOpenAILioraConfig().model,
+    patientNames: readDoctorPatientNames,
   };
 }
 
-async function callLioraModel(prompt: string): Promise<{ text: string; tokensSent: number; tokensReceived: number }> {
+async function callLioraModel(
+  call: LioraModelCall
+): Promise<{ text: string; tokensSent: number; tokensReceived: number }> {
   const client = getOpenAIClient();
   if (!client) throw new ServiceUnavailableError(HALO_SENSE_UNAVAILABLE);
   const config = getOpenAILioraConfig();
-  const completion = await client.chat.completions.create({
-    model: config.model,
-    max_tokens: config.maxTokens,
-    temperature: 0.2,
-    messages: [{ role: 'system', content: prompt }],
-  });
+  const completion = await client.chat.completions.create(
+    lioraChatRequest({
+      model: config.model,
+      messages: call.messages,
+      temperature: call.temperature,
+      maxTokens: call.maxTokens,
+      reasoningEffort: config.reasoningEffort,
+    })
+  );
   return {
     text: completion.choices[0]?.message?.content ?? '',
     tokensSent: completion.usage?.prompt_tokens ?? 0,
@@ -155,6 +171,7 @@ export async function agreeHaloSense(doctorId: string, deps?: Partial<HaloSenseD
 export async function withdrawHaloSense(doctorId: string, deps?: Partial<HaloSenseDeps>): Promise<{ agreed: false }> {
   const full = { ...defaultDeps(), ...deps };
   if (!full.enabled) throw new ForbiddenError(HALO_SENSE_OFF);
+  await full.store.clearNotes(doctorId);
   await full.store.withdrawAgreement(doctorId, full.now().toISOString());
   return { agreed: false };
 }
@@ -192,8 +209,14 @@ export async function askHaloSense(
   const earlier = (input.earlier ?? []).slice(-full.earlierLimit);
   const providers: HaloSenseDeps['providers'] = { ...full.providers };
   if (!deps?.providers) {
-    const profile = await profileTextForSkill(input.doctorId, { store: full.store, enabled: true });
-    providers.profile = (): string | null => profile;
+    const loaded = await lioraAskProviders({
+      doctorId: input.doctorId,
+      correlationId: input.correlationId,
+      store: full.store,
+      skills: full.skills,
+      pageKey: input.pageKey,
+    });
+    Object.assign(providers, loaded);
   }
   const prepared = prepareLioraAsk({
     skills: full.skills,
@@ -234,9 +257,51 @@ export async function askHaloSense(
     };
   }
 
+  let book: PatientNameBook = { names: [], cueNames: [], available: false };
+  try {
+    book = await full.patientNames(input.doctorId, input.correlationId);
+  } catch {
+    book = { names: [], cueNames: [], available: false };
+  }
+  let doctorCity: string | null = null;
+  try {
+    doctorCity = (await full.store.getProfile(input.doctorId)).city ?? null;
+  } catch {
+    doctorCity = null;
+  }
+  const masked = prepareLioraAsk({
+    skills: full.skills,
+    pageKey: input.pageKey,
+    question: input.question,
+    earlier,
+    pageSummary: input.pageSummary,
+    providers,
+    mask: {
+      patientNames: book.names,
+      cueNames: book.cueNames,
+      doctorCity,
+      now,
+      namesAvailable: book.available,
+    },
+  });
+  if (!masked.ok) throw new ForbiddenError(masked.message);
+  if (masked.local) {
+    return {
+      reply: masked.local,
+      asksLeft: Math.max(0, full.dailyLimit - used),
+      resetsAt: reset,
+    };
+  }
+
+  const maskMeta = maskAuditFields(masked.maskCounts, masked.namesAvailable);
   let model: { text: string; tokensSent: number; tokensReceived: number };
   try {
-    model = await full.callModel(prepared.prompt);
+    const cap = masked.maxTokens ?? getOpenAILioraConfig().maxTokens;
+    model = await full.callModel({
+      messages: [{ role: 'system', content: masked.prompt }, ...masked.turns],
+      temperature: masked.temperature,
+      maxTokens: cap,
+    });
   } catch {
     logger.warn({ correlationId: input.correlationId }, 'Halo Sense model call failed');
     try {
@@ -247,6 +312,7 @@ export async function askHaloSense(
     await full.audit(
       {
         ...baseMeta,
+        ...maskMeta,
         model: full.modelName,
         tokens_sent: 0,
         tokens_received: 0,
@@ -260,7 +326,20 @@ export async function askHaloSense(
     throw new ServiceUnavailableError(HALO_SENSE_MODEL_FAILED);
   }
 
-  const reply = finalizeReply(prepared.skill, parseModelReply(model.text));
+  const checked = finalizeReply(masked.skill, parseModelReply(model.text), masked.turn);
+  const offered = await screenProposedNote(
+    {
+      skillKey: masked.skill.key,
+      doctorId: input.doctorId,
+      correlationId: input.correlationId,
+      note: checked.note,
+      earlier,
+    },
+    { store: full.store, names: full.patientNames }
+  );
+  const reply: LioraReply = { ...checked };
+  delete reply.note;
+  if (offered) reply.note = offered;
   try {
     await full.store.countAsk(input.doctorId, day, model.tokensSent, model.tokensReceived);
   } catch {
@@ -269,6 +348,7 @@ export async function askHaloSense(
   await full.audit(
     {
       ...baseMeta,
+      ...maskMeta,
       model: full.modelName,
       tokens_sent: model.tokensSent,
       tokens_received: model.tokensReceived,
@@ -280,5 +360,10 @@ export async function askHaloSense(
     input.correlationId
   );
   const asksLeft = Math.max(0, full.dailyLimit - (used + 1));
-  return { reply, asksLeft, resetsAt: reset };
+  return {
+    reply,
+    asksLeft,
+    resetsAt: reset,
+    ...(masked.sentAs ? { sentAs: masked.sentAs } : {}),
+  };
 }

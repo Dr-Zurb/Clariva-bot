@@ -37,7 +37,9 @@ function discoverDashboardPages(): string[] {
 describe("Halo Sense page map", () => {
   it("names every dashboard page, so a new page fails until it is added", () => {
     const discovered = discoverDashboardPages();
-    const mapped = HALO_SENSE_PAGES.map((page) => page.pattern).sort();
+    const mapped = HALO_SENSE_PAGES.map((page) => page.pattern)
+      .filter((pattern) => pattern !== "/dashboard/social/making")
+      .sort();
     expect(mapped).toEqual(discovered);
   });
 
@@ -52,6 +54,12 @@ describe("Halo Sense page map", () => {
 
   it("names a known page and keeps a visit chat off the list pages", () => {
     expect(resolveHaloSensePage("/dashboard/social").name).toBe("Social board");
+    expect(resolveHaloSensePage("/dashboard/social/making")).toEqual({
+      name: "Making card",
+      kind: "content",
+      known: true,
+      pageKey: "/dashboard/social/making",
+    });
     expect(resolveHaloSensePage("/dashboard/appointments").kind).toBe(
       "patient-list",
     );

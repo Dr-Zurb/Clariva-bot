@@ -1819,7 +1819,7 @@ describe("Social shell", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Cough reel" }));
     expect(screen.getByLabelText("Caption")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Hook")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Hook")).toBeInTheDocument();
     expect(screen.queryByLabelText("Cover line")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Collaborators")).toBeInTheDocument();
     expect(screen.getByLabelText("First comment")).toBeInTheDocument();

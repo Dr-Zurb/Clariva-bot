@@ -24,13 +24,13 @@ Inherit LI-1…18, FR-1…8, PR-1…7, and ID-1…8.
 | ID | Decision |
 |---|---|
 | **CH-1** | The Ideas control is labeled **Add quick ideas**. The optional line is labeled **Topic**. The count stays 1 to 5. Generate, the stack, Refresh, and Undo stay as phase 3. |
-| **CH-2** | On the Social board, a question about the app still gets app help. A question that asks her to suggest post titles gets a list in the chat. The panel does not keep its own list of phrases. The server decides. |
+| **CH-2** | On the Social board, a question about the app still gets app help. A question that asks her to suggest post titles gets a list in the chat. The panel does not keep its own list of phrases. The server decides. Revised 24 Nov 2026 by JP-1 (`lio-23`): the coach answers on the Social board, including an app question from the guide. A title request still returns a list. |
 | **CH-3** | The list is the confirm. **Add to Ideas** creates exactly those titles as idea cards, through the existing card add. She does not create, edit, or delete a card. Chosen is still a drag. |
 | **CH-4** | The doctor names the count in the chat. One reply holds at most **20** titles. Asking for more returns 20, and the reply says another ask can do the rest. One list is one ask. Creating the cards is not an ask. |
 | **CH-5** | She reads the profile, the titles already in Ideas, and the recent lines of this chat. She does not read notes, files, patients, or visit counts. A failed profile read still returns titles. |
 | **CH-6** | Cards added from the chat join the same sitting stack as a quick batch. Refresh and Undo follow phase 3. After a reload the titles remain and the stack is gone. |
 | **CH-7** | An open idea still drafts the note. The title list is for the Social board, when no idea sheet is open. Close the sheet to ask for a batch. |
-| **CH-8** | Social's "no AI" rule stays everywhere else. This phase adds one exception: a title list in the chat that the doctor adds to Ideas. Hook, caption, script, and first comment stay out. |
+| **CH-8** | Social's "no AI" rule stays everywhere else. This phase adds one exception: a title list in the chat that the doctor adds to Ideas. Revised 25 Nov 2026 by JP-7: an open Making or Ready card can also take a hook and a caption draft. The doctor inserts it. Script and first comment stay out. |
 
 The model stays `OPENAI_LIORA_MODEL`. Same agreement, switch, redaction, and audit. No title, topic, or chat line is logged or stored in the audit.
 

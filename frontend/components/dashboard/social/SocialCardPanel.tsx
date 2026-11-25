@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { IdeaNoteHandoff } from "./IdeaNoteHandoff";
+import { MakingCardHandoff, type MakingField } from "./MakingCardHandoff";
 import {
   DndContext,
   PointerSensor,
@@ -443,6 +444,7 @@ export function SocialCardPanel({
   const [cutting, setCutting] = useState(false);
   const [title, setTitle] = useState(card.title);
   const [format, setFormat] = useState<SocialCardFormat | "">(card.format ?? "");
+  const [writingField, setWritingField] = useState<MakingField | null>(null);
   const [topic, setTopic] = useState(card.topic ?? "");
   const [link, setLink] = useState(card.sourceUrl ?? "");
   const [links, setLinks] = useState<ResourceLink[]>(() =>
@@ -1553,6 +1555,19 @@ export function SocialCardPanel({
         {card.stage === "thoughts" && !editor ? (
           <IdeaNoteHandoff title={title} topic={topic} note={note} onInsert={changeNote} />
         ) : null}
+        {(card.stage === "making" || card.stage === "ready") && !editor ? (
+          <MakingCardHandoff
+            title={title}
+            topic={topic}
+            format={format}
+            note={note}
+            hook={words.hook ?? ""}
+            caption={words.caption ?? ""}
+            focused={writingField}
+            onInsertHook={(text) => setWord("hook", text)}
+            onInsertCaption={(text) => setWord("caption", text)}
+          />
+        ) : null}
       <Composer
         card={{ ...card, hasFile: hasPiece, fileKind: pieceKind }}
         title={title}
@@ -1751,6 +1766,7 @@ export function SocialCardPanel({
                 onWord={setWord}
                 onFlag={setFlag}
                 onByHand={(value) => void choosePoster(value)}
+                onFocusField={setWritingField}
               />
             </div>
           ) : (
@@ -1912,6 +1928,7 @@ function WordFields({
   pinMore = false,
   editorLocks,
   heldWord = null,
+  onFocusField,
 }: {
   format: SocialCardFormat | "";
   words: SocialCardWords;
@@ -1927,6 +1944,7 @@ function WordFields({
     onBlur?: (key: "hook" | "script" | "caption" | "line", value: string) => void;
   };
   heldWord?: { label: string; onLoad: () => void } | null;
+  onFocusField?: (field: "hook" | "caption") => void;
 }): JSX.Element | null {
   const locked = postsByHand({ ...words, byHand: false });
   const byHand = postsByHand(words);
@@ -1940,6 +1958,15 @@ function WordFields({
             Load
           </button>
         </p>
+      ) : null}
+      {format === "reel" && !editorLocks ? (
+        <WordInput
+          label="Hook"
+          hint="The first line of the reel."
+          value={words.hook ?? ""}
+          onChange={(value) => onWord("hook", value)}
+          onFocus={() => onFocusField?.("hook")}
+        />
       ) : null}
       {editorLocks ? (
         <>
@@ -1964,7 +1991,14 @@ function WordFields({
       {format === "story" ? (
         <WordInput label="Line" hint="The words on the story. A story has no caption." value={words.line ?? ""} locked={editorLocks?.caption} onChange={(value) => onWord("line", value)} onLift={(value) => onWord("line", value)} onBlur={(value) => editorLocks?.onBlur?.("line", value)} />
       ) : (
-        <CaptionField value={words.caption ?? ""} locked={editorLocks?.caption} onChange={(value) => onWord("caption", value)} onLift={(value) => onWord("caption", value)} onBlur={(value) => editorLocks?.onBlur?.("caption", value)} />
+        <CaptionField
+          value={words.caption ?? ""}
+          locked={editorLocks?.caption}
+          onChange={(value) => onWord("caption", value)}
+          onLift={(value) => onWord("caption", value)}
+          onBlur={(value) => editorLocks?.onBlur?.("caption", value)}
+          onFocus={() => onFocusField?.("caption")}
+        />
       )}
       <div className={editorLocks ? "pointer-events-none opacity-60" : undefined}>
       {pinMore ? null : (
@@ -1994,12 +2028,14 @@ function CaptionField({
   onLift,
   locked = false,
   onBlur,
+  onFocus,
 }: {
   value: string;
   onChange: (value: string) => void;
   onLift: (value: string) => void;
   locked?: boolean;
   onBlur?: (value: string) => void;
+  onFocus?: () => void;
 }): JSX.Element {
   const remaining = 2200 - value.length;
   const fieldRef = useFitField(value);
@@ -2021,6 +2057,7 @@ function CaptionField({
         readOnly={locked}
         aria-disabled={locked || undefined}
         onBlur={locked ? undefined : (event) => onBlur?.(event.target.value)}
+        onFocus={locked ? undefined : () => onFocus?.()}
         onChange={(event) => {
           if (locked) return;
           onChange(event.target.value);
@@ -2262,6 +2299,7 @@ function WordInput({
   onLift,
   locked = false,
   onBlur,
+  onFocus,
 }: {
   label: string;
   hint?: string;
@@ -2270,6 +2308,7 @@ function WordInput({
   onLift?: (value: string) => void;
   locked?: boolean;
   onBlur?: (value: string) => void;
+  onFocus?: () => void;
 }): JSX.Element {
   const fieldRef = useFitField(value);
   const drop = onLift
@@ -2299,6 +2338,7 @@ function WordInput({
         readOnly={locked}
         aria-disabled={locked || undefined}
         onBlur={locked ? undefined : (event) => onBlur?.(event.target.value)}
+        onFocus={locked ? undefined : () => onFocus?.()}
         onChange={(event) => {
           if (locked) return;
           onChange(event.target.value);

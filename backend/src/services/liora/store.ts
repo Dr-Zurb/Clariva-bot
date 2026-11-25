@@ -1,6 +1,6 @@
 /**
- * Halo Sense records. The agreement version, and today's numbers.
- * Nothing the doctor typed is stored.
+ * Halo Sense records. The agreement, today's counts, the profile, and notes the doctor approved.
+ * Chat text is not stored. A note is one short line, never a question or an answer.
  */
 
 import { SupabaseClient } from '@supabase/supabase-js';
@@ -20,6 +20,12 @@ export interface LioraProfileFields {
   claims: string[];
 }
 
+export interface LioraNote {
+  id: string;
+  text: string;
+  updatedAt: string;
+}
+
 export interface LioraStore {
   getAgreement(doctorId: string): Promise<LioraAgreement | null>;
   saveAgreement(doctorId: string, version: string, at: string): Promise<void>;
@@ -34,6 +40,11 @@ export interface LioraStore {
   getProfile(doctorId: string): Promise<LioraProfileFields>;
   saveProfile(doctorId: string, fields: LioraProfileFields): Promise<void>;
   clearProfile(doctorId: string): Promise<void>;
+  listNotes(doctorId: string): Promise<LioraNote[]>;
+  addNote(doctorId: string, note: LioraNote): Promise<void>;
+  updateNote(doctorId: string, id: string, text: string, at: string): Promise<boolean>;
+  deleteNote(doctorId: string, id: string): Promise<boolean>;
+  clearNotes(doctorId: string): Promise<void>;
 }
 
 interface UsageRow {
@@ -42,10 +53,17 @@ interface UsageRow {
   tokensReceived: number;
 }
 
+interface NoteRow {
+  id: string;
+  line: string;
+  updated_at: string;
+}
+
 export function createMemoryLioraStore(): LioraStore {
   const agreements = new Map<string, LioraAgreement>();
   const usage = new Map<string, UsageRow>();
   const profiles = new Map<string, LioraProfileFields>();
+  const notes = new Map<string, LioraNote[]>();
   let chain = Promise.resolve();
 
   function enqueue<T>(work: () => T): Promise<T> {
@@ -96,6 +114,34 @@ export function createMemoryLioraStore(): LioraStore {
     async clearProfile(doctorId): Promise<void> {
       profiles.delete(doctorId);
     },
+    async listNotes(doctorId): Promise<LioraNote[]> {
+      return (notes.get(doctorId) ?? [])
+        .map((note) => ({ ...note }))
+        .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+    },
+    async addNote(doctorId, note): Promise<void> {
+      const current = notes.get(doctorId) ?? [];
+      notes.set(doctorId, [...current, { ...note }]);
+    },
+    async updateNote(doctorId, id, text, at): Promise<boolean> {
+      const current = notes.get(doctorId) ?? [];
+      const index = current.findIndex((note) => note.id === id);
+      if (index < 0) return false;
+      const next = current.slice();
+      next[index] = { id, text, updatedAt: at };
+      notes.set(doctorId, next);
+      return true;
+    },
+    async deleteNote(doctorId, id): Promise<boolean> {
+      const current = notes.get(doctorId) ?? [];
+      const next = current.filter((note) => note.id !== id);
+      if (next.length === current.length) return false;
+      notes.set(doctorId, next);
+      return true;
+    },
+    async clearNotes(doctorId): Promise<void> {
+      notes.delete(doctorId);
+    },
   };
 }
 
@@ -105,6 +151,10 @@ function admin(): SupabaseClient {
     throw new ServiceUnavailableError('Halo Sense is not available right now.');
   }
   return client;
+}
+
+function noteFromRow(row: NoteRow): LioraNote {
+  return { id: row.id, text: row.line, updatedAt: row.updated_at };
 }
 
 export function createSupabaseLioraStore(): LioraStore {
@@ -186,6 +236,49 @@ export function createSupabaseLioraStore(): LioraStore {
     },
     async clearProfile(doctorId): Promise<void> {
       const { error } = await admin().from('liora_profiles').delete().eq('doctor_id', doctorId);
+      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+    },
+    async listNotes(doctorId): Promise<LioraNote[]> {
+      const { data, error } = await admin()
+        .from('liora_notes')
+        .select('id, line, updated_at')
+        .eq('doctor_id', doctorId)
+        .order('updated_at', { ascending: false });
+      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      return ((data ?? []) as NoteRow[]).map(noteFromRow);
+    },
+    async addNote(doctorId, note): Promise<void> {
+      const { error } = await admin().from('liora_notes').insert({
+        id: note.id,
+        doctor_id: doctorId,
+        line: note.text,
+        updated_at: note.updatedAt,
+      });
+      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+    },
+    async updateNote(doctorId, id, text, _at): Promise<boolean> {
+      const { data, error } = await admin()
+        .from('liora_notes')
+        .update({ line: text })
+        .eq('doctor_id', doctorId)
+        .eq('id', id)
+        .select('id')
+        .maybeSingle();
+      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      return Boolean(data);
+    },
+    async deleteNote(doctorId, id): Promise<boolean> {
+      const { data, error } = await admin()
+        .from('liora_notes')
+        .delete()
+        .eq('doctor_id', doctorId)
+        .eq('id', id)
+        .select('id');
+      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      return Array.isArray(data) && data.length > 0;
+    },
+    async clearNotes(doctorId): Promise<void> {
+      const { error } = await admin().from('liora_notes').delete().eq('doctor_id', doctorId);
       if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
     },
   };

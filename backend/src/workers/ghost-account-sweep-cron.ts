@@ -40,6 +40,7 @@ import type { SupabaseClient, User } from '@supabase/supabase-js';
 import { getSupabaseAdminClient } from '../config/database';
 import { env } from '../config/env';
 import { logger } from '../config/logger';
+import { clearHaloSenseAccountData } from '../services/account-deletion-pii-scrub';
 
 /** Page size for `auth.admin.listUsers`. */
 const PER_PAGE = 200;
@@ -220,6 +221,11 @@ export async function runGhostAccountSweepJob(
   }
 
   for (const userId of toProcess) {
+    try {
+      await clearHaloSenseAccountData(userId);
+    } catch {
+      logger.warn({ correlationId }, 'ghost-account-sweep: halo sense clear failed');
+    }
     const { error: delErr } = await admin.auth.admin.deleteUser(userId);
     if (delErr) {
       result.errors += 1;

@@ -21,15 +21,20 @@ export interface HaloSenseReply {
   kind: "text" | "draft" | "link" | "titles";
   text: string;
   draft?: string;
+  hook?: string;
+  checks?: string[];
   pageKey?: string;
   pageName?: string;
   titles?: string[];
+  /** One line the doctor may keep. Nothing is saved until they press Yes. */
+  note?: string;
 }
 
 export interface HaloSenseAskResult {
   reply: HaloSenseReply;
   asksLeft: number;
   resetsAt: string;
+  sentAs?: string;
 }
 
 export interface HaloSenseAskInput {
@@ -146,4 +151,37 @@ export function patchHaloSenseProfile(
 
 export function clearHaloSenseProfile(token: string): Promise<ApiSuccess<HaloSenseProfile>> {
   return lioraRequest("/api/v1/liora/profile", token, { method: "DELETE" });
+}
+
+export interface HaloSenseNote {
+  id: string;
+  text: string;
+  updatedAt: string;
+}
+
+export const HALO_SENSE_NOTE_LIMIT = 160;
+export const HALO_SENSE_NOTE_COUNT = 20;
+
+export function listHaloSenseNotes(token: string): Promise<ApiSuccess<{ notes: HaloSenseNote[] }>> {
+  return lioraRequest("/api/v1/liora/notes", token);
+}
+
+export function addHaloSenseNote(token: string, text: string): Promise<ApiSuccess<{ note: HaloSenseNote }>> {
+  return lioraRequest("/api/v1/liora/notes", token, { method: "POST", body: { text } });
+}
+
+export function editHaloSenseNote(
+  token: string,
+  id: string,
+  text: string,
+): Promise<ApiSuccess<{ note: HaloSenseNote }>> {
+  return lioraRequest(`/api/v1/liora/notes/${id}`, token, { method: "PATCH", body: { text } });
+}
+
+export function deleteHaloSenseNote(token: string, id: string): Promise<ApiSuccess<{ deleted: true }>> {
+  return lioraRequest(`/api/v1/liora/notes/${id}`, token, { method: "DELETE" });
+}
+
+export function clearHaloSenseNotes(token: string): Promise<ApiSuccess<{ cleared: true }>> {
+  return lioraRequest("/api/v1/liora/notes", token, { method: "DELETE" });
 }

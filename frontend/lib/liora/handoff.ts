@@ -11,6 +11,8 @@ export interface HaloSenseFieldOffer {
 export interface HaloSenseHandoffOffer {
   summary?: string;
   field?: HaloSenseFieldOffer;
+  /** Every field Insert can fill. The single field stays the one last focused. */
+  fields?: HaloSenseFieldOffer[];
 }
 
 /**

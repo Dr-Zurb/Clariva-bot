@@ -30,11 +30,19 @@ vi.mock("@/lib/liora/api", () => ({
   HALO_SENSE_LANGUAGE_COUNT: 8,
   HALO_SENSE_CLAIM_LIMIT: 160,
   HALO_SENSE_CLAIM_COUNT: 12,
+  HALO_SENSE_NOTE_LIMIT: 160,
+  HALO_SENSE_NOTE_COUNT: 20,
+  listHaloSenseNotes: vi.fn(async () => ({ data: { notes: [] } })),
+  addHaloSenseNote: vi.fn(),
+  editHaloSenseNote: vi.fn(),
+  deleteHaloSenseNote: vi.fn(),
+  clearHaloSenseNotes: vi.fn(),
 }));
 
 describe("HaloSensePanel", () => {
   beforeEach(() => {
     window.localStorage.clear();
+    vi.clearAllMocks();
   });
 
   it("closes from the close button and from Esc, and keeps what was typed", async () => {
@@ -82,7 +90,8 @@ describe("HaloSensePanel", () => {
         onOpenPage={vi.fn()}
       />,
     );
-    await screen.findByRole("textbox", { name: `Message ${HALO_SENSE_NAME}` });
+    expect(await screen.findByText(/helps with the app/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Where do I set my fee?" })).toBeInTheDocument();
     (document.activeElement as HTMLElement | null)?.blur();
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -137,16 +146,38 @@ describe("HaloSensePanel", () => {
       />,
     );
     await screen.findByRole("textbox", { name: `Message ${HALO_SENSE_NAME}` });
-    fireEvent.click(screen.getByRole("button", { name: "Where do I set my fee?" }));
+    fireEvent.click(screen.getByRole("button", { name: "What should I post this week?" }));
     fireEvent.click(await screen.findByRole("button", { name: "Add to Ideas" }));
     expect(onAddIdeas).toHaveBeenCalledWith(["Fees", "Water"]);
     expect(askHaloSense).toHaveBeenCalledTimes(1);
     expect(vi.mocked(askHaloSense).mock.calls[0]?.[1]).toMatchObject({ titles: ["Already here"] });
   });
 
-  it("offers three questions for this page and sends the one that is tapped", async () => {
+  it("shows a starting line on an empty board and does not ask", async () => {
+    render(
+      <HaloSensePanel
+        pageName="Social board"
+        pageKey="/dashboard/social"
+        pageKind="content"
+        draft=""
+        token="token"
+        boardCounts={{ thoughts: 0, chosen: 0, making: 0, ready: 0, oldestMakingDays: 0 }}
+        onDraftChange={vi.fn()}
+        onClose={vi.fn()}
+        onOpenPage={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText(/good moment to start one idea/)).toBeInTheDocument();
+    const start = screen.getByRole("button", { name: "Help me start one idea" });
+    expect(start.className).toContain("focus-visible:ring-ring");
+    expect(screen.getByRole("button", { name: "What should I post this week?" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "How often should I post?" })).toBeInTheDocument();
+    expect(askHaloSense).not.toHaveBeenCalled();
+  });
+
+  it("shows a busy board and sends the suggestion that is tapped", async () => {
     vi.mocked(askHaloSense).mockResolvedValue({
-      data: { reply: { kind: "text", text: "Ideas, Chosen, Making, Ready." }, asksLeft: 49, resetsAt: null },
+      data: { reply: { kind: "text", text: "Finish the older one." }, asksLeft: 49, resetsAt: null },
     });
     const onDraftChange = vi.fn();
     render(
@@ -156,17 +187,20 @@ describe("HaloSensePanel", () => {
         pageKind="content"
         draft=""
         token="token"
+        boardCounts={{ thoughts: 1, chosen: 0, making: 2, ready: 0, oldestMakingDays: 9 }}
         onDraftChange={onDraftChange}
         onClose={vi.fn()}
         onOpenPage={vi.fn()}
       />,
     );
-    expect(await screen.findByRole("button", { name: "What are the columns on Social?" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Where are my invoices?" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Where do I set my fee?" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "What are the columns on Social?" }));
-    expect(onDraftChange).toHaveBeenCalledWith("What are the columns on Social?");
-    expect(await screen.findByText("Ideas, Chosen, Making, Ready.")).toBeInTheDocument();
-    expect(askHaloSense).toHaveBeenCalled();
+    expect(
+      await screen.findByText("2 cards are waiting in Making, and the oldest has been there 9 days."),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Help me finish a card in Making" }));
+    expect(screen.getByText("Help me finish a card in Making")).toBeInTheDocument();
+    expect(onDraftChange).not.toHaveBeenCalled();
+    expect(await screen.findByText("Finish the older one.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Help me finish a card in Making" })).not.toBeInTheDocument();
+    expect(askHaloSense).toHaveBeenCalledTimes(1);
   });
 });

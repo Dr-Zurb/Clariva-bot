@@ -1460,7 +1460,7 @@ Interacts with **ARM-10** (payment gate) and **ARM-09** ( `/book` pre-fill): pat
 
 - `key` and a plain `name`
 - `pageKinds` — where it appears. Phase 1 offers nothing on a one-patient page. A skill may also declare `pageKeys`. A skill that names the current page is chosen first. A skill that names pages is not the fallback for other pages of that kind
-- `dataClasses` — what it may read. `one-patient` is refused when the list loads. A class with no provider is refused unless that page handed a summary of the same class. The profile provider returns null when that read fails. The skill still runs, and the audit does not list the profile class
+- `dataClasses` — what it may read. `one-patient` is refused when the list loads. A class with no provider is refused unless that page handed a summary of the same class. The profile provider returns null when that read fails. The skill still runs, and the audit does not list the profile class. The board class works the same way: a failed read is left out, and only a skill that declares `board` receives it
 - `replyKinds` — `text`, `draft`, or `link`. Anything else is replaced with a line that she cannot help with that here
 - `instructions`, `buildPrompt`, and `checkReply`
 
@@ -1477,6 +1477,6 @@ A counted list of titles is its own route. The Social board ask can return that 
 
 ---
 
-**Last Updated:** 2026-11-21  
+**Last Updated:** 2026-11-24  
 **Version:** 1.1.0  
 **See Also:** [`STANDARDS.md`](./STANDARDS.md), [`ARCHITECTURE.md`](../architecture/ARCHITECTURE.md), [`EXTERNAL_SERVICES.md`](../operations/EXTERNAL_SERVICES.md)

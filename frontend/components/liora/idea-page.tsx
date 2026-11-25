@@ -2,26 +2,29 @@
 
 import { createContext, useContext } from "react";
 
+import type { HaloSenseBoardCounts } from "@/components/liora/social-starter";
+
 export interface HaloSenseIdeaBridge {
   titles: string[];
+  counts: HaloSenseBoardCounts;
   add: (titles: string[]) => Promise<void>;
 }
 
-const IdeaPageContext = createContext<(on: boolean) => void>(() => {});
+const IdeaPageContext = createContext<(pageKey: string | null) => void>(() => {});
 const IdeaBridgeContext = createContext<(bridge: HaloSenseIdeaBridge | null) => void>(() => {});
 
-/** The open idea sheet tells the shell to report the idea page. The URL stays on Social. */
+/** The open Social sheet tells the shell which page to report. The URL stays on Social. */
 export function HaloSenseIdeaPageProvider({
   children,
   onChange,
 }: {
   children: React.ReactNode;
-  onChange: (on: boolean) => void;
+  onChange: (pageKey: string | null) => void;
 }): JSX.Element {
   return <IdeaPageContext.Provider value={onChange}>{children}</IdeaPageContext.Provider>;
 }
 
-export function useHaloSenseIdeaPage(): (on: boolean) => void {
+export function useHaloSenseIdeaPage(): (pageKey: string | null) => void {
   return useContext(IdeaPageContext);
 }
 

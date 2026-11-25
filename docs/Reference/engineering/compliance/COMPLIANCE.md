@@ -92,6 +92,7 @@
 - Users may request structured export of their data
 - Export format: JSON or CSV
 - Export includes: appointments, profile data, consent records
+- No doctor data export exists yet. When one is built, it must include Halo Sense notes and the Halo Sense profile.
 - Export excludes: internal logs, security metadata, audit logs (unless required by law)
 
 **Export Process:**
@@ -117,6 +118,18 @@
 - All AI interactions must be logged (without PHI in logs)
 
 **AI Agents:** When integrating external AI services, always check COMPLIANCE.md first and ensure consent mechanisms are in place.
+
+### Halo Sense memory notes
+
+Added 25 Nov 2026. The owner approved the agreement sentences the same day, as written. The phase 8 gate has not passed.
+
+- **Purpose.** A short line the doctor approves about themselves or their social work: audience, languages, goals, how often they post, tone, and topics they like or avoid. Not a patient record. Not anyone's health, including the doctor's own.
+- **Class.** The doctor's own content. A line that names a person, a contact, a private detail the mask would hide, a patient, or anyone's health is refused and is not stored.
+- **What is sent.** The question and the page name go to OpenAI. Notes go only with a skill that declares them. Names and numbers the mask recognises are hidden first. The chat itself is not saved.
+- **Retention.** A note stays until the doctor edits it, deletes it, clears all notes, turns Halo Sense off, or the account is deleted.
+- **Deletion.** Turning Halo Sense off deletes the notes and keeps the profile. Account deletion deletes the notes and the profile. The login cascade also removes the rows.
+- **Audit.** Save, edit, delete, and clear record who, which action, and when. The note text is not in the audit row.
+- **Agreement.** Version `2026-11-25`. Approved by the owner 25 Nov 2026, as written. The doctor agrees again before the next ask. The card says a note is saved only when they approve it.
 
 ---
 

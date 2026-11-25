@@ -155,3 +155,31 @@ export async function scrubPatientPiiFromLogs(
 
   return { scrubbed: true };
 }
+
+interface HaloSenseDeleteClient {
+  from(table: 'liora_notes' | 'liora_profiles'): {
+    delete(): {
+      eq(column: 'doctor_id', id: string): Promise<{ error: { message: string } | null }>;
+    };
+  };
+}
+
+/**
+ * Doctor account deletion. Removes Halo Sense notes and the profile.
+ * Turning Halo Sense off clears notes only. That path is withdrawHaloSense.
+ * A missing table is ignored so this can run before migration 289 is applied.
+ * The note text is never logged.
+ */
+export async function clearHaloSenseAccountData(
+  userId: string,
+  client?: HaloSenseDeleteClient | null
+): Promise<void> {
+  const admin = client === undefined ? getSupabaseAdminClient() : client;
+  if (!admin) return;
+  for (const table of ['liora_notes', 'liora_profiles'] as const) {
+    const { error } = await admin.from(table).delete().eq('doctor_id', userId);
+    if (error && !/does not exist|schema cache/i.test(error.message)) {
+      throw new InternalError('Failed to clear Halo Sense data');
+    }
+  }
+}

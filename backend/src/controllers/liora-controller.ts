@@ -18,6 +18,14 @@ import {
   ideaTitleCountFromQuestion,
 } from '../services/liora/skills/idea-titles';
 import {
+  addHaloSenseNote,
+  clearHaloSenseNotes,
+  deleteHaloSenseNote,
+  editHaloSenseNote,
+  HALO_SENSE_NOTE_LIMIT,
+  listHaloSenseNotes,
+} from '../services/liora/notes';
+import {
   clearHaloSenseProfile,
   getHaloSenseProfile,
   HALO_SENSE_CITY_LIMIT,
@@ -109,6 +117,61 @@ export const lioraProfileUpdate = asyncHandler(async (req: Request, res: Respons
 
 export const lioraProfileClear = asyncHandler(async (req: Request, res: Response) => {
   const data = await clearHaloSenseProfile(doctorId(req));
+  res.status(200).json(successResponse(data, req));
+});
+
+const noteBodySchema = z
+  .object({
+    text: z.string().trim().min(1).max(HALO_SENSE_NOTE_LIMIT),
+  })
+  .strict();
+
+function noteId(req: Request): string {
+  const raw = req.params.id;
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  return z.string().uuid().parse(value);
+}
+
+export const lioraNotes = asyncHandler(async (req: Request, res: Response) => {
+  const data = await listHaloSenseNotes(doctorId(req));
+  res.status(200).json(successResponse(data, req));
+});
+
+export const lioraNoteAdd = asyncHandler(async (req: Request, res: Response) => {
+  const body = noteBodySchema.parse(req.body);
+  const data = await addHaloSenseNote({
+    doctorId: doctorId(req),
+    correlationId: req.correlationId || 'unknown',
+    text: body.text,
+  });
+  res.status(200).json(successResponse(data, req));
+});
+
+export const lioraNoteEdit = asyncHandler(async (req: Request, res: Response) => {
+  const body = noteBodySchema.parse(req.body);
+  const data = await editHaloSenseNote({
+    doctorId: doctorId(req),
+    correlationId: req.correlationId || 'unknown',
+    id: noteId(req),
+    text: body.text,
+  });
+  res.status(200).json(successResponse(data, req));
+});
+
+export const lioraNoteDelete = asyncHandler(async (req: Request, res: Response) => {
+  const data = await deleteHaloSenseNote({
+    doctorId: doctorId(req),
+    correlationId: req.correlationId || 'unknown',
+    id: noteId(req),
+  });
+  res.status(200).json(successResponse(data, req));
+});
+
+export const lioraNotesClear = asyncHandler(async (req: Request, res: Response) => {
+  const data = await clearHaloSenseNotes({
+    doctorId: doctorId(req),
+    correlationId: req.correlationId || 'unknown',
+  });
   res.status(200).json(successResponse(data, req));
 });
 

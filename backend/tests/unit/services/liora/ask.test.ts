@@ -11,7 +11,8 @@ import {
   withdrawHaloSense,
 } from '../../../../src/services/liora/ask';
 import { nextLocalMidnight, practiceDay } from '../../../../src/services/liora/day';
-import { LIORA_NOT_ON_PAGE } from '../../../../src/services/liora/rules';
+import { getOpenAILioraConfig } from '../../../../src/config/openai';
+import { LIORA_CANNOT_HELP, LIORA_NOT_ON_PAGE, type LioraModelCall } from '../../../../src/services/liora/rules';
 import { appHelpSkill } from '../../../../src/services/liora/skills/app-help';
 import { createMemoryLioraStore } from '../../../../src/services/liora/store';
 import { lioraProviders } from '../../../../src/services/liora/registry';
@@ -34,7 +35,7 @@ function harness() {
     now: () => NOW,
     zone: async () => ZONE,
     skills: [appHelpSkill],
-    providers: lioraProviders(),
+    callModel: async (call: LioraModelCall) => callModel(call),
     callModel: async (prompt: string) => callModel(prompt),
     audit: async (metadata: Record<string, unknown>) => {
       audits.push(metadata);
@@ -42,6 +43,7 @@ function harness() {
     enabled: true,
     dailyLimit: 50,
     earlierLimit: 6,
+    patientNames: async () => ({ names: [], cueNames: [], available: true }),
     modelName: 'gpt-4o-mini',
   };
   return { store, callModel, audits, deps };
@@ -137,10 +139,20 @@ describe('Halo Sense ask', () => {
         earlier: [{ role: 'doctor', text: 'ada@clinic.test' }],
       },
       kit.deps
-    );
-    const prompt = kit.callModel.mock.calls[0]?.[0] ?? '';
-    expect(prompt).not.toContain('ada@clinic.test');
-    expect(prompt).not.toContain('9876543210');
+    const call = kit.callModel.mock.calls[0]?.[0];
+    const joined = call?.messages.map((message) => message.content).join('\n') ?? '';
+    expect(call?.messages[0]?.role).toBe('system');
+    expect(call?.temperature).toBe(0.2);
+    expect(call?.maxTokens).toBe(getOpenAILioraConfig().maxTokens);
+    const doctorTurns = call?.messages.filter((message) => message.role === 'user') ?? [];
+    expect(doctorTurns).toHaveLength(1);
+    expect(doctorTurns.every((message) => !message.content.includes('ada@clinic.test'))).toBe(true);
+    expect(doctorTurns.every((message) => !message.content.includes('9876543210'))).toBe(true);
+    expect(joined).not.toContain('ada@clinic.test');
+    expect(joined).not.toContain('9876543210');
+    expect(result.sentAs).toBeDefined();
+    expect(result.sentAs).not.toContain('ada@clinic.test');
+    expect(result.sentAs).not.toContain('9876543210');
     expect(prompt).toContain('[REDACTED_EMAIL]');
     expect(result.reply.kind).toBe('text');
     expect(result.asksLeft).toBe(49);
@@ -201,6 +213,37 @@ describe('Halo Sense ask', () => {
     expect(kit.audits[0]).toMatchObject({ model: 'none', outcome: 'success' });
     expect(JSON.stringify(kit.audits)).not.toContain('fever');
   });
+  it('keeps plain text and refuses an empty reply', async () => {
+    const plain = await askHaloSense(
+      { doctorId: 'doctor-a', correlationId: 'c1', question: 'hello', pageKey: '/dashboard/settings' },
+      {
+        ...kit.deps,
+        callModel: async () => ({ text: 'Hello from the board.', tokensSent: 1, tokensReceived: 1 }),
+      }
+    );
+    expect(plain.reply).toEqual({ kind: 'text', text: 'Hello from the board.' });
+
+    const empty = await askHaloSense(
+      { doctorId: 'doctor-a', correlationId: 'c2', question: 'hello again', pageKey: '/dashboard/settings' },
+      {
+        ...kit.deps,
+        callModel: async () => ({ text: '   ', tokensSent: 1, tokensReceived: 0 }),
+      }
+    );
+    expect(empty.reply).toEqual({ kind: 'text', text: LIORA_CANNOT_HELP });
+  });
+
+  it('passes a looser token cap when the skill declares one', async () => {
+    await askHaloSense(
+      { doctorId: 'doctor-a', correlationId: 'c1', question: 'hello', pageKey: '/dashboard/settings' },
+      {
+        ...kit.deps,
+        skills: [{ ...appHelpSkill, temperature: 0.7, maxTokens: 700 }],
+      }
+    );
+    expect(kit.callModel.mock.calls[0]?.[0]).toMatchObject({ temperature: 0.7, maxTokens: 700 });
+  });
+
 
   it('drops a draft the skill did not declare', async () => {
     const result = await askHaloSense(

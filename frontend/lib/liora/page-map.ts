@@ -80,6 +80,7 @@ export const HALO_SENSE_PAGES: readonly HaloSensePage[] = [
   { pattern: "/dashboard/settings/payments", name: "Payments", kind: "app" },
   { pattern: "/dashboard/social", name: "Social board", kind: "content" },
   { pattern: "/dashboard/social/idea", name: "Idea", kind: "content" },
+  { pattern: "/dashboard/social/making", name: "Making card", kind: "content" },
   { pattern: "/dashboard/insights", name: "Insights", kind: "counts" },
   { pattern: "/dashboard/opd-today", name: "OPD", kind: "patient-list" },
   { pattern: "/dashboard/appointments", name: "Appointments", kind: "patient-list" },

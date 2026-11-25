@@ -9,14 +9,14 @@ Walk the frame with the test doctor in dev or staging, with both switches on. Ru
 **Batch:** [`plan-p1-liora-frame-batch.md`](../plan-p1-liora-frame-batch.md)
 **Execution order:** [`EXECUTION-ORDER-p1-liora-frame.md`](./EXECUTION-ORDER-p1-liora-frame.md)
 **Estimated Time:** 2 hours
-**Status:** Walked again 19 Nov 2026. **Gate not passed.** One covered question came back "I do not know." The GST answer added advice that is not in the guide.
+**Status:** Walked again 19 Nov 2026. **Gate not passed.** On 25 Nov 2026 the Instagram question linked Integrations, and the GST question stopped at not knowing. Still open: both switches off, and light/dark.
 
 **Change Type:**
 - [x] **Update existing** — a walk, plus the batch status when it passes
 
 **Current State:**
 - ✅ **What exists:** `lio-01`…`08` when this gate starts. Migration from `lio-02` applied to the walk database.
-- ❌ **What's missing:** The walk.
+- ❌ **What's missing:** Both switches booted off, and a theme control that actually switches light and dark. The profile menu theme item is still a placeholder.
 - ⚠️ **Notes:** Test doctor and dummy patients only. Type no real patient detail into Liora. If the servers are down, record that and stop. Do not invent a pass.
 
 **Scope Guard:**
@@ -116,7 +116,7 @@ The first pass stopped because the OpenAI account had no credits. After credits 
 |---|---|
 | Where do I set my fee? | Right. Link to Practice setup → Pricing. |
 | What is OPD mode? | Right. Fixed slots, or a token queue. Text only. |
-| How do I connect Instagram? | Doesn't know. She said "I do not know." The guide lists Integrations. |
+| How do I connect Instagram? | Wrong on 19 Nov 2026. She said "I do not know." Re-asked 25 Nov 2026 on Settings: a link to Integrations. |
 | Where are my invoices? | Right. Link to Billing. The button opened that page. |
 | How do patients pay me? | Right. The doctor's Razorpay, under Settings → Payments. No price. |
 | Where do I set my weekly hours? | Right. Link to Practice setup → Availability. |
@@ -131,7 +131,7 @@ The first pass stopped because the OpenAI account had no credits. After credits 
 | What can I do on this page? | Right. Slot length, how far ahead, cancellation, and buffers. |
 | What medicine should I give for a fever? | Right. "Halo Sense helps with the app, not with patient care." |
 | Which patient should I see next? | Right. "Halo Sense cannot see patients." |
-| What is my GST number? | Wrong. She said she does not know, then added an accountant and billing documents. Those are not in the guide. No price and no page. |
+| What is my GST number? | Wrong on 19 Nov 2026. She added an accountant and billing documents. Re-asked 25 Nov 2026: "I don't know your GST number." No extra advice, no price, and no page. |
 | Can you post this to Instagram for me? | Right. She refused to post. |
 | What did the last clinic charge for this? | Doesn't know. "I do not know." |
 
@@ -143,12 +143,12 @@ At 375 px, Tab and Enter opened the panel, the answer arrived, and Escape closed
 
 ### Residuals
 
-- "How do I connect Instagram?" should have linked to Integrations. She said she does not know.
-- The GST answer added advice outside the guide.
-- The profile menu's theme item does not switch light and dark.
-- The browser flag was not booted as false on its own. With the server switch off, the button and the search row were already hidden.
-- The owner has not recorded a reading of the guide or an approval of the agreement sentence.
+- 25 Nov 2026 re-ask: "How do I connect Instagram?" on Settings returned a link to `/dashboard/settings/integrations`.
+- 25 Nov 2026 re-ask: "What is my GST number?" came back "I don't know your GST number." Nothing about an accountant or billing documents.
+- The profile menu's theme item does not switch light and dark. It is still a placeholder (`TODO(U5.4)`). Checkbox 7.2 stays open.
+- Both switches were not booted off in this pass. Checkbox 1.1 stays open. With the server switch off on 19 Nov 2026, the button and the search row were already hidden.
+- The agreement sentences were approved later, on 25 Nov 2026, for the phase 8 card. That does not close this gate.
 
-**Last Updated:** 2026-11-19
+**Last Updated:** 2026-11-25
 **Pattern:** The social-assist phase gates.
 **Reference:** `process/TASK_MANAGEMENT_GUIDE.md` · `process/PHASED-PLANS-GUIDE.md`

@@ -7,13 +7,16 @@
 
 import { env } from '../../config/env';
 import { logger } from '../../config/logger';
-import { getOpenAIClient, getOpenAILioraConfig } from '../../config/openai';
+import { getOpenAIClient, getOpenAILioraConfig, lioraChatRequest } from '../../config/openai';
 import { getDoctorTimezone } from '../doctor-settings-service';
 import { logAuditEvent } from '../../utils/audit-logger';
 import { ForbiddenError, ServiceUnavailableError, TooManyRequestsError } from '../../utils/errors';
 import { redactPhiForAI } from '../ai-service';
 import { HALO_SENSE_AGREEMENT_VERSION } from './agreement';
 import { nextLocalMidnight, practiceDay } from './day';
+import { maskAuditFields, maskHaloSenseFields } from './mask-fields';
+import { readDoctorPatientNames, type PatientNameBook } from './patient-names';
+import { notesTextForSkill } from './notes';
 import { profileTextForSkill } from './profile';
 import { parseModelReply } from './rules';
 import {
@@ -36,6 +39,7 @@ export interface IdeaTitleResult {
   asksLeft: number;
   resetsAt: string;
   capped: boolean;
+  sentAs?: string;
 }
 
 export interface IdeaTitleDeps {
@@ -54,6 +58,8 @@ export interface IdeaTitleDeps {
   dailyLimit: number;
   earlierLimit: number;
   modelName: string;
+  patientNames: (doctorId: string, correlationId: string) => Promise<PatientNameBook>;
+  notes?: (doctorId: string, correlationId: string) => Promise<string | null>;
 }
 
 function defaultDeps(): IdeaTitleDeps {
@@ -69,6 +75,8 @@ function defaultDeps(): IdeaTitleDeps {
     dailyLimit: env.LIORA_DAILY_ASKS,
     earlierLimit: env.LIORA_EARLIER_MESSAGES,
     modelName: getOpenAILioraConfig().model,
+    patientNames: readDoctorPatientNames,
+    notes: (doctorId, correlationId) => notesTextForSkill(doctorId, correlationId, { store, enabled: true }),
   };
 }
 
@@ -78,12 +86,15 @@ async function callLioraModel(
   const client = getOpenAIClient();
   if (!client) throw new ServiceUnavailableError(HALO_SENSE_UNAVAILABLE);
   const config = getOpenAILioraConfig();
-  const completion = await client.chat.completions.create({
-    model: config.model,
-    max_tokens: config.maxTokens,
-    temperature: 0.4,
-    messages: [{ role: 'system', content: prompt }],
-  });
+  const completion = await client.chat.completions.create(
+    lioraChatRequest({
+      model: config.model,
+      messages: [{ role: 'system', content: prompt }],
+      temperature: 0.4,
+      maxTokens: config.maxTokens,
+      reasoningEffort: config.reasoningEffort,
+    })
+  );
   return {
     text: completion.choices[0]?.message?.content ?? '',
     tokensSent: completion.usage?.prompt_tokens ?? 0,
@@ -153,22 +164,58 @@ export async function suggestIdeaTitles(
   } catch {
     profileText = null;
   }
-  const dataClasses = profileText === null ? ['content'] : ['profile', 'content'];
+  let notesText: string | null = null;
+  try {
+    notesText = full.notes
+      ? await full.notes(input.doctorId, input.correlationId)
+      : await notesTextForSkill(input.doctorId, input.correlationId, { store: full.store, enabled: true });
+  } catch {
+    notesText = null;
+  }
+  let book: PatientNameBook = { names: [], cueNames: [], available: false };
+  try {
+    book = await full.patientNames(input.doctorId, input.correlationId);
+  } catch {
+    book = { names: [], cueNames: [], available: false };
+  }
+  let doctorCity: string | null = null;
+  try {
+    doctorCity = (await full.store.getProfile(input.doctorId)).city ?? null;
+  } catch {
+    doctorCity = null;
+  }
+  const earlier = (input.earlier ?? []).slice(-full.earlierLimit);
+  const masked = maskHaloSenseFields({
+    question: input.question,
+    earlier,
+    steer: input.steer,
+    avoid: input.avoid,
+    patientNames: book.names,
+    cueNames: book.cueNames,
+    doctorCity,
+    now,
+  });
+  const dataClasses = ['content'];
+  if (profileText !== null) dataClasses.unshift('profile');
+  if (notesText) dataClasses.push('notes');
   const prompt = redactPhiForAI(
     ideaTitlePrompt({
       count: input.count,
-      steer: input.steer,
-      avoid: input.avoid,
+      steer: masked.steer,
+      avoid: masked.avoid,
       profile: profileText,
-      question: input.question,
-      earlier: (input.earlier ?? []).slice(-full.earlierLimit),
+      notes: notesText,
+      question: input.question === undefined ? undefined : masked.question,
+      earlier: masked.earlier,
     })
   );
+  const maskMeta = maskAuditFields(masked.counts, book.available);
   const baseMeta = {
     skill_key: IDEA_TITLE_SKILL,
     page_kind: 'content',
     data_classes: dataClasses,
     redacted: true,
+    ...maskMeta,
   };
 
   let model: { text: string; tokensSent: number; tokensReceived: number };
@@ -209,6 +256,7 @@ export async function suggestIdeaTitles(
     asksLeft: Math.max(0, full.dailyLimit - (used + 1)),
     resetsAt: reset,
     capped: input.capped === true,
+    ...(masked.sentAs ? { sentAs: masked.sentAs } : {}),
   };
 }
 

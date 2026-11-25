@@ -63,6 +63,7 @@ The panel from `lio-01` sends the question and shows the answer. On first use sh
 - [ ] 4.1 When five or fewer asks are left today, a quiet line shows the number
 - [ ] 4.2 Over the limit, a plain line says when it resets, and the box is off
 - [ ] 4.3 A failure shows a plain line with **Try again**. The typed text is kept
+  - Revised 25 Nov 2026: a sent message moves into the chat at once and the box clears. On a failure or **Stop**, the message stays in the chat with **Try again**, so the words are still kept. Any sent message can be edited and resent; what came after it is dropped.
 - [ ] 4.4 If the server switch is off, there is no button and no palette row
 
 ### 5. The conversation

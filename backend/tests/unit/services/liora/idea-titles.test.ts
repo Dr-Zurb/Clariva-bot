@@ -35,6 +35,7 @@ function harness() {
     enabled: true,
     dailyLimit: 50,
     modelName: 'gpt-4o-mini',
+    patientNames: async () => ({ names: [], cueNames: [], available: true }),
   };
   return { store, callModel, audits, deps };
 }

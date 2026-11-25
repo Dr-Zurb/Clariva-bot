@@ -876,7 +876,7 @@ No route stores or logs the question or the answer.
   "data": {
     "enabled": true,
     "agreed": false,
-    "agreementVersion": "2026-11-18",
+    "agreementVersion": "2026-11-25",
     "asksLeft": 50,
     "asksLimit": 50,
     "resetsAt": "2026-11-18T18:30:00.000Z",
@@ -892,15 +892,55 @@ No route stores or logs the question or the answer.
 Empty body. Records the current wording version.
 
 ```json
-{ "success": true, "data": { "agreed": true, "agreementVersion": "2026-11-18" } }
+{ "success": true, "data": { "agreed": true, "agreementVersion": "2026-11-25" } }
 ```
 
 ### `DELETE /api/v1/liora/agreement`
 
-Records that the doctor turned her off. The next ask is refused until they agree again.
+Records that the doctor turned her off. The notes are deleted. The profile stays. The next ask is refused until they agree again.
 
 ```json
 { "success": true, "data": { "agreed": false } }
+```
+
+### `GET /api/v1/liora/notes`
+
+Doctor only. Desk and editor are refused. The switch applies. Agreement is not required, so a doctor can always see and clear notes.
+
+```json
+{ "success": true, "data": { "notes": [{ "id": "uuid", "text": "I post twice a week", "updatedAt": "2026-11-25T12:00:00.000Z" }] } }
+```
+
+### `POST /api/v1/liora/notes`
+
+```json
+{ "text": "I post twice a week" }
+```
+
+`text` is 1–160 characters. The doctor must have agreed to the current wording. A line the mask would change, a line about a patient, or a line about anyone's health is refused and is not stored. At most 20 notes.
+
+```json
+{ "success": true, "data": { "note": { "id": "uuid", "text": "I post twice a week", "updatedAt": "2026-11-25T12:00:00.000Z" } } }
+```
+
+### `PATCH /api/v1/liora/notes/:id`
+
+Same body and same checks as create. Another doctor's id is not found.
+
+### `DELETE /api/v1/liora/notes/:id`
+
+Deletes one note. Agreement is not required.
+
+```json
+{ "success": true, "data": { "deleted": true } }
+```
+
+### `DELETE /api/v1/liora/notes`
+
+Deletes every note for this doctor. Agreement is not required. The profile stays.
+
+```json
+{ "success": true, "data": { "cleared": true } }
 ```
 
 ### `POST /api/v1/liora/ask`
@@ -915,6 +955,8 @@ Records that the doctor turned her off. The next ask is refused until they agree
 ```
 
 `question` is 1–2000 characters. `pageKey` is a key from the server page list. `pageSummary` is optional and at most 500 characters. `earlier` is at most 20 messages; the server sends only the configured count (default 6). Each message `text` is at most 2000 characters. `role` is `doctor` or `assistant`. `titles` is optional, at most 40 strings, each at most 200 characters. On the Social board those are titles already in Ideas.
+
+The model receives the instructions first, then each earlier line as its own turn, then the question. Every line is masked, then redacted, before it is sent. The mask hides a person, a contact, a place smaller than the doctor's city, an exact date, and an ID. Age, sex, and the condition stay. When a rare-list condition is in the line, the age becomes a ten-year band and a place smaller than the doctor's city is dropped. The doctor's city stays. If the line named a smaller place, that place is replaced by the city.
 
 A one-patient page key, including an unknown key, returns 403 `Halo Sense is not on this page.` before the switch, the agreement, and the model. No agreement, or an older wording version, returns 403 `Agree before asking Halo Sense.` Over the daily limit returns 429 with the reset time, and nothing is sent to the model. A model failure returns 503 `Halo Sense could not answer just now.` That ask is counted. An ask that never reaches the model is not counted.
 
@@ -934,9 +976,15 @@ A one-patient page key, including an unknown key, returns 403 `Halo Sense is not
 }
 ```
 
+`sentAs` is present only when the question that was sent differs from what the doctor typed. It is that masked question, and it goes back only on this response. It is omitted when nothing in the question was masked. It is not stored and not written to the audit. The audit records counts (`mask_person`, `mask_contact`, `mask_email`, `mask_place`, `mask_date`, `mask_id`, `mask_handle`, `mask_link`, `mask_rare`) and `mask_list_ready`. The count keys do not use the words name or phone, so the audit writer can store them. Never a name, a number, or the masked text.
+
 `reply.kind` is `text`, `draft`, `link`, or `titles`. A draft also has `draft`. A link also has `pageKey` and `pageName`. A reply outside the skill's kinds comes back as text: `Halo Sense cannot help with that here.`
 
-On the Social board, a question that asks for post titles returns `kind: "titles"` and a `titles` array. One reply holds at most 20 titles. Asking for more returns 20, and `text` says another ask can do the rest. An unnamed count is 5. A question about the app, including where Ideas is, stays app help. The open idea sheet stays a note draft. This reply does not create a card.
+The coach and the writing skill may also add `note`: one short line, at most 160 characters, about the doctor or their social work. It is a question, not a save. The panel shows it as "Remember this?" Yes saves it through the notes route. Edit changes the line, then saves. No drops it. A line about a patient, a line about anyone's health, a line the mask would change, a line already saved, or a line already marked `Proposed:` in this conversation is left off the reply. The reply text still comes back. The proposed line is not stored and not written to the audit. App help, the idea note, and the title list do not propose a note.
+
+On an open Making or Ready card, one ask returns one reply. A Reel draft may also include `hook` (one line) and `checks` (medical-fact sentences). A Post draft has `draft` and no `hook`. A Story returns text `Not yet.` and does not call the model. **Check this** is `checks`. Insert uses `hook` or `draft` only. A caption over 2200 characters, or an empty caption, comes back as text. The idea-note draft still clips at 2000 characters. A draft that contains a never-list phrase, or a line from the profile's will-not-claim list, is not offered: the reply is text that says why.
+
+On the Social board, the default skill is the coach. She talks about the board and about posting. An app question is still answered from the guide, with a link to a page on the list. She does not invent a page, a setting, a price, or a feature. A question that asks for post titles returns `kind: "titles"` and a `titles` array. One reply holds at most 20 titles. Asking for more returns 20, and `text` says another ask can do the rest. An unnamed count is 5. The open idea sheet stays a note draft. Other pages stay on app help. This reply does not create a card.
 
 ### `POST /api/v1/liora/idea-titles`
 
@@ -960,7 +1008,7 @@ A counted list of idea titles. The same switch, agreement, and daily limit as an
 }
 ```
 
-A care question in the steer returns 403 `Halo Sense helps with the app, not with patient care.` and is not counted. A failed profile read still returns titles. Over the daily limit returns 429 and nothing is sent to the model. A model failure returns 503 `Halo Sense could not answer just now.` That ask is counted.
+`sentAs` follows the same rule as an ask. On this route it is the masked question, or the masked steer when the request has no question. The profile text is not masked. A care question in the steer returns 403 `Halo Sense helps with the app, not with patient care.` and is not counted. A failed profile read still returns titles. Over the daily limit returns 429 and nothing is sent to the model. A model failure returns 503 `Halo Sense could not answer just now.` That ask is counted.
 
 ### `GET /api/v1/liora/profile`
 
@@ -996,7 +1044,7 @@ Clears city, languages, and claims. Specialty stays. The response is the same sh
 
 ## 📝 Version
 
-**Last Updated:** 2026-11-21  
+**Last Updated:** 2026-11-24  
 **Version:** 1.2.0
 
 ---

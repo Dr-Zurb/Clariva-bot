@@ -8,8 +8,8 @@ import { getHaloSenseStatus } from "@/lib/liora/api";
  * The server switch. Hidden until the status call says she is on.
  * A failed call stays off. The question is never logged.
  */
-export function useHaloSenseServer(token: string, browserOn: boolean): boolean {
-  const [enabled, setEnabled] = useState(false);
+export function useHaloSenseServer(token: string, browserOn: boolean): boolean | null {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (!browserOn || !token) {

@@ -10,8 +10,8 @@ vi.mock("@/lib/liora/enabled", () => ({
   isHaloSenseEnabled: () => enabled.current,
 }));
 
-function Harness({ path }: { path: string }) {
-  const halo = useHaloSensePanel(path);
+function Harness({ path, serverOn = true }: { path: string; serverOn?: boolean | null }) {
+  const halo = useHaloSensePanel(path, serverOn);
   return (
     <div>
       <span data-testid="open">{String(halo.open)}</span>
@@ -52,6 +52,25 @@ describe("useHaloSensePanel", () => {
 
     expect(screen.getByTestId("open")).toHaveTextContent("false");
     expect(screen.getByTestId("draft")).toHaveTextContent("");
+    expect(window.localStorage.getItem(HALO_SENSE_OPEN_KEY)).toBe("false");
+  });
+
+  it("keeps an open panel while the server switch is still loading", () => {
+    window.localStorage.setItem(HALO_SENSE_OPEN_KEY, "true");
+    const { rerender } = render(<Harness path="/dashboard/social" serverOn={null} />);
+    expect(screen.getByTestId("open")).toHaveTextContent("false");
+    expect(window.localStorage.getItem(HALO_SENSE_OPEN_KEY)).toBe("true");
+
+    rerender(<Harness path="/dashboard/social" serverOn={true} />);
+
+    expect(screen.getByTestId("open")).toHaveTextContent("true");
+    expect(window.localStorage.getItem(HALO_SENSE_OPEN_KEY)).toBe("true");
+  });
+
+  it("forgets the open panel when the server switch is off", () => {
+    window.localStorage.setItem(HALO_SENSE_OPEN_KEY, "true");
+    render(<Harness path="/dashboard/social" serverOn={false} />);
+    expect(screen.getByTestId("open")).toHaveTextContent("false");
     expect(window.localStorage.getItem(HALO_SENSE_OPEN_KEY)).toBe("false");
   });
 

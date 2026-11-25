@@ -10,6 +10,11 @@ import {
   lioraAgree,
   lioraAsk,
   lioraIdeaTitles,
+  lioraNoteAdd,
+  lioraNoteDelete,
+  lioraNoteEdit,
+  lioraNotes,
+  lioraNotesClear,
   lioraProfile,
   lioraProfileClear,
   lioraProfileUpdate,
@@ -27,6 +32,11 @@ router.delete('/agreement', authenticateToken, lioraWithdraw);
 router.get('/profile', authenticateToken, lioraProfile);
 router.patch('/profile', authenticateToken, lioraProfileUpdate);
 router.delete('/profile', authenticateToken, lioraProfileClear);
+router.get('/notes', authenticateToken, lioraNotes);
+router.post('/notes', authenticateToken, lioraNoteAdd);
+router.delete('/notes', authenticateToken, lioraNotesClear);
+router.patch('/notes/:id', authenticateToken, lioraNoteEdit);
+router.delete('/notes/:id', authenticateToken, lioraNoteDelete);
 router.post('/idea-titles', authenticateToken, lioraAskLimiter, lioraIdeaTitles);
 router.post('/ask', authenticateToken, lioraAskLimiter, lioraAsk);
 

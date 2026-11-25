@@ -44,7 +44,7 @@ Inherit LI-1…18 from the product plan.
 - [ ] Audit rows and usage rows hold no words. Server logs and the browser console hold no words.
 - [ ] A test adds a skill in one file, without changing a core file.
 
-Walked again 19 Nov 2026. The gate stays open. Details are in [`task-lio-09-phase-1-gate.md`](./Tasks/task-lio-09-phase-1-gate.md).
+Walked again 19 Nov 2026. The gate stays open. On 25 Nov 2026 the Instagram and GST replies were re-asked and are right. Both switches off, and light/dark, are still open. Details are in [`task-lio-09-phase-1-gate.md`](./Tasks/task-lio-09-phase-1-gate.md).
 
 ---
 

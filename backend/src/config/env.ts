@@ -963,8 +963,16 @@ const envSchema = z.object({
     .default('false')
     .transform((v) => v === 'true' || v === '1'),
 
-  /** Halo Sense model. Not the reply-tier OPENAI_MODEL. */
+  /** Halo Sense model. Not the reply-tier OPENAI_MODEL. Default stays until an environment sets it. */
   OPENAI_LIORA_MODEL: z.string().default('gpt-4o-mini'),
+
+  /**
+   * Reasoning effort for a GPT-5 or GPT-6 Halo Sense model.
+   * Ignored for older models. gpt-6.2-sol rejects "none".
+   */
+  OPENAI_LIORA_REASONING_EFFORT: z
+    .enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh'])
+    .default('low'),
 
   /** Max completion tokens for one Halo Sense reply. */
   OPENAI_LIORA_MAX_TOKENS: z

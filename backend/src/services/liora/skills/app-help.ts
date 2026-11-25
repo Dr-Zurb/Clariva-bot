@@ -45,18 +45,7 @@ export const appHelpSkill: LioraSkill = {
   },
   buildPrompt(input: LioraTurnInput): string {
     const guide = (input.data.app ?? '').slice(0, APP_HELP_SLICE);
-    const earlier = input.earlier
-      .map((message) => `${message.role}: ${message.text}`)
-      .join('\n');
-    return [
-      `Page: ${input.pageName} (${input.pageKey}, ${input.pageKind})`,
-      'Guide:',
-      guide,
-      earlier ? `Earlier:\n${earlier}` : '',
-      `Question: ${input.question}`,
-    ]
-      .filter((part) => part.length > 0)
-      .join('\n');
+    return [`Page: ${input.pageName} (${input.pageKey}, ${input.pageKind})`, 'Guide:', guide].join('\n');
   },
   checkReply(raw: unknown): LioraReply | null {
     if (!raw || typeof raw !== 'object') return null;

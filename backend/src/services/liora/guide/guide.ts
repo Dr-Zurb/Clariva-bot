@@ -27,7 +27,7 @@ export interface GuideEntry {
 const GLOSSARY = [
   'Terms.',
   'OPD is today\'s clinic session.',
-  'A slot is a booked time.',
+  'A slot is a booked time. Slot length is set on Booking rules.',
   'A queue is patients in order, without a fixed clock time.',
   'A walk-in comes without booking ahead.',
   'A follow-up is a later visit.',
@@ -242,6 +242,15 @@ const extras: Record<
     settings: [],
     offered: true,
   },
+  '/dashboard/social/making': {
+    about: 'Making card is an open card in Making or Ready. Halo Sense can draft a hook or a caption into the field the doctor is on. She does not post the card.',
+    reach: 'Social board, open a card in Making or Ready.',
+    settings: [
+      { label: 'Hook', changes: 'The first line of a Reel.' },
+      { label: 'Caption', changes: 'The words under a Post or a Reel.' },
+    ],
+    offered: true,
+  },
   '/dashboard/insights': {
     about: 'Insights is the practice\'s counts. Halo Sense can explain the page. She cannot see the numbers.',
     reach: 'Sidebar, Insights.',
@@ -311,6 +320,13 @@ const extras: Record<
   },
 };
 
+function coverLine(about: string): string {
+  const dot = about.indexOf('. ');
+  const sentence = (dot === -1 ? about : about.slice(0, dot + 1)).trim();
+  if (sentence.length <= 140) return sentence;
+  return `${sentence.slice(0, 137).trimEnd()}...`;
+}
+
 function formatEntry(entry: GuideEntry): string {
   const settings = entry.settings.map((setting) => `- ${setting.label}: ${setting.changes}`).join('\n');
   const offer = entry.offered ? '' : `\nNot offered today. ${entry.note ?? ''}`.trimEnd();
@@ -330,7 +346,7 @@ export const GUIDE: readonly GuideEntry[] = LIORA_PAGES.map((page) => {
 export function guideSlice(pageKey: string): string {
   const entry = GUIDE.find((item) => item.pageKey === pageKey);
   const current = entry ? formatEntry(entry) : 'This page is not in the guide.';
-  const index = GUIDE.map((item) => `${item.name} — ${item.pageKey}`).join('\n');
+  const index = GUIDE.map((item) => `${item.name} — ${item.pageKey} — ${coverLine(item.about)}`).join('\n');
   const head = `${GLOSSARY}\n\nCurrent page\n${current}`;
   const tail = `\n\nAll pages\n${index}`;
   if (head.length + tail.length <= GUIDE_SLICE_LIMIT) return head + tail;

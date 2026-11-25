@@ -8,6 +8,8 @@ import {
   getOpenAIConfig,
   getOpenAIIntentClassifyConfig,
   isGpt56Family,
+  lioraChatRequest,
+  lioraReasoningModel,
   replyPromptCacheParams,
 } from '../../../src/config/openai';
 
@@ -62,6 +64,47 @@ describe('explicit prompt cache helpers', () => {
       text: 'stable',
       prompt_cache_breakpoint: { mode: 'explicit' },
     });
+  });
+});
+
+describe('Halo Sense chat body', () => {
+  const messages = [{ role: 'user' as const, content: 'hi' }];
+
+  it('keeps temperature for the older default model', () => {
+    expect(lioraReasoningModel('gpt-4o-mini')).toBe(false);
+    expect(
+      lioraChatRequest({
+        model: 'gpt-4o-mini',
+        messages,
+        temperature: 0.2,
+        maxTokens: 400,
+        reasoningEffort: 'low',
+      })
+    ).toEqual({
+      model: 'gpt-4o-mini',
+      messages,
+      temperature: 0.2,
+      max_tokens: 400,
+    });
+  });
+
+  it('sends low effort and no temperature for gpt-6.2-sol', () => {
+    expect(lioraReasoningModel('gpt-6.2-sol')).toBe(true);
+    const body = lioraChatRequest({
+      model: 'gpt-6.2-sol',
+      messages,
+      temperature: 0.7,
+      maxTokens: 700,
+      reasoningEffort: 'low',
+    });
+    expect(body).toEqual({
+      model: 'gpt-6.2-sol',
+      messages,
+      reasoning_effort: 'low',
+      max_completion_tokens: 700,
+    });
+    expect(body).not.toHaveProperty('temperature');
+    expect(body).not.toHaveProperty('max_tokens');
   });
 });
 

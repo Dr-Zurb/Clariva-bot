@@ -102,10 +102,10 @@ function DashboardShellInner({
   const [paletteOpen, setPaletteOpen] = useState(false);
   const router = useRouter();
   const serverOn = useHaloSenseServer(token ?? "", isHaloSenseEnabled());
-  const [onIdea, setOnIdea] = useState(false);
+  const [sheetPage, setSheetPage] = useState<string | null>(null);
   const [ideaBridge, setIdeaBridge] = useState<HaloSenseIdeaBridge | null>(null);
-  const ideaOpen = onIdea && (pathname?.startsWith("/dashboard/social") ?? false);
-  const haloSense = useHaloSensePanel(ideaOpen ? "/dashboard/social/idea" : pathname, serverOn);
+  const onSocial = pathname?.startsWith("/dashboard/social") ?? false;
+  const haloSense = useHaloSensePanel(onSocial && sheetPage ? sheetPage : pathname, serverOn);
 
   const openHaloSenseFromSearch = useCallback((text: string) => {
     const nodes = document.querySelectorAll<HTMLElement>(
@@ -186,7 +186,7 @@ function DashboardShellInner({
 
   return (
     <HaloSenseHandoffProvider>
-    <HaloSenseIdeaPageProvider onChange={setOnIdea}>
+    <HaloSenseIdeaPageProvider onChange={setSheetPage}>
     <HaloSenseIdeaBridgeProvider onChange={setIdeaBridge}>
     <div
       id={DASHBOARD_SHELL_ID}
@@ -255,6 +255,7 @@ function DashboardShellInner({
             onOpenPage={(key) => router.push(key)}
             ideaTitles={haloSense.pageKey === "/dashboard/social" ? ideaBridge?.titles : undefined}
             onAddIdeas={ideaBridge?.add}
+            boardCounts={haloSense.pageKey === "/dashboard/social" ? ideaBridge?.counts : undefined}
           />
         ) : null}
       </div>

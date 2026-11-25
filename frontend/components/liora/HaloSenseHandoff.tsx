@@ -19,6 +19,7 @@ const EMPTY: HandoffView = { summary: null, fieldLabel: null };
 interface HandoffApi {
   view: HandoffView;
   fieldRef: React.MutableRefObject<HaloSenseFieldOffer | null>;
+  fieldsRef: React.MutableRefObject<HaloSenseFieldOffer[]>;
   setView: (next: HandoffView) => void;
 }
 
@@ -26,8 +27,9 @@ const HaloSenseHandoffContext = createContext<HandoffApi | null>(null);
 
 export function HaloSenseHandoffProvider({ children }: { children: React.ReactNode }) {
   const fieldRef = useRef<HaloSenseFieldOffer | null>(null);
+  const fieldsRef = useRef<HaloSenseFieldOffer[]>([]);
   const [view, setView] = useState<HandoffView>(EMPTY);
-  const value = useMemo(() => ({ view, fieldRef, setView }), [view]);
+  const value = useMemo(() => ({ view, fieldRef, fieldsRef, setView }), [view]);
   return <HaloSenseHandoffContext.Provider value={value}>{children}</HaloSenseHandoffContext.Provider>;
 }
 
@@ -37,10 +39,15 @@ export function useHaloSenseHandoffAvailable(): boolean {
 
 export function useHaloSenseHandoffState(): HandoffView & {
   readField: () => HaloSenseFieldOffer | null;
+  readFields: () => HaloSenseFieldOffer[];
 } {
   const ctx = useContext(HaloSenseHandoffContext);
-  if (!ctx) return { ...EMPTY, readField: () => null };
-  return { ...ctx.view, readField: () => ctx.fieldRef.current };
+  if (!ctx) return { ...EMPTY, readField: () => null, readFields: () => [] };
+  return {
+    ...ctx.view,
+    readField: () => ctx.fieldRef.current,
+    readFields: () => ctx.fieldsRef.current,
+  };
 }
 
 /**
@@ -56,17 +63,20 @@ export function useHaloSenseHandoff(kind: HaloSensePageKind, offer: HaloSenseHan
   if (!ctx) {
     throw new Error("Halo Sense handoff is only available in the dashboard.");
   }
-  ctx.fieldRef.current = offer?.field ?? null;
+  const fields = offer?.fields ?? (offer?.field ? [offer.field] : []);
+  ctx.fieldRef.current = offer?.field ?? fields[0] ?? null;
+  ctx.fieldsRef.current = fields;
   const summary = offer?.summary ?? null;
-  const fieldLabel = offer?.field?.label ?? null;
-  const { setView, fieldRef } = ctx;
+  const fieldLabel = ctx.fieldRef.current?.label ?? null;
+  const { setView, fieldRef, fieldsRef } = ctx;
   useEffect(() => {
     setView({ summary, fieldLabel });
   }, [setView, summary, fieldLabel]);
   useEffect(() => {
     return () => {
       fieldRef.current = null;
+      fieldsRef.current = [];
       setView(EMPTY);
     };
-  }, [fieldRef, setView]);
+  }, [fieldRef, fieldsRef, setView]);
 }

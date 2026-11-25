@@ -14,6 +14,8 @@ const api = vi.hoisted(() => ({
   agreeHaloSense: vi.fn(),
   withdrawHaloSense: vi.fn(),
   askHaloSense: vi.fn(),
+  addHaloSenseNote: vi.fn(),
+  HALO_SENSE_NOTE_LIMIT: 160,
 }));
 
 vi.mock("@/lib/liora/api", () => api);
@@ -74,6 +76,7 @@ describe("Halo Sense talks", () => {
     api.agreeHaloSense.mockReset();
     api.withdrawHaloSense.mockReset();
     api.askHaloSense.mockReset();
+    api.addHaloSenseNote.mockReset();
     api.getHaloSenseStatus.mockResolvedValue(status());
     api.agreeHaloSense.mockResolvedValue({ data: { agreed: true, agreementVersion: "2026-11-18" } });
     api.withdrawHaloSense.mockResolvedValue({ data: { agreed: false } });
@@ -168,33 +171,135 @@ describe("Halo Sense talks", () => {
     expect(api.askHaloSense).not.toHaveBeenCalled();
   });
 
-  it("keeps the typed text when the ask fails", async () => {
+  it("keeps the typed text in the chat when the ask fails, and Try again sends it once", async () => {
     api.getHaloSenseStatus.mockResolvedValue(status({ agreed: true }));
-    api.askHaloSense.mockRejectedValue(new Error("Halo Sense could not answer just now."));
-    const onDraftChange = vi.fn();
-    render(
-      <HaloSenseHandoffProvider>
-        <HaloSensePanel
-          pageName="Billing"
-          pageKey="/dashboard/settings/billing"
-          pageKind="app"
-          draft="where is my fee"
-          token="token"
-          onDraftChange={onDraftChange}
-          onClose={vi.fn()}
-          onOpenPage={vi.fn()}
-        />
-      </HaloSenseHandoffProvider>,
-    );
+    api.askHaloSense.mockRejectedValueOnce(new Error("Halo Sense could not answer just now."));
+    renderPanel();
     fireEvent.click(await screen.findByRole("button", { name: "Send" }));
     expect(await screen.findByText("Halo Sense could not answer just now.")).toBeInTheDocument();
-    expect(screen.getByRole("textbox")).toHaveValue("where is my fee");
-    expect(onDraftChange).not.toHaveBeenCalledWith("");
+    expect(screen.getByText("where is my fee")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: `Message ${HALO_SENSE_NAME}` })).toHaveValue("");
     api.askHaloSense.mockResolvedValueOnce({
       data: { reply: { kind: "text", text: "Pricing." }, asksLeft: 49, resetsAt: "2026-11-18T18:30:00.000Z" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Pricing.")).toBeInTheDocument();
+    expect(screen.getAllByText("where is my fee")).toHaveLength(1);
+    expect(screen.queryByText("Halo Sense could not answer just now.")).not.toBeInTheDocument();
+  });
+
+  it("moves the message into the chat at once, clears the box, and shows she is thinking", async () => {
+    api.getHaloSenseStatus.mockResolvedValue(status({ agreed: true }));
+    let answer: (value: unknown) => void = () => {};
+    api.askHaloSense.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+    const box = screen.getByRole("textbox", { name: `Message ${HALO_SENSE_NAME}` });
+    expect(screen.getByText("where is my fee")).toBeInTheDocument();
+    expect(box).toHaveValue("");
+    expect(box).not.toBeDisabled();
+    expect(screen.getByRole("status", { name: `${HALO_SENSE_NAME} is thinking` })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    answer({ data: { reply: { kind: "text", text: "Pricing." }, asksLeft: 49, resetsAt: "2026-11-18T18:30:00.000Z" } });
+    expect(await screen.findByText("Pricing.")).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: `${HALO_SENSE_NAME} is thinking` })).not.toBeInTheDocument();
+  });
+
+  it("Stop keeps the message, marks it stopped, and lets the doctor send it again", async () => {
+    api.getHaloSenseStatus.mockResolvedValue(status({ agreed: true }));
+    api.askHaloSense.mockReturnValueOnce(new Promise(() => {}));
+    renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(screen.getByText("Stopped.")).toBeInTheDocument();
+    expect(screen.getByText("where is my fee")).toBeInTheDocument();
+    api.askHaloSense.mockResolvedValueOnce({
+      data: { reply: { kind: "text", text: "Pricing." }, asksLeft: 49, resetsAt: "2026-11-18T18:30:00.000Z" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Pricing.")).toBeInTheDocument();
+    expect(screen.queryByText("Stopped.")).not.toBeInTheDocument();
+  });
+
+  it("edits a sent message, drops what came after it, and sends the new words", async () => {
+    api.getHaloSenseStatus.mockResolvedValue(status({ agreed: true }));
+    api.askHaloSense.mockResolvedValueOnce({
+      data: { reply: { kind: "text", text: "Pricing." }, asksLeft: 49, resetsAt: "2026-11-18T18:30:00.000Z" },
+    });
+    renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+    expect(await screen.findByText("Pricing.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Edit message" }));
+    const edit = screen.getByRole("textbox", { name: "Edit your message" });
+    expect(edit).toHaveValue("where is my fee");
+    fireEvent.change(edit, { target: { value: "where are my invoices" } });
+    api.askHaloSense.mockResolvedValueOnce({
+      data: { reply: { kind: "text", text: "Billing." }, asksLeft: 48, resetsAt: "2026-11-18T18:30:00.000Z" },
+    });
+    fireEvent.keyDown(edit, { key: "Enter" });
+    expect(await screen.findByText("Billing.")).toBeInTheDocument();
+    expect(screen.queryByText("Pricing.")).not.toBeInTheDocument();
+    expect(screen.queryByText("where is my fee")).not.toBeInTheDocument();
+    expect(api.askHaloSense.mock.calls[1]?.[1]).toMatchObject({ question: "where are my invoices", earlier: [] });
+  });
+
+  it("Escape cancels an edit without closing her, and the Up arrow opens the last message", async () => {
+    api.getHaloSenseStatus.mockResolvedValue(status({ agreed: true }));
+    api.askHaloSense.mockResolvedValueOnce({
+      data: { reply: { kind: "text", text: "Pricing." }, asksLeft: 49, resetsAt: "2026-11-18T18:30:00.000Z" },
+    });
+    const onClose = vi.fn();
+    function Closable() {
+      const [draft, setDraft] = useState("where is my fee");
+      return (
+        <HaloSensePanel
+          pageName="Billing"
+          pageKey="/dashboard/settings/billing"
+          pageKind="app"
+          draft={draft}
+          token="token"
+          onDraftChange={setDraft}
+          onClose={onClose}
+          onOpenPage={vi.fn()}
+        />
+      );
+    }
+    render(
+      <HaloSenseHandoffProvider>
+        <Closable />
+      </HaloSenseHandoffProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+    expect(await screen.findByText("Pricing.")).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("textbox", { name: `Message ${HALO_SENSE_NAME}` }), { key: "ArrowUp" });
+    const edit = screen.getByRole("textbox", { name: "Edit your message" });
+    fireEvent.keyDown(edit, { key: "Escape" });
+    expect(screen.queryByRole("textbox", { name: "Edit your message" })).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText("where is my fee")).toBeInTheDocument();
+  });
+
+  it("asks the last question again and copies a reply", async () => {
+    api.getHaloSenseStatus.mockResolvedValue(status({ agreed: true }));
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    api.askHaloSense.mockResolvedValueOnce({
+      data: { reply: { kind: "text", text: "Pricing." }, asksLeft: 49, resetsAt: "2026-11-18T18:30:00.000Z" },
+    });
+    renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+    expect(await screen.findByText("Pricing.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Copy reply" }));
+    expect(await screen.findByRole("button", { name: "Copied reply" })).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledWith("Pricing.");
+    api.askHaloSense.mockResolvedValueOnce({
+      data: { reply: { kind: "text", text: "Practice setup, then Pricing." }, asksLeft: 48, resetsAt: "2026-11-18T18:30:00.000Z" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Ask again" }));
+    expect(await screen.findByText("Practice setup, then Pricing.")).toBeInTheDocument();
+    expect(screen.queryByText("Pricing.")).not.toBeInTheDocument();
+    expect(screen.getAllByText("where is my fee")).toHaveLength(1);
+    expect(api.askHaloSense.mock.calls[1]?.[1]).toMatchObject({ question: "where is my fee", earlier: [] });
   });
 
   it("shows the agreement again after she is turned off", async () => {
@@ -375,5 +480,103 @@ describe("a page handing Halo Sense a summary and a field", () => {
       expect.anything(),
     );
     expect(screen.queryByRole("button", { name: "Insert" })).not.toBeInTheDocument();
+  });
+
+  it("shows Sent as under the doctor's message only when the reply carries it", async () => {
+    api.getHaloSenseStatus.mockResolvedValue(status({ agreed: true }));
+    renderPanel();
+    api.askHaloSense.mockResolvedValueOnce({
+      data: {
+        reply: { kind: "text", text: "A post about a clinic day." },
+        asksLeft: 49,
+        resetsAt: "2026-11-18T18:30:00.000Z",
+        sentAs: "Patient A asked about PCOS",
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+    const sent = await screen.findByText("Patient A asked about PCOS");
+    expect(sent.closest("p")?.textContent).toMatch(/Sent as/);
+    expect(sent.closest("p")).not.toHaveAttribute("aria-hidden");
+  });
+
+  it("saves a proposed note on Yes, and saves nothing on No", async () => {
+    const line = "I post twice a week";
+    api.askHaloSense.mockReset();
+    api.addHaloSenseNote.mockReset();
+    api.getHaloSenseStatus.mockResolvedValue(status({ agreed: true }));
+    api.addHaloSenseNote.mockResolvedValue({ data: { note: { id: "n1", text: line, updatedAt: "2026-11-25T12:00:00.000Z" } } });
+    api.askHaloSense.mockResolvedValueOnce({
+      data: {
+        reply: { kind: "text", text: "I will lean on that.", note: line },
+        asksLeft: 49,
+        resetsAt: "2026-11-25T18:30:00.000Z",
+      },
+    });
+    renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+    expect(await screen.findByText("Remember this?")).toBeInTheDocument();
+    expect(screen.getByText(line)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "No" }));
+    expect(api.addHaloSenseNote).not.toHaveBeenCalled();
+    expect(screen.queryByText("Remember this?")).not.toBeInTheDocument();
+
+    api.askHaloSense.mockResolvedValueOnce({
+      data: {
+        reply: { kind: "text", text: "Still here.", note: line },
+        asksLeft: 48,
+        resetsAt: "2026-11-25T18:30:00.000Z",
+      },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: `Message ${HALO_SENSE_NAME}` }), {
+      target: { value: "And I film on Sundays" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByText("Still here.")).toBeInTheDocument();
+    const second = api.askHaloSense.mock.calls[1]?.[1] as { earlier: { text: string }[] };
+    expect(second.earlier.some((message) => message.text.includes(`Proposed: ${line}`))).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Yes" }));
+    expect(api.addHaloSenseNote).toHaveBeenCalledTimes(1);
+    expect(api.addHaloSenseNote).toHaveBeenCalledWith("token", line);
+    expect(await screen.findByText("Saved.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Yes" })).not.toBeInTheDocument();
+  });
+
+  it("saves the edited line, and shows the route reason when a save is refused", async () => {
+    api.askHaloSense.mockReset();
+    api.addHaloSenseNote.mockReset();
+    api.getHaloSenseStatus.mockResolvedValue(status({ agreed: true }));
+    api.addHaloSenseNote.mockResolvedValueOnce({
+      data: { note: { id: "n1", text: "I post in Hindi", updatedAt: "2026-11-25T12:00:00.000Z" } },
+    });
+    api.askHaloSense.mockResolvedValueOnce({
+      data: {
+        reply: { kind: "text", text: "Noted.", note: "I post twice a week" },
+        asksLeft: 49,
+        resetsAt: "2026-11-25T18:30:00.000Z",
+      },
+    });
+    renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Edit the note"), { target: { value: "I post in Hindi" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    expect(api.addHaloSenseNote).toHaveBeenCalledWith("token", "I post in Hindi");
+    expect(await screen.findByText("Saved.")).toBeInTheDocument();
+
+    api.addHaloSenseNote.mockRejectedValueOnce(new Error("A note cannot be about a patient. It was not saved."));
+    api.askHaloSense.mockResolvedValueOnce({
+      data: {
+        reply: { kind: "text", text: "I will not keep that.", note: "my patient felt better" },
+        asksLeft: 48,
+        resetsAt: "2026-11-25T18:30:00.000Z",
+      },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: `Message ${HALO_SENSE_NAME}` }), {
+      target: { value: "one more" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Yes" }));
+    expect(await screen.findByText("A note cannot be about a patient. It was not saved.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Yes" })).toBeInTheDocument();
   });
 });

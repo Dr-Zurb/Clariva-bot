@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import { answerHaloSense } from '../../../../src/services/liora/answer';
 import { agreeHaloSense } from '../../../../src/services/liora/ask';
+import type { LioraModelCall } from '../../../../src/services/liora/rules';
 import { appHelpSkill } from '../../../../src/services/liora/skills/app-help';
 import { createMemoryLioraStore } from '../../../../src/services/liora/store';
 
@@ -14,7 +15,8 @@ function titles(count: number): string[] {
 
 function harness() {
   const store = createMemoryLioraStore();
-  const callModel = jest.fn(async (prompt: string) => {
+  const callModel = jest.fn(async (input: string | LioraModelCall) => {
+    const prompt = typeof input === 'string' ? input : input.messages.map((message) => message.content).join('\n');
     const asked = prompt.match(/exactly (\d+) titles/);
     const count = asked ? Number(asked[1]) : 2;
     if (prompt.includes('{"titles"')) {
@@ -40,7 +42,7 @@ function harness() {
       app: () => 'guide',
       profile: () => 'Will not claim: claim-marker-xyz',
     },
-    callModel: async (prompt: string) => callModel(prompt),
+    callModel: async (call: LioraModelCall) => callModel(call),
     audit: async (metadata: Record<string, unknown>) => {
       audits.push(metadata);
     },
@@ -48,6 +50,7 @@ function harness() {
     dailyLimit: 50,
     earlierLimit: 6,
     modelName: 'gpt-4o-mini',
+    patientNames: async () => ({ names: [], cueNames: [], available: true }),
   };
   return { store, callModel, audits, deps };
 }

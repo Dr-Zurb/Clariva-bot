@@ -5,6 +5,9 @@
  */
 
 import { redactPhiForAI } from '../ai-service';
+import { maskHaloSenseFields, type MaskFieldInput } from './mask-fields';
+import { emptyMaskCounts, type MaskCounts } from './mask';
+import { HALO_SENSE_NOTE_LIMIT } from './notes';
 import {
   isOpenablePageKey,
   resolveServerPage,
@@ -17,6 +20,15 @@ export const LIORA_TEXT_LIMIT = 1200;
 export const LIORA_DRAFT_LIMIT = 2000;
 export const LIORA_CANNOT_HELP = 'Halo Sense cannot help with that here.';
 export const LIORA_NOT_ON_PAGE = 'Halo Sense is not on this page.';
+/** App help and every skill that does not declare its own. */
+export const LIORA_STRICT_TEMPERATURE = 0.2;
+/**
+ * Room for a few short paragraphs. A skill opts in. App help does not.
+ * 700 tokens is the cap, not the target. 1,800 characters is what the doctor can see.
+ */
+export const LIORA_COACH_TEMPERATURE = 0.7;
+export const LIORA_COACH_MAX_TOKENS = 700;
+export const LIORA_COACH_TEXT_LIMIT = 1800;
 
 const ADMIN_LINE =
   'You give administrative help only. You do not diagnose or prescribe. You suggest. The doctor decides.';
@@ -26,12 +38,29 @@ export interface LioraMessage {
   text: string;
 }
 
+export interface LioraModelMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+export interface LioraModelCall {
+  messages: readonly LioraModelMessage[];
+  temperature: number;
+  maxTokens: number;
+}
+
 export interface LioraReply {
   kind: LioraReplyKind;
   text: string;
   draft?: string;
+  /** One short line. Only a Reel draft carries it. */
+  hook?: string;
+  /** Medical facts the doctor should read. Insert does not use these. */
+  checks?: string[];
   pageKey?: string;
   pageName?: string;
+  /** One line the doctor may keep. Nothing is saved until they press Yes. */
+  note?: string;
 }
 
 export interface LioraTurnInput {
@@ -57,9 +86,17 @@ export interface LioraSkill {
   pageKeys?: readonly string[];
   dataClasses: readonly LioraDataClass[];
   replyKinds: readonly LioraReplyKind[];
+  /** How freely it writes. Omitted stays strict. */
+  temperature?: number;
+  /** Longest completion, in tokens. Omitted uses the Halo Sense setting. */
+  maxTokens?: number;
+  /** Longest text the doctor sees. Omitted stays at the strict limit. */
+  textLimit?: number;
+  /** Longest draft. Omitted stays at the shared limit, which clips. Set, and a longer draft comes back as text. */
+  draftLimit?: number;
   instructions: string;
   buildPrompt: (input: LioraTurnInput) => string;
-  checkReply: (raw: unknown) => LioraReply | null;
+  checkReply: (raw: unknown, input?: LioraTurnInput) => LioraReply | null;
   localReply?: (input: LioraTurnInput) => LioraReply | null;
 }
 
@@ -78,7 +115,15 @@ export interface PreparedAsk {
   pageKind: LioraPageKind;
   dataClasses: LioraDataClass[];
   prompt: string;
+  turns: readonly LioraModelMessage[];
+  temperature: number;
+  maxTokens: number | null;
   local: LioraReply | null;
+  /** The turn the skill saw. The model path uses it when checking the reply. */
+  turn: LioraTurnInput;
+  sentAs?: string;
+  maskCounts: MaskCounts;
+  namesAvailable: boolean;
 }
 
 export interface RefusedAsk {
@@ -99,30 +144,62 @@ function pageClass(kind: LioraPageKind): LioraDataClass | null {
   return null;
 }
 
-export function finalizeReply(skill: LioraSkill, raw: unknown): LioraReply {
-  const checked = skill.checkReply(raw);
+/** Copies a proposed note off the model JSON. The ask path still screens it. */
+export function withOfferedNote(reply: LioraReply, raw: unknown): LioraReply {
+  if (!raw || typeof raw !== 'object') return reply;
+  const line = (raw as { note?: unknown }).note;
+  if (typeof line !== 'string') return reply;
+  const text = line.trim();
+  if (!text || text.length > HALO_SENSE_NOTE_LIMIT) return reply;
+  return { ...reply, note: text };
+}
+
+function carriedNote(reply: LioraReply): { note?: string } {
+  const line = reply.note?.trim();
+  if (!line) return {};
+  return { note: line };
+}
+
+export function finalizeReply(skill: LioraSkill, raw: unknown, input?: LioraTurnInput): LioraReply {
+  const checked = skill.checkReply(raw, input);
   if (!checked || !skill.replyKinds.includes(checked.kind)) {
     return { kind: 'text', text: LIORA_CANNOT_HELP };
   }
+  const textLimit = skill.textLimit ?? LIORA_TEXT_LIMIT;
   if (checked.kind === 'draft') {
-    const draft = clip(checked.draft, LIORA_DRAFT_LIMIT);
-    const text = clip(checked.text, LIORA_TEXT_LIMIT);
+    const rawDraft = (checked.draft ?? '').trim();
+    if (!rawDraft) return { kind: 'text', text: LIORA_CANNOT_HELP };
+    if (skill.draftLimit && rawDraft.length > skill.draftLimit) {
+      const why = clip(checked.text, textLimit);
+      return { kind: 'text', text: why || 'That draft is too long to insert.', ...carriedNote(checked) };
+    }
+    const draft = skill.draftLimit ? rawDraft : clip(rawDraft, LIORA_DRAFT_LIMIT);
+    const text = clip(checked.text, textLimit);
     if (!draft) return { kind: 'text', text: LIORA_CANNOT_HELP };
-    return { kind: 'draft', text, draft };
+    const hook = checked.hook?.trim();
+    const checks = checked.checks?.map((line) => line.trim()).filter((line) => line.length > 0);
+    return {
+      kind: 'draft',
+      text,
+      draft,
+      ...(hook ? { hook } : {}),
+      ...(checks && checks.length > 0 ? { checks } : {}),
+      ...carriedNote(checked),
+    };
   }
   if (checked.kind === 'link') {
     const pageKey = checked.pageKey ?? '';
     if (!isOpenablePageKey(pageKey)) {
       return { kind: 'text', text: LIORA_CANNOT_HELP };
     }
-    const text = clip(checked.text, LIORA_TEXT_LIMIT);
+    const text = clip(checked.text, textLimit);
     if (!text) return { kind: 'text', text: LIORA_CANNOT_HELP };
     const page = resolveServerPage(pageKey);
-    return { kind: 'link', text, pageKey, pageName: page.name };
+    return { kind: 'link', text, pageKey, pageName: page.name, ...carriedNote(checked) };
   }
-  const text = clip(checked.text, LIORA_TEXT_LIMIT);
+  const text = clip(checked.text, textLimit);
   if (!text) return { kind: 'text', text: LIORA_CANNOT_HELP };
-  return { kind: 'text', text };
+  return { kind: 'text', text, ...carriedNote(checked) };
 }
 
 export function parseModelReply(text: string): unknown {
@@ -131,11 +208,50 @@ export function parseModelReply(text: string): unknown {
     .replace(/^```(?:json)?/i, '')
     .replace(/```$/i, '')
     .trim();
+  if (!trimmed) return null;
   try {
     return JSON.parse(trimmed) as unknown;
   } catch {
-    return null;
+    return { kind: 'text', text: trimmed };
   }
+}
+
+const OPTIONAL_CLASS: ReadonlySet<LioraDataClass> = new Set(['profile', 'board', 'notes']);
+
+export function selectLioraSkill(skills: readonly LioraSkill[], pageKey: string): LioraSkill | null {
+  const page = resolveServerPage(pageKey);
+  if (page.kind === 'one-patient') return null;
+  const named = skills.find((item) => item.pageKeys?.includes(page.pageKey));
+  if (named) return named;
+  return (
+    skills.find((item) => (item.pageKeys?.length ?? 0) === 0 && item.pageKinds.includes(page.kind)) ??
+    null
+  );
+}
+
+function voiceOf(skill: LioraSkill): { temperature: number; maxTokens: number | null } {
+  return {
+    temperature: skill.temperature ?? LIORA_STRICT_TEMPERATURE,
+    maxTokens: skill.maxTokens ?? null,
+  };
+}
+
+/** Each earlier line, then the question. Every line is masked, then redacted, on its own. */
+export function lioraTurns(
+  earlier: readonly LioraMessage[],
+  question: string
+): readonly LioraModelMessage[] {
+  const turns: LioraModelMessage[] = [];
+  for (const message of earlier) {
+    const content = redactPhiForAI(message.text);
+    if (!content.trim()) continue;
+    turns.push({
+      role: message.role === 'assistant' ? 'assistant' : 'user',
+      content,
+    });
+  }
+  turns.push({ role: 'user', content: redactPhiForAI(question) });
+  return turns;
 }
 
 export function prepareLioraAsk(args: {
@@ -145,61 +261,72 @@ export function prepareLioraAsk(args: {
   earlier: readonly LioraMessage[];
   pageSummary?: string;
   providers: Partial<Record<LioraDataClass, LioraProvider>>;
+  mask?: MaskFieldInput & { namesAvailable?: boolean };
 }): PreparedAsk | RefusedAsk {
   const page = resolveServerPage(args.pageKey);
   if (page.kind === 'one-patient') {
     return { ok: false, message: LIORA_NOT_ON_PAGE };
   }
-  const named = args.skills.find((item) => item.pageKeys?.includes(page.pageKey));
-  const skill =
-    named ??
-    args.skills.find(
-      (item) => (item.pageKeys?.length ?? 0) === 0 && item.pageKinds.includes(page.kind)
-    );
+  const skill = selectLioraSkill(args.skills, args.pageKey);
   if (!skill) return { ok: false, message: LIORA_CANNOT_HELP };
 
-  const summaryClass = pageClass(page.kind);
-  const summary = (args.pageSummary ?? '').trim();
-  const data: Partial<Record<LioraDataClass, string>> = {};
-  const handed: LioraDataClass[] = [];
-  for (const dataClass of skill.dataClasses) {
-    const provider = args.providers[dataClass];
-    const summaryForClass =
-      summary && summaryClass === dataClass ? `On screen:\n${summary}` : '';
-    if (!provider && !summaryForClass) {
-      return { ok: false, message: LIORA_CANNOT_HELP };
-    }
-    const provided = provider
-      ? provider({ pageKey: page.pageKey, pageKind: page.kind, pageName: page.name })
-      : '';
-    if (provided === null) {
-      if (dataClass === 'profile') continue;
-      if (!summaryForClass) return { ok: false, message: LIORA_CANNOT_HELP };
-    }
-    data[dataClass] = [provided ?? '', summaryForClass].filter((part) => part.length > 0).join('\n');
-    handed.push(dataClass);
-  }
+  const originalSummary = (args.pageSummary ?? '').trim();
+  const built = collectSkillData(skill, page, originalSummary, args.providers);
+  if (!built.ok) return built;
 
-  const input: LioraTurnInput = {
+  const voice = voiceOf(skill);
+  const localInput: LioraTurnInput = {
     question: args.question,
     pageKey: page.pageKey,
     pageKind: page.kind,
     pageName: page.name,
     earlier: args.earlier,
-    data,
+    data: built.data,
   };
-  const localRaw = skill.localReply?.(input) ?? null;
+  const localRaw = skill.localReply?.(localInput) ?? null;
   if (localRaw) {
     return {
       ok: true,
       skill,
       pageKind: page.kind,
-      dataClasses: handed,
+      dataClasses: built.handed,
       prompt: '',
-      local: finalizeReply(skill, localRaw),
+      turns: lioraTurns(args.earlier, args.question),
+      temperature: voice.temperature,
+      maxTokens: voice.maxTokens,
+      local: finalizeReply(skill, localRaw, localInput),
+      turn: localInput,
+      maskCounts: emptyMaskCounts(),
+      namesAvailable: false,
     };
   }
 
+  const masked = args.mask
+    ? maskHaloSenseFields({
+        question: args.question,
+        earlier: args.earlier,
+        pageSummary: originalSummary,
+        patientNames: args.mask.patientNames,
+        cueNames: args.mask.cueNames,
+        doctorCity: args.mask.doctorCity,
+        now: args.mask.now,
+      })
+    : null;
+  const question = masked?.question ?? args.question;
+  const earlier = masked?.earlier ?? args.earlier;
+  const summary = masked?.pageSummary ?? originalSummary;
+  const modelData =
+    summary === originalSummary ? built : collectSkillData(skill, page, summary, args.providers);
+  if (!modelData.ok) return modelData;
+
+  const input: LioraTurnInput = {
+    question,
+    pageKey: page.pageKey,
+    pageKind: page.kind,
+    pageName: page.name,
+    earlier,
+    data: modelData.data,
+  };
   const prompt = redactPhiForAI(
     [ADMIN_LINE, skill.instructions, skill.buildPrompt(input)].filter(Boolean).join('\n\n')
   );
@@ -207,8 +334,43 @@ export function prepareLioraAsk(args: {
     ok: true,
     skill,
     pageKind: page.kind,
-    dataClasses: handed,
+    dataClasses: modelData.handed,
     prompt,
+    turns: lioraTurns(earlier, question),
+    temperature: voice.temperature,
+    maxTokens: voice.maxTokens,
     local: null,
+    turn: input,
+    ...(masked?.sentAs ? { sentAs: masked.sentAs } : {}),
+    maskCounts: masked?.counts ?? emptyMaskCounts(),
+    namesAvailable: args.mask?.namesAvailable === true,
   };
+}
+
+function collectSkillData(
+  skill: LioraSkill,
+  page: { pageKey: string; kind: LioraPageKind; name: string },
+  summary: string,
+  providers: Partial<Record<LioraDataClass, LioraProvider>>
+): { ok: true; data: Partial<Record<LioraDataClass, string>>; handed: LioraDataClass[] } | RefusedAsk {
+  const summaryClass = pageClass(page.kind);
+  const data: Partial<Record<LioraDataClass, string>> = {};
+  const handed: LioraDataClass[] = [];
+  for (const dataClass of skill.dataClasses) {
+    const provider = providers[dataClass];
+    const summaryForClass = summary && summaryClass === dataClass ? `On screen:\n${summary}` : '';
+    if (!provider && !summaryForClass) {
+      return { ok: false, message: LIORA_CANNOT_HELP };
+    }
+    const provided = provider
+      ? provider({ pageKey: page.pageKey, pageKind: page.kind, pageName: page.name })
+      : '';
+    if (provided === null) {
+      if (OPTIONAL_CLASS.has(dataClass)) continue;
+      if (!summaryForClass) return { ok: false, message: LIORA_CANNOT_HELP };
+    }
+    data[dataClass] = [provided ?? '', summaryForClass].filter((part) => part.length > 0).join('\n');
+    handed.push(dataClass);
+  }
+  return { ok: true, data, handed };
 }

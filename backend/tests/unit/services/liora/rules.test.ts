@@ -10,9 +10,14 @@ import { resolve } from 'path';
 import {
   finalizeReply,
   LIORA_CANNOT_HELP,
+  LIORA_COACH_MAX_TOKENS,
+  LIORA_COACH_TEMPERATURE,
+  LIORA_COACH_TEXT_LIMIT,
   LIORA_NOT_ON_PAGE,
+  LIORA_STRICT_TEMPERATURE,
   LIORA_TEXT_LIMIT,
   loadLioraSkills,
+  parseModelReply,
   prepareLioraAsk,
   type LioraReply,
   type LioraSkill,
@@ -189,6 +194,93 @@ describe('Halo Sense skill slot', () => {
     expect(prepared.prompt).toContain('[REDACTED_PHONE]');
     expect(prepared.prompt).not.toContain('ada@clinic.test');
     expect(prepared.prompt).not.toContain('9876543210');
+    expect(prepared.turns.map((turn) => turn.role)).toEqual(['user', 'user']);
+    expect(prepared.turns[0]?.content).toContain('[REDACTED_EMAIL]');
+    expect(prepared.turns[0]?.content).not.toContain('ada@clinic.test');
+    expect(prepared.turns[1]?.content).not.toContain('ada@clinic.test');
+    expect(prepared.turns[1]?.content).not.toContain('9876543210');
+    expect(prepared.temperature).toBe(LIORA_STRICT_TEMPERATURE);
+    expect(prepared.maxTokens).toBeNull();
+  });
+
+  it('sends an assistant line as its own turn and lets a skill write more freely', () => {
+    const loose = skill({
+      temperature: LIORA_COACH_TEMPERATURE,
+      maxTokens: LIORA_COACH_MAX_TOKENS,
+      textLimit: LIORA_COACH_TEXT_LIMIT,
+    });
+    const prepared = prepareLioraAsk({
+      skills: [loose],
+      pageKey: '/dashboard/settings',
+      question: 'what next',
+      earlier: [
+        { role: 'assistant', text: 'hello ada@clinic.test' },
+        { role: 'doctor', text: 'call 9876543210' },
+      ],
+      providers: { app: () => 'the guide' },
+    });
+    expect(prepared.ok).toBe(true);
+    if (!prepared.ok) return;
+    expect(prepared.turns.map((turn) => turn.role)).toEqual(['assistant', 'user', 'user']);
+    expect(prepared.turns[0]?.content).not.toContain('ada@clinic.test');
+    expect(prepared.turns[1]?.content).toContain('[REDACTED_PHONE]');
+    expect(prepared.turns[2]?.content).toBe('what next');
+    expect(prepared.temperature).toBe(LIORA_COACH_TEMPERATURE);
+    expect(prepared.maxTokens).toBe(LIORA_COACH_MAX_TOKENS);
+    const long = 'a'.repeat(LIORA_COACH_TEXT_LIMIT + 40);
+    expect(finalizeReply(loose, { kind: 'text', text: long }).text).toHaveLength(LIORA_COACH_TEXT_LIMIT);
+  });
+
+  it('keeps plain text and drops an empty reply', () => {
+    expect(parseModelReply('Hello from the board.')).toEqual({
+      kind: 'text',
+      text: 'Hello from the board.',
+    });
+    expect(parseModelReply('   ')).toBeNull();
+    expect(parseModelReply('```json\n{"kind":"link","text":"Go","pageKey":"/dashboard/settings"}\n```')).toEqual({
+      kind: 'link',
+      text: 'Go',
+      pageKey: '/dashboard/settings',
+    });
+    expect(finalizeReply(skill(), parseModelReply(''))).toEqual({ kind: 'text', text: LIORA_CANNOT_HELP });
+  });
+
+  it('hands board state only to a skill that declares it, and skips a failed read', () => {
+    const declared = prepareLioraAsk({
+      skills: [skill({ dataClasses: ['app', 'board'] })],
+      pageKey: '/dashboard/settings',
+      question: 'how is the board',
+      earlier: [],
+      providers: { app: () => 'the guide', board: () => 'Making: 2\nOldest Making card: 9 days' },
+    });
+    expect(declared.ok).toBe(true);
+    if (declared.ok) {
+      expect(declared.dataClasses).toEqual(['app', 'board']);
+      expect(declared.prompt).toContain('Oldest Making card: 9 days');
+    }
+
+    const failed = prepareLioraAsk({
+      skills: [skill({ dataClasses: ['app', 'board'] })],
+      pageKey: '/dashboard/settings',
+      question: 'how is the board',
+      earlier: [],
+      providers: { app: () => 'the guide', board: () => null },
+    });
+    expect(failed.ok).toBe(true);
+    if (failed.ok) {
+      expect(failed.dataClasses).toEqual(['app']);
+      expect(failed.prompt).not.toContain('Making');
+    }
+
+    const without = prepareLioraAsk({
+      skills: [skill()],
+      pageKey: '/dashboard/settings',
+      question: 'where is billing',
+      earlier: [],
+      providers: { app: () => 'the guide', board: () => 'Making: 2' },
+    });
+    expect(without.ok).toBe(true);
+    if (without.ok) expect(without.prompt).not.toContain('Making: 2');
   });
 
   it('runs a fake skill passed in from this file', () => {

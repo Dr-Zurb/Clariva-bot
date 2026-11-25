@@ -40,7 +40,6 @@ export const ideaNoteSkill: LioraSkill = {
       `Page: ${input.pageName}`,
       input.data.profile ? `Profile:\n${input.data.profile}` : '',
       input.data.content ?? '',
-      `Question: ${input.question}`,
     ]
       .filter((part) => part.length > 0)
       .join('\n');

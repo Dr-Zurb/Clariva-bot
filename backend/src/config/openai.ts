@@ -10,6 +10,7 @@
  */
 
 import OpenAI from 'openai';
+import type { ChatCompletionCreateParamsNonStreaming } from 'openai/resources/chat/completions';
 import { env } from './env';
 
 /** Default model when OPENAI_MODEL is not set (reply-tier: gpt-5.6-luna). */
@@ -390,9 +391,13 @@ export function getOpenAILabVisionConfig(): LabVisionOpenAIConfig {
   };
 }
 
+export const LIORA_REASONING_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const;
+export type LioraReasoningEffort = (typeof LIORA_REASONING_EFFORTS)[number];
+
 export interface LioraOpenAIConfig {
   model: string;
   maxTokens: number;
+  reasoningEffort: LioraReasoningEffort;
 }
 
 /**
@@ -403,5 +408,41 @@ export function getOpenAILioraConfig(): LioraOpenAIConfig {
   return {
     model: env.OPENAI_LIORA_MODEL,
     maxTokens: env.OPENAI_LIORA_MAX_TOKENS,
+    reasoningEffort: env.OPENAI_LIORA_REASONING_EFFORT,
+  };
+}
+
+/** GPT-5 and GPT-6 reject temperature and the old max_tokens field. */
+export function lioraReasoningModel(model: string): boolean {
+  return /^gpt-[56](\.|-|$)/.test(model);
+}
+
+type LioraChatMessage = { role: 'system' | 'user' | 'assistant'; content: string };
+
+/** Chat body for one Halo Sense call. Reasoning models get effort, not temperature. */
+export function lioraChatRequest(input: {
+  model: string;
+  messages: readonly LioraChatMessage[];
+  temperature: number;
+  maxTokens: number;
+  reasoningEffort: LioraReasoningEffort;
+}): ChatCompletionCreateParamsNonStreaming {
+  const messages = input.messages.map((message) => ({
+    role: message.role,
+    content: message.content,
+  }));
+  if (lioraReasoningModel(input.model)) {
+    return {
+      model: input.model,
+      messages,
+      reasoning_effort: input.reasoningEffort,
+      max_completion_tokens: input.maxTokens,
+    };
+  }
+  return {
+    model: input.model,
+    messages,
+    temperature: input.temperature,
+    max_tokens: input.maxTokens,
   };
 }
