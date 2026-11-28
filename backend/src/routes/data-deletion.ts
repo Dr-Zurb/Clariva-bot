@@ -37,7 +37,7 @@ function getDataDeletionBaseUrl(): string {
       // fall through to default
     }
   }
-  return 'https://haloaid.com';
+  return 'https://axolem.com';
 }
 
 function base64UrlDecode(input: string): Buffer {

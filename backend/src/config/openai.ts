@@ -415,6 +415,19 @@ export function getOpenAILioraConfig(): LioraOpenAIConfig {
   };
 }
 
+/**
+ * Visit agent settings. Unset fields use Halo Sense's current ones.
+ * A change of model, effort, or token cap reruns the live visit eval before merge.
+ */
+export function getOpenAIClinicalAiConfig(): LioraOpenAIConfig {
+  const shared = getOpenAILioraConfig();
+  return {
+    model: env.CLINICAL_AI_MODEL?.trim() || shared.model,
+    maxTokens: env.CLINICAL_AI_MAX_TOKENS ?? shared.maxTokens,
+    reasoningEffort: env.CLINICAL_AI_REASONING_EFFORT ?? shared.reasoningEffort,
+  };
+}
+
 /** GPT-5 and GPT-6 reject temperature and the old max_tokens field. */
 export function lioraReasoningModel(model: string): boolean {
   return /^gpt-[56](\.|-|$)/.test(model);
@@ -429,17 +442,20 @@ export function lioraChatRequest(input: {
   temperature: number;
   maxTokens: number;
   reasoningEffort: LioraReasoningEffort;
+  responseFormat?: ChatCompletionCreateParamsNonStreaming['response_format'];
 }): ChatCompletionCreateParamsNonStreaming {
   const messages = input.messages.map((message) => ({
     role: message.role,
     content: message.content,
   }));
+  const format = input.responseFormat ? { response_format: input.responseFormat } : {};
   if (lioraReasoningModel(input.model)) {
     return {
       model: input.model,
       messages,
       reasoning_effort: input.reasoningEffort,
       max_completion_tokens: input.maxTokens,
+      ...format,
     };
   }
   return {
@@ -447,6 +463,7 @@ export function lioraChatRequest(input: {
     messages,
     temperature: input.temperature,
     max_tokens: input.maxTokens,
+    ...format,
   };
 }
 
@@ -457,6 +474,7 @@ export function lioraChatStreamRequest(input: {
   temperature: number;
   maxTokens: number;
   reasoningEffort: LioraReasoningEffort;
+  responseFormat?: ChatCompletionCreateParamsNonStreaming['response_format'];
 }): ChatCompletionCreateParamsStreaming {
   return {
     ...lioraChatRequest(input),

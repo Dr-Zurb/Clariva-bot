@@ -264,7 +264,7 @@ describe("cv3t-02: flat registry guards", () => {
     const flat = blankLayoutFlat(panes);
 
     expect(flat.paneOrder).toEqual([...COCKPIT_TAB_ORDER]);
-    expect(flat.paneOrder).toHaveLength(5);
+    expect(flat.paneOrder).toHaveLength(COCKPIT_TAB_ORDER.length);
     for (const id of COCKPIT_TAB_ORDER) {
       expect(flat.paneState[id]?.hidden).toBe(true);
     }

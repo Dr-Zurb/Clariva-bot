@@ -8,7 +8,8 @@
  * parser, so the client merges both through one path.
  *
  * Guarantees:
- *  - **PHI redacted** before the prompt (`redactPhiForAI`); audit is metadata-only.
+ *  - **PHI masked, then redacted** before the prompt (Halo Sense mask, then
+ *    `redactPhiForAI`); audit is metadata-only, including mask counts.
  *  - **Schema-bounded output** — patch keys not in `fieldSpec` are dropped; chip
  *    values not in a field's `chips` enum are dropped (case/space tolerant →
  *    canonical chip). "Schema-displayable or omitted."
@@ -28,6 +29,8 @@ import type { ComplaintParseModelTier } from '../config/openai';
 import { logger } from '../config/logger';
 import { logAIClassification } from '../utils/audit-logger';
 import { redactPhiForAI } from './ai-service';
+import { assertChartParserAllowed } from './chart-ai/consent-gate';
+import { maskChartModelInput, type ChartPatientNames } from './chart-ai/mask-input';
 import { ServiceUnavailableError } from '../utils/errors';
 import type {
   AiParsedComplaint,
@@ -53,6 +56,8 @@ export interface ComplaintParseRunLlmArgs {
   userPrompt: string;
   tier: ComplaintParseModelTier;
   correlationId: string;
+  /** Mask counts for the audit row. Never the text. */
+  maskAudit?: Record<string, number | boolean>;
 }
 
 export interface ComplaintParseRunLlmResult {
@@ -70,6 +75,12 @@ export type ComplaintParseRunLlm = (
 export interface ParseComplaintDeps {
   /** Injectable for tests; defaults to the real OpenAI call. */
   runLlm?: ComplaintParseRunLlm;
+  /** Asking doctor. The patient-name book is theirs alone. */
+  doctorId?: string;
+  /** When set, a withdrawn clinical-AI consent stops this call. */
+  patientId?: string;
+  patientNames?: ChartPatientNames;
+  assertAllowed?: typeof assertChartParserAllowed;
 }
 
 async function defaultRunLlm(
@@ -103,6 +114,7 @@ async function defaultRunLlm(
       redactionApplied: true,
       status: ok ? 'success' : 'failure',
       tokens,
+      ...(args.maskAudit ? { maskAudit: args.maskAudit } : {}),
       ...(ok
         ? {}
         : {
@@ -123,6 +135,7 @@ async function defaultRunLlm(
       redactionApplied: true,
       status: 'failure',
       errorMessage: 'complaint_parse_openai_error',
+      ...(args.maskAudit ? { maskAudit: args.maskAudit } : {}),
     });
     throw new ServiceUnavailableError('Complaint parsing is unavailable. Please try again.');
   }
@@ -327,11 +340,21 @@ export async function parseComplaintWithAI(
 ): Promise<ParseComplaintResult> {
   const tier: ComplaintParseModelTier = request.tier ?? 'default';
   const run = deps.runLlm ?? defaultRunLlm;
+  await (deps.assertAllowed ?? assertChartParserAllowed)(deps.doctorId, deps.patientId);
 
   const systemPrompt = buildSystemPrompt(request.fieldSpec, request.category);
-  const userPrompt = redactPhiForAI(request.text);
+  const masked = await maskChartModelInput(request.text, deps.doctorId, correlationId, {
+    patientNames: deps.patientNames,
+  });
+  const userPrompt = redactPhiForAI(masked.text);
 
-  const result = await run({ systemPrompt, userPrompt, tier, correlationId });
+  const result = await run({
+    systemPrompt,
+    userPrompt,
+    tier,
+    correlationId,
+    maskAudit: masked.audit,
+  });
   if (!result) {
     // Client unconfigured — surface as 503; the frontend degrades silently.
     throw new ServiceUnavailableError('Complaint parsing is unavailable.');

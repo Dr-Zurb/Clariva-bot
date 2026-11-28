@@ -1,0 +1,1875 @@
+[
+  {
+    "label": "CBC",
+    "terms": [
+      "cbc",
+      "complete blood count",
+      "complete blood picture",
+      "cbp",
+      "hemogram"
+    ]
+  },
+  {
+    "label": "CBC with differential",
+    "terms": [
+      "cbc with differential",
+      "cbc_diff",
+      "cbc differential",
+      "dc",
+      "differential count"
+    ]
+  },
+  {
+    "label": "LFT",
+    "terms": [
+      "lft",
+      "liver function test",
+      "liver function tests",
+      "lfts"
+    ]
+  },
+  {
+    "label": "KFT / RFT",
+    "terms": [
+      "kft / rft",
+      "kft",
+      "rft",
+      "kidney function test",
+      "renal function test",
+      "kfts",
+      "rfts"
+    ]
+  },
+  {
+    "label": "Lipid profile",
+    "terms": [
+      "lipid profile",
+      "lipid",
+      "lipids",
+      "lipid panel"
+    ]
+  },
+  {
+    "label": "Thyroid profile",
+    "terms": [
+      "thyroid profile",
+      "thyroid",
+      "tft",
+      "thyroid function test"
+    ]
+  },
+  {
+    "label": "HbA1c",
+    "terms": [
+      "hba1c",
+      "hba1c_panel"
+    ]
+  },
+  {
+    "label": "Diabetes panel",
+    "terms": [
+      "diabetes panel",
+      "diabetes",
+      "sugar panel"
+    ]
+  },
+  {
+    "label": "Urine routine",
+    "terms": [
+      "urine routine",
+      "urine_routine",
+      "urine r/m",
+      "urine rm",
+      "urine analysis"
+    ]
+  },
+  {
+    "label": "Electrolytes",
+    "terms": [
+      "electrolytes",
+      "serum electrolytes",
+      "lytes"
+    ]
+  },
+  {
+    "label": "Iron studies",
+    "terms": [
+      "iron studies",
+      "iron_studies"
+    ]
+  },
+  {
+    "label": "Vit D / B12",
+    "terms": [
+      "vit d / b12",
+      "vit_d_b12"
+    ]
+  },
+  {
+    "label": "Vitamins panel",
+    "terms": [
+      "vitamins panel",
+      "vitamins"
+    ]
+  },
+  {
+    "label": "CRP / ESR",
+    "terms": [
+      "crp / esr",
+      "crp_esr"
+    ]
+  },
+  {
+    "label": "Coagulation",
+    "terms": [
+      "coagulation",
+      "coag",
+      "coagulation profile",
+      "pt inr aptt"
+    ]
+  },
+  {
+    "label": "Cardiac markers",
+    "terms": [
+      "cardiac markers",
+      "cardiac",
+      "cardiac enzymes"
+    ]
+  },
+  {
+    "label": "Fever workup",
+    "terms": [
+      "fever workup",
+      "fever",
+      "fever panel",
+      "fever profile"
+    ]
+  },
+  {
+    "label": "Viral serology",
+    "terms": [
+      "viral serology",
+      "serology",
+      "hepatitis panel",
+      "viral markers"
+    ]
+  },
+  {
+    "label": "Hormone panel",
+    "terms": [
+      "hormone panel",
+      "hormones",
+      "hormonal profile"
+    ]
+  },
+  {
+    "label": "ANC profile",
+    "terms": [
+      "anc profile",
+      "anc_profile",
+      "antenatal profile",
+      "anc investigation",
+      "pregnancy profile"
+    ]
+  },
+  {
+    "label": "TORCH panel",
+    "terms": [
+      "torch panel",
+      "torch",
+      "torch titer"
+    ]
+  },
+  {
+    "label": "Infertility panel",
+    "terms": [
+      "infertility panel",
+      "infertility",
+      "infertility workup",
+      "hormone infertility"
+    ]
+  },
+  {
+    "label": "Pediatric workup",
+    "terms": [
+      "pediatric workup",
+      "pediatric",
+      "paediatric workup",
+      "peds panel",
+      "child workup"
+    ]
+  },
+  {
+    "label": "Arthritis panel",
+    "terms": [
+      "arthritis panel",
+      "arthritis"
+    ]
+  },
+  {
+    "label": "Autoimmune panel",
+    "terms": [
+      "autoimmune panel",
+      "autoimmune",
+      "ana panel",
+      "connective tissue panel"
+    ]
+  },
+  {
+    "label": "Pancreatic enzymes",
+    "terms": [
+      "pancreatic enzymes",
+      "pancreatic"
+    ]
+  },
+  {
+    "label": "Minerals",
+    "terms": [
+      "minerals"
+    ]
+  },
+  {
+    "label": "Haemoglobin",
+    "terms": [
+      "haemoglobin",
+      "hb",
+      "hemoglobin",
+      "hgb",
+      "haemoglobin (hb)"
+    ]
+  },
+  {
+    "label": "Haematocrit",
+    "terms": [
+      "haematocrit",
+      "hct",
+      "hematocrit",
+      "pcv",
+      "packed cell volume"
+    ]
+  },
+  {
+    "label": "RBC count",
+    "terms": [
+      "rbc count",
+      "rbc",
+      "red blood cell count",
+      "erythrocyte count"
+    ]
+  },
+  {
+    "label": "WBC count",
+    "terms": [
+      "wbc count",
+      "wbc",
+      "tlc",
+      "total leukocyte count",
+      "leukocyte count",
+      "white blood cell count"
+    ]
+  },
+  {
+    "label": "Platelet count",
+    "terms": [
+      "platelet count",
+      "plt",
+      "platelet",
+      "platelets",
+      "thrombocyte count"
+    ]
+  },
+  {
+    "label": "MCV",
+    "terms": [
+      "mcv",
+      "mean corpuscular volume"
+    ]
+  },
+  {
+    "label": "MCH",
+    "terms": [
+      "mch",
+      "mean corpuscular haemoglobin",
+      "mean corpuscular hemoglobin"
+    ]
+  },
+  {
+    "label": "MCHC",
+    "terms": [
+      "mchc",
+      "mean corpuscular haemoglobin concentration"
+    ]
+  },
+  {
+    "label": "RDW",
+    "terms": [
+      "rdw",
+      "red cell distribution width"
+    ]
+  },
+  {
+    "label": "Total bilirubin",
+    "terms": [
+      "total bilirubin",
+      "tbil",
+      "bilirubin total",
+      "bilirubin"
+    ]
+  },
+  {
+    "label": "Direct bilirubin",
+    "terms": [
+      "direct bilirubin",
+      "dbil",
+      "conjugated bilirubin"
+    ]
+  },
+  {
+    "label": "SGOT (AST)",
+    "terms": [
+      "sgot (ast)",
+      "sgot",
+      "ast",
+      "aspartate aminotransferase",
+      "aspartate transaminase"
+    ]
+  },
+  {
+    "label": "SGPT (ALT)",
+    "terms": [
+      "sgpt (alt)",
+      "sgpt",
+      "alt",
+      "alanine aminotransferase",
+      "alanine transaminase"
+    ]
+  },
+  {
+    "label": "Alkaline phosphatase",
+    "terms": [
+      "alkaline phosphatase",
+      "alp",
+      "alk phos"
+    ]
+  },
+  {
+    "label": "Albumin",
+    "terms": [
+      "albumin",
+      "serum albumin",
+      "alb"
+    ]
+  },
+  {
+    "label": "Total protein",
+    "terms": [
+      "total protein",
+      "serum protein",
+      "tp",
+      "total_protein"
+    ]
+  },
+  {
+    "label": "Blood urea",
+    "terms": [
+      "blood urea",
+      "urea",
+      "bun",
+      "blood urea nitrogen"
+    ]
+  },
+  {
+    "label": "Creatinine",
+    "terms": [
+      "creatinine",
+      "serum creatinine",
+      "s. creatinine",
+      "creat",
+      "scr"
+    ]
+  },
+  {
+    "label": "Uric acid",
+    "terms": [
+      "uric acid",
+      "ua",
+      "serum uric acid",
+      "uric_acid"
+    ]
+  },
+  {
+    "label": "Sodium",
+    "terms": [
+      "sodium",
+      "na",
+      "na+",
+      "serum sodium"
+    ]
+  },
+  {
+    "label": "Potassium",
+    "terms": [
+      "potassium",
+      "k",
+      "k+",
+      "serum potassium"
+    ]
+  },
+  {
+    "label": "Chloride",
+    "terms": [
+      "chloride",
+      "cl",
+      "cl-",
+      "serum chloride"
+    ]
+  },
+  {
+    "label": "Bicarbonate",
+    "terms": [
+      "bicarbonate",
+      "hco3",
+      "tco2",
+      "serum bicarbonate"
+    ]
+  },
+  {
+    "label": "Total cholesterol",
+    "terms": [
+      "total cholesterol",
+      "cholesterol",
+      "tc",
+      "chol",
+      "total_cholesterol"
+    ]
+  },
+  {
+    "label": "Triglycerides",
+    "terms": [
+      "triglycerides",
+      "tg",
+      "triglyceride"
+    ]
+  },
+  {
+    "label": "HDL cholesterol",
+    "terms": [
+      "hdl cholesterol",
+      "hdl",
+      "hdl-c",
+      "good cholesterol"
+    ]
+  },
+  {
+    "label": "LDL cholesterol",
+    "terms": [
+      "ldl cholesterol",
+      "ldl",
+      "ldl-c",
+      "bad cholesterol"
+    ]
+  },
+  {
+    "label": "HbA1c",
+    "terms": [
+      "hba1c",
+      "hb a1c",
+      "glycosylated haemoglobin",
+      "glycated hemoglobin",
+      "a1c"
+    ]
+  },
+  {
+    "label": "TSH",
+    "terms": [
+      "tsh",
+      "thyroid stimulating hormone",
+      "thyrotropin"
+    ]
+  },
+  {
+    "label": "Free T4",
+    "terms": [
+      "free t4",
+      "ft4",
+      "free thyroxine"
+    ]
+  },
+  {
+    "label": "Free T3",
+    "terms": [
+      "free t3",
+      "ft3",
+      "free triiodothyronine"
+    ]
+  },
+  {
+    "label": "Serum iron",
+    "terms": [
+      "serum iron",
+      "iron",
+      "fe",
+      "serum_iron"
+    ]
+  },
+  {
+    "label": "TIBC",
+    "terms": [
+      "tibc",
+      "total iron binding capacity"
+    ]
+  },
+  {
+    "label": "Ferritin",
+    "terms": [
+      "ferritin",
+      "serum ferritin"
+    ]
+  },
+  {
+    "label": "Transferrin saturation",
+    "terms": [
+      "transferrin saturation",
+      "tsat",
+      "% transferrin saturation",
+      "transferrin_sat"
+    ]
+  },
+  {
+    "label": "Vitamin D (25-OH)",
+    "terms": [
+      "vitamin d (25-oh)",
+      "vitamin d",
+      "vit d",
+      "25-oh vitamin d",
+      "25-hydroxy vitamin d",
+      "cholecalciferol",
+      "vit_d"
+    ]
+  },
+  {
+    "label": "Vitamin B12",
+    "terms": [
+      "vitamin b12",
+      "vit b12",
+      "b12",
+      "cobalamin",
+      "vit_b12"
+    ]
+  },
+  {
+    "label": "CRP",
+    "terms": [
+      "crp",
+      "c-reactive protein",
+      "c reactive protein"
+    ]
+  },
+  {
+    "label": "ESR",
+    "terms": [
+      "esr",
+      "erythrocyte sedimentation rate",
+      "sed rate"
+    ]
+  },
+  {
+    "label": "Urine protein",
+    "terms": [
+      "urine protein",
+      "proteinuria",
+      "urine albumin",
+      "urine_protein"
+    ]
+  },
+  {
+    "label": "Urine glucose",
+    "terms": [
+      "urine glucose",
+      "urine sugar",
+      "glycosuria",
+      "urine_glucose"
+    ]
+  },
+  {
+    "label": "Urine RBC",
+    "terms": [
+      "urine rbc",
+      "urine red blood cells",
+      "haematuria",
+      "hematuria",
+      "urine_rbc"
+    ]
+  },
+  {
+    "label": "Urine WBC",
+    "terms": [
+      "urine wbc",
+      "urine pus cells",
+      "pyuria",
+      "urine_wbc"
+    ]
+  },
+  {
+    "label": "RBS",
+    "terms": [
+      "rbs",
+      "random blood sugar",
+      "random glucose",
+      "glucometer",
+      "rbs / glucometer"
+    ]
+  },
+  {
+    "label": "FBS",
+    "terms": [
+      "fbs",
+      "fasting blood sugar",
+      "fasting glucose",
+      "fpg"
+    ]
+  },
+  {
+    "label": "PPBS",
+    "terms": [
+      "ppbs",
+      "postprandial blood sugar",
+      "pp glucose",
+      "2hr ppbs"
+    ]
+  },
+  {
+    "label": "GGT",
+    "terms": [
+      "ggt",
+      "gamma gt",
+      "gamma glutamyl transferase",
+      "ggtp"
+    ]
+  },
+  {
+    "label": "Amylase",
+    "terms": [
+      "amylase",
+      "serum amylase"
+    ]
+  },
+  {
+    "label": "Lipase",
+    "terms": [
+      "lipase",
+      "serum lipase"
+    ]
+  },
+  {
+    "label": "Calcium",
+    "terms": [
+      "calcium",
+      "serum calcium",
+      "ca"
+    ]
+  },
+  {
+    "label": "Phosphorus",
+    "terms": [
+      "phosphorus",
+      "phosphate",
+      "serum phosphorus",
+      "po4"
+    ]
+  },
+  {
+    "label": "Magnesium",
+    "terms": [
+      "magnesium",
+      "serum magnesium",
+      "mg"
+    ]
+  },
+  {
+    "label": "Troponin I",
+    "terms": [
+      "troponin i",
+      "trop i",
+      "trop-i",
+      "ctni",
+      "trop_i"
+    ]
+  },
+  {
+    "label": "CK-MB",
+    "terms": [
+      "ck-mb",
+      "ckmb",
+      "creatine kinase mb",
+      "ck_mb"
+    ]
+  },
+  {
+    "label": "NT-proBNP",
+    "terms": [
+      "nt-probnp",
+      "probnp",
+      "bnp",
+      "nt probnp",
+      "nt_probnp"
+    ]
+  },
+  {
+    "label": "D-dimer",
+    "terms": [
+      "d-dimer",
+      "ddimer",
+      "d dimer",
+      "d_dimer"
+    ]
+  },
+  {
+    "label": "PT / INR",
+    "terms": [
+      "pt / inr",
+      "pt",
+      "inr",
+      "pt/inr",
+      "prothrombin time",
+      "pt_inr"
+    ]
+  },
+  {
+    "label": "aPTT",
+    "terms": [
+      "aptt",
+      "ptt",
+      "activated partial thromboplastin time"
+    ]
+  },
+  {
+    "label": "Folate",
+    "terms": [
+      "folate",
+      "folic acid",
+      "vitamin b9",
+      "serum folate"
+    ]
+  },
+  {
+    "label": "HBsAg",
+    "terms": [
+      "hbsag",
+      "hepatitis b surface antigen",
+      "hep b"
+    ]
+  },
+  {
+    "label": "Anti-HCV",
+    "terms": [
+      "anti-hcv",
+      "hcv",
+      "hepatitis c antibody",
+      "anti_hcv"
+    ]
+  },
+  {
+    "label": "HIV",
+    "terms": [
+      "hiv",
+      "hiv 1/2",
+      "hiv antibody"
+    ]
+  },
+  {
+    "label": "Dengue NS1",
+    "terms": [
+      "dengue ns1",
+      "ns1",
+      "dengue antigen",
+      "dengue_ns1"
+    ]
+  },
+  {
+    "label": "Dengue IgM",
+    "terms": [
+      "dengue igm",
+      "dengue igm antibody",
+      "dengue_igm"
+    ]
+  },
+  {
+    "label": "MP smear",
+    "terms": [
+      "mp smear",
+      "mp",
+      "malaria parasite",
+      "peripheral smear for mp",
+      "mp_smear"
+    ]
+  },
+  {
+    "label": "Widal",
+    "terms": [
+      "widal",
+      "widal test",
+      "typhoid serology"
+    ]
+  },
+  {
+    "label": "ASO titre",
+    "terms": [
+      "aso titre",
+      "aso",
+      "anti streptolysin o"
+    ]
+  },
+  {
+    "label": "RA factor",
+    "terms": [
+      "ra factor",
+      "ra",
+      "rheumatoid factor",
+      "rf",
+      "ra_factor"
+    ]
+  },
+  {
+    "label": "Anti-CCP",
+    "terms": [
+      "anti-ccp",
+      "anti ccp",
+      "ccp antibodies",
+      "anti_ccp"
+    ]
+  },
+  {
+    "label": "Procalcitonin",
+    "terms": [
+      "procalcitonin",
+      "pct"
+    ]
+  },
+  {
+    "label": "Prolactin",
+    "terms": [
+      "prolactin",
+      "prl"
+    ]
+  },
+  {
+    "label": "FSH",
+    "terms": [
+      "fsh",
+      "follicle stimulating hormone"
+    ]
+  },
+  {
+    "label": "LH",
+    "terms": [
+      "lh",
+      "luteinising hormone",
+      "luteinizing hormone"
+    ]
+  },
+  {
+    "label": "Beta-HCG",
+    "terms": [
+      "beta-hcg",
+      "beta hcg",
+      "β-hcg",
+      "hcg",
+      "serum beta hcg",
+      "beta_hcg"
+    ]
+  },
+  {
+    "label": "PSA",
+    "terms": [
+      "psa",
+      "prostate specific antigen",
+      "total psa"
+    ]
+  },
+  {
+    "label": "Neutrophils",
+    "terms": [
+      "neutrophils",
+      "neutrophil %",
+      "neut"
+    ]
+  },
+  {
+    "label": "Lymphocytes",
+    "terms": [
+      "lymphocytes",
+      "lymphocyte %",
+      "lymph"
+    ]
+  },
+  {
+    "label": "Eosinophils",
+    "terms": [
+      "eosinophils",
+      "eosinophil %",
+      "eos"
+    ]
+  },
+  {
+    "label": "Monocytes",
+    "terms": [
+      "monocytes",
+      "monocyte %",
+      "mono"
+    ]
+  },
+  {
+    "label": "Basophils",
+    "terms": [
+      "basophils",
+      "basophil %",
+      "baso"
+    ]
+  },
+  {
+    "label": "Absolute neutrophil count",
+    "terms": [
+      "absolute neutrophil count",
+      "anc",
+      "absolute neutrophils"
+    ]
+  },
+  {
+    "label": "Absolute lymphocyte count",
+    "terms": [
+      "absolute lymphocyte count",
+      "alc",
+      "absolute lymphocytes",
+      "abs_lymphocytes"
+    ]
+  },
+  {
+    "label": "Peripheral smear",
+    "terms": [
+      "peripheral smear",
+      "ps",
+      "pbf",
+      "peripheral blood film",
+      "blood smear",
+      "peripheral_smear"
+    ]
+  },
+  {
+    "label": "Indirect bilirubin",
+    "terms": [
+      "indirect bilirubin",
+      "unconjugated bilirubin",
+      "ibil",
+      "ib"
+    ]
+  },
+  {
+    "label": "A/G ratio",
+    "terms": [
+      "a/g ratio",
+      "ag ratio",
+      "albumin globulin ratio",
+      "ag_ratio"
+    ]
+  },
+  {
+    "label": "eGFR",
+    "terms": [
+      "egfr",
+      "estimated gfr",
+      "gfr",
+      "glomerular filtration rate"
+    ]
+  },
+  {
+    "label": "VLDL cholesterol",
+    "terms": [
+      "vldl cholesterol",
+      "vldl",
+      "vldl-c"
+    ]
+  },
+  {
+    "label": "Non-HDL cholesterol",
+    "terms": [
+      "non-hdl cholesterol",
+      "non-hdl",
+      "non hdl",
+      "non hdl-c",
+      "non_hdl"
+    ]
+  },
+  {
+    "label": "Cholesterol / HDL ratio",
+    "terms": [
+      "cholesterol / hdl ratio",
+      "chol/hdl",
+      "tc/hdl",
+      "cholesterol hdl ratio",
+      "total cholesterol/hdl",
+      "chol_hdl_ratio"
+    ]
+  },
+  {
+    "label": "Total T3",
+    "terms": [
+      "total t3",
+      "tt3",
+      "t3 total",
+      "triiodothyronine"
+    ]
+  },
+  {
+    "label": "Total T4",
+    "terms": [
+      "total t4",
+      "tt4",
+      "t4 total",
+      "thyroxine"
+    ]
+  },
+  {
+    "label": "Anti-TPO",
+    "terms": [
+      "anti-tpo",
+      "anti tpo",
+      "tpo antibody",
+      "anti thyroid peroxidase",
+      "thyroid peroxidase antibody",
+      "anti_tpo"
+    ]
+  },
+  {
+    "label": "Anti-thyroglobulin",
+    "terms": [
+      "anti-thyroglobulin",
+      "anti-tg",
+      "anti tg",
+      "anti thyroglobulin",
+      "thyroglobulin antibody",
+      "anti-thyroglobulin antibody",
+      "anti_tg"
+    ]
+  },
+  {
+    "label": "Urine pH",
+    "terms": [
+      "urine ph",
+      "ph urine",
+      "urinary ph",
+      "urine_ph"
+    ]
+  },
+  {
+    "label": "Urine specific gravity",
+    "terms": [
+      "urine specific gravity",
+      "urine sg",
+      "specific gravity",
+      "usg urine",
+      "urine_sg"
+    ]
+  },
+  {
+    "label": "Urine ketones",
+    "terms": [
+      "urine ketones",
+      "ketones urine",
+      "acetone urine",
+      "ketonuria",
+      "urine_ketones"
+    ]
+  },
+  {
+    "label": "Urine nitrite",
+    "terms": [
+      "urine nitrite",
+      "nitrite urine",
+      "nitrites",
+      "urine_nitrite"
+    ]
+  },
+  {
+    "label": "Urine leukocyte esterase",
+    "terms": [
+      "urine leukocyte esterase",
+      "urine le",
+      "leukocyte esterase",
+      "le urine",
+      "urine_le"
+    ]
+  },
+  {
+    "label": "Urine casts",
+    "terms": [
+      "urine casts",
+      "casts urine",
+      "cast",
+      "urine_casts"
+    ]
+  },
+  {
+    "label": "Urine epithelial cells",
+    "terms": [
+      "urine epithelial cells",
+      "epithelial cells urine",
+      "epith cells",
+      "urine_epithelial"
+    ]
+  },
+  {
+    "label": "Stool occult blood",
+    "terms": [
+      "stool occult blood",
+      "fobt",
+      "guaiac",
+      "occult blood",
+      "stool_occult_blood"
+    ]
+  },
+  {
+    "label": "Dengue IgG",
+    "terms": [
+      "dengue igg",
+      "dengue igg antibody",
+      "dengue_igg"
+    ]
+  },
+  {
+    "label": "Typhidot",
+    "terms": [
+      "typhidot",
+      "typhoid igm",
+      "typhoid igg",
+      "salmonella igm"
+    ]
+  },
+  {
+    "label": "COVID-19 antigen",
+    "terms": [
+      "covid-19 antigen",
+      "covid antigen",
+      "sars-cov-2 antigen",
+      "covid ag",
+      "rapid covid",
+      "covid_ag"
+    ]
+  },
+  {
+    "label": "Malaria antigen",
+    "terms": [
+      "malaria antigen",
+      "mp antigen",
+      "pf/pv antigen",
+      "rapid malaria",
+      "malaria card",
+      "mp_antigen"
+    ]
+  },
+  {
+    "label": "Blood culture",
+    "terms": [
+      "blood culture",
+      "blood c/s",
+      "blood cs",
+      "blood_culture"
+    ]
+  },
+  {
+    "label": "Urine culture",
+    "terms": [
+      "urine culture",
+      "urine c/s",
+      "urine cs",
+      "urine culture and sensitivity",
+      "urine_culture"
+    ]
+  },
+  {
+    "label": "VDRL / RPR",
+    "terms": [
+      "vdrl / rpr",
+      "vdrl",
+      "rpr",
+      "vdrl/rpr",
+      "syphilis serology"
+    ]
+  },
+  {
+    "label": "Anti-HBs",
+    "terms": [
+      "anti-hbs",
+      "anti hbs",
+      "hbsab",
+      "hepatitis b surface antibody",
+      "anti_hbs"
+    ]
+  },
+  {
+    "label": "HBeAg",
+    "terms": [
+      "hbeag",
+      "hbe ag",
+      "hepatitis b e antigen"
+    ]
+  },
+  {
+    "label": "Troponin T",
+    "terms": [
+      "troponin t",
+      "trop t",
+      "hstnt",
+      "high sensitivity troponin t",
+      "trop_t"
+    ]
+  },
+  {
+    "label": "CK (total)",
+    "terms": [
+      "ck (total)",
+      "ck",
+      "cpk",
+      "creatine kinase",
+      "ck total",
+      "cpk total",
+      "ck_total"
+    ]
+  },
+  {
+    "label": "LDH",
+    "terms": [
+      "ldh",
+      "lactate dehydrogenase",
+      "ld"
+    ]
+  },
+  {
+    "label": "Estradiol (E2)",
+    "terms": [
+      "estradiol (e2)",
+      "estradiol",
+      "e2",
+      "oestradiol",
+      "estradiol e2"
+    ]
+  },
+  {
+    "label": "Testosterone (total)",
+    "terms": [
+      "testosterone (total)",
+      "testosterone",
+      "total testosterone",
+      "serum testosterone"
+    ]
+  },
+  {
+    "label": "AMH",
+    "terms": [
+      "amh",
+      "anti mullerian hormone",
+      "anti-müllerian hormone",
+      "anti mullerian"
+    ]
+  },
+  {
+    "label": "Cortisol (morning)",
+    "terms": [
+      "cortisol (morning)",
+      "cortisol",
+      "serum cortisol",
+      "morning cortisol",
+      "8 am cortisol"
+    ]
+  },
+  {
+    "label": "Blood group & Rh",
+    "terms": [
+      "blood group & rh",
+      "blood group",
+      "abo rh",
+      "blood group and rh",
+      "blood typing",
+      "abo/rh",
+      "blood_group"
+    ]
+  },
+  {
+    "label": "Indirect Coombs (ICT)",
+    "terms": [
+      "indirect coombs (ict)",
+      "ict",
+      "indirect coombs",
+      "indirect antiglobulin test",
+      "iat"
+    ]
+  },
+  {
+    "label": "Direct Coombs (DCT)",
+    "terms": [
+      "direct coombs (dct)",
+      "dct",
+      "direct coombs",
+      "direct antiglobulin test",
+      "dat"
+    ]
+  },
+  {
+    "label": "GCT 50g (1 hour)",
+    "terms": [
+      "gct 50g (1 hour)",
+      "gct",
+      "gct 50",
+      "glucose challenge test",
+      "50g gct",
+      "o'sullivan test",
+      "gct_50"
+    ]
+  },
+  {
+    "label": "OGTT 2 hour",
+    "terms": [
+      "ogtt 2 hour",
+      "ogtt",
+      "ogtt 2h",
+      "oral glucose tolerance test",
+      "gtt 2 hour",
+      "ogtt_2h"
+    ]
+  },
+  {
+    "label": "Progesterone",
+    "terms": [
+      "progesterone",
+      "serum progesterone",
+      "p4"
+    ]
+  },
+  {
+    "label": "Toxoplasma IgG",
+    "terms": [
+      "toxoplasma igg",
+      "toxo igg",
+      "toxoplasma_igg"
+    ]
+  },
+  {
+    "label": "Toxoplasma IgM",
+    "terms": [
+      "toxoplasma igm",
+      "toxo igm",
+      "toxoplasma_igm"
+    ]
+  },
+  {
+    "label": "Rubella IgG",
+    "terms": [
+      "rubella igg",
+      "german measles igg",
+      "rubella_igg"
+    ]
+  },
+  {
+    "label": "Rubella IgM",
+    "terms": [
+      "rubella igm",
+      "rubella_igm"
+    ]
+  },
+  {
+    "label": "CMV IgG",
+    "terms": [
+      "cmv igg",
+      "cytomegalovirus igg",
+      "cmv_igg"
+    ]
+  },
+  {
+    "label": "CMV IgM",
+    "terms": [
+      "cmv igm",
+      "cytomegalovirus igm",
+      "cmv_igm"
+    ]
+  },
+  {
+    "label": "HSV IgG",
+    "terms": [
+      "hsv igg",
+      "herpes igg",
+      "hsv 1/2 igg",
+      "hsv_igg"
+    ]
+  },
+  {
+    "label": "HSV IgM",
+    "terms": [
+      "hsv igm",
+      "herpes igm",
+      "hsv_igm"
+    ]
+  },
+  {
+    "label": "G6PD",
+    "terms": [
+      "g6pd",
+      "g6pd assay",
+      "glucose-6-phosphate dehydrogenase"
+    ]
+  },
+  {
+    "label": "Sickling test",
+    "terms": [
+      "sickling test",
+      "sickling",
+      "sickle cell test",
+      "solubility test"
+    ]
+  },
+  {
+    "label": "Reticulocyte count",
+    "terms": [
+      "reticulocyte count",
+      "retic",
+      "reticulocyte",
+      "retic %"
+    ]
+  },
+  {
+    "label": "Stool R/M",
+    "terms": [
+      "stool r/m",
+      "stool routine",
+      "stool microscopy",
+      "stool examination",
+      "stool_rm"
+    ]
+  },
+  {
+    "label": "ANA",
+    "terms": [
+      "ana",
+      "antinuclear antibody",
+      "ana if",
+      "ana immunofluorescence"
+    ]
+  },
+  {
+    "label": "Anti-dsDNA",
+    "terms": [
+      "anti-dsdna",
+      "anti dsdna",
+      "dsdna antibody",
+      "double stranded dna",
+      "anti_dsdna"
+    ]
+  },
+  {
+    "label": "ANCA",
+    "terms": [
+      "anca",
+      "c-anca",
+      "p-anca",
+      "antineutrophil cytoplasmic antibody"
+    ]
+  },
+  {
+    "label": "Complement C3",
+    "terms": [
+      "complement c3",
+      "c3",
+      "serum c3"
+    ]
+  },
+  {
+    "label": "Complement C4",
+    "terms": [
+      "complement c4",
+      "c4",
+      "serum c4"
+    ]
+  },
+  {
+    "label": "HLA-B27",
+    "terms": [
+      "hla-b27",
+      "hla b27",
+      "hlab27",
+      "hla_b27"
+    ]
+  },
+  {
+    "label": "Chest X-ray",
+    "terms": [
+      "chest x-ray",
+      "cxr",
+      "chest radiograph",
+      "x-ray chest"
+    ]
+  },
+  {
+    "label": "ECG",
+    "terms": [
+      "ecg",
+      "ekg",
+      "electrocardiogram"
+    ]
+  },
+  {
+    "label": "USG abdomen",
+    "terms": [
+      "usg abdomen",
+      "ultrasound abdomen",
+      "usg abd",
+      "usg_abdomen"
+    ]
+  },
+  {
+    "label": "USG pelvis",
+    "terms": [
+      "usg pelvis",
+      "ultrasound pelvis",
+      "usg_pelvis"
+    ]
+  },
+  {
+    "label": "USG KUB",
+    "terms": [
+      "usg kub",
+      "ultrasound kub",
+      "kub ultrasound",
+      "usg_kub"
+    ]
+  },
+  {
+    "label": "USG thyroid",
+    "terms": [
+      "usg thyroid",
+      "thyroid ultrasound",
+      "thyroid usg",
+      "usg_thyroid"
+    ]
+  },
+  {
+    "label": "USG obstetric",
+    "terms": [
+      "usg obstetric",
+      "ob usg",
+      "antenatal usg",
+      "pregnancy ultrasound",
+      "usg_obstetric"
+    ]
+  },
+  {
+    "label": "USG breast",
+    "terms": [
+      "usg breast",
+      "breast ultrasound",
+      "usg_breast"
+    ]
+  },
+  {
+    "label": "USG scrotum",
+    "terms": [
+      "usg scrotum",
+      "scrotal ultrasound",
+      "usg testis",
+      "usg_scrotum"
+    ]
+  },
+  {
+    "label": "2D Echo",
+    "terms": [
+      "2d echo",
+      "echo",
+      "echocardiography"
+    ]
+  },
+  {
+    "label": "PFT",
+    "terms": [
+      "pft",
+      "spirometry",
+      "pulmonary function test"
+    ]
+  },
+  {
+    "label": "X-ray KUB",
+    "terms": [
+      "x-ray kub",
+      "kub xray",
+      "plain kub",
+      "xray_kub"
+    ]
+  },
+  {
+    "label": "X-ray spine",
+    "terms": [
+      "x-ray spine",
+      "spine xray",
+      "ls spine xray",
+      "xray_spine"
+    ]
+  },
+  {
+    "label": "X-ray knee",
+    "terms": [
+      "x-ray knee",
+      "knee xray",
+      "xray_knee"
+    ]
+  },
+  {
+    "label": "X-ray ankle",
+    "terms": [
+      "x-ray ankle",
+      "ankle xray",
+      "xray_ankle"
+    ]
+  },
+  {
+    "label": "X-ray shoulder",
+    "terms": [
+      "x-ray shoulder",
+      "shoulder xray",
+      "xray_shoulder"
+    ]
+  },
+  {
+    "label": "X-ray pelvis",
+    "terms": [
+      "x-ray pelvis",
+      "pelvis xray",
+      "xray_pelvis"
+    ]
+  },
+  {
+    "label": "X-ray PNS",
+    "terms": [
+      "x-ray pns",
+      "pns xray",
+      "x-ray sinuses",
+      "paranasal sinuses",
+      "xray_sinuses"
+    ]
+  },
+  {
+    "label": "CT brain",
+    "terms": [
+      "ct brain",
+      "ct head",
+      "ncct brain",
+      "cect brain",
+      "ct_brain"
+    ]
+  },
+  {
+    "label": "CT neck",
+    "terms": [
+      "ct neck",
+      "cect neck",
+      "ct_neck"
+    ]
+  },
+  {
+    "label": "CT chest",
+    "terms": [
+      "ct chest",
+      "hrct chest",
+      "ct thorax",
+      "cect chest",
+      "ct_chest"
+    ]
+  },
+  {
+    "label": "CT abdomen",
+    "terms": [
+      "ct abdomen",
+      "ct abd",
+      "cect abdomen",
+      "ct_abdomen"
+    ]
+  },
+  {
+    "label": "CT pelvis",
+    "terms": [
+      "ct pelvis",
+      "cect pelvis",
+      "ct_pelvis"
+    ]
+  },
+  {
+    "label": "CT KUB",
+    "terms": [
+      "ct kub",
+      "ncct kub",
+      "ct urography",
+      "ct_kub"
+    ]
+  },
+  {
+    "label": "CT spine",
+    "terms": [
+      "ct spine",
+      "ct ls spine",
+      "ct cervical spine",
+      "ct_spine"
+    ]
+  },
+  {
+    "label": "CT cervical spine",
+    "terms": [
+      "ct cervical spine",
+      "ct cervical",
+      "ct c-spine",
+      "ct_cervical"
+    ]
+  },
+  {
+    "label": "CT dorsal spine",
+    "terms": [
+      "ct dorsal spine",
+      "ct dorsal",
+      "ct thoracic spine",
+      "ct d-spine",
+      "ct_dorsal"
+    ]
+  },
+  {
+    "label": "CT LS spine",
+    "terms": [
+      "ct ls spine",
+      "ct lumbar spine",
+      "ct lumbosacral",
+      "ct_ls"
+    ]
+  },
+  {
+    "label": "MRI brain",
+    "terms": [
+      "mri brain",
+      "mri head",
+      "mri_brain"
+    ]
+  },
+  {
+    "label": "MRI orbit",
+    "terms": [
+      "mri orbit",
+      "mri orbits",
+      "mri_orbit"
+    ]
+  },
+  {
+    "label": "MRI neck",
+    "terms": [
+      "mri neck",
+      "mri soft tissue neck",
+      "mri_neck"
+    ]
+  },
+  {
+    "label": "MRI spine",
+    "terms": [
+      "mri spine",
+      "mri ls spine",
+      "mri cervical spine",
+      "mri_spine"
+    ]
+  },
+  {
+    "label": "MRI cervical spine",
+    "terms": [
+      "mri cervical spine",
+      "mri cervical",
+      "mri c-spine",
+      "mri_cervical"
+    ]
+  },
+  {
+    "label": "MRI dorsal spine",
+    "terms": [
+      "mri dorsal spine",
+      "mri dorsal",
+      "mri thoracic spine",
+      "mri d-spine",
+      "mri_dorsal"
+    ]
+  },
+  {
+    "label": "MRI LS spine",
+    "terms": [
+      "mri ls spine",
+      "mri lumbar",
+      "mri lumbosacral",
+      "mri_ls"
+    ]
+  },
+  {
+    "label": "MRI knee",
+    "terms": [
+      "mri knee",
+      "mri_knee"
+    ]
+  },
+  {
+    "label": "MRI shoulder",
+    "terms": [
+      "mri shoulder",
+      "mri_shoulder"
+    ]
+  },
+  {
+    "label": "MRI abdomen",
+    "terms": [
+      "mri abdomen",
+      "mri abd",
+      "mrcp",
+      "mri_abdomen"
+    ]
+  },
+  {
+    "label": "MRI pelvis",
+    "terms": [
+      "mri pelvis",
+      "mri_pelvis"
+    ]
+  },
+  {
+    "label": "Doppler lower limb",
+    "terms": [
+      "doppler lower limb",
+      "arterial doppler",
+      "venous doppler ll",
+      "ll doppler",
+      "doppler_ll"
+    ]
+  },
+  {
+    "label": "Doppler upper limb",
+    "terms": [
+      "doppler upper limb",
+      "ul doppler",
+      "upper limb doppler",
+      "doppler_ul"
+    ]
+  },
+  {
+    "label": "Carotid Doppler",
+    "terms": [
+      "carotid doppler",
+      "doppler carotid",
+      "carotid usg",
+      "doppler_carotid"
+    ]
+  },
+  {
+    "label": "Obstetric Doppler",
+    "terms": [
+      "obstetric doppler",
+      "fetal doppler",
+      "umbilical doppler",
+      "doppler_obstetric"
+    ]
+  }
+]

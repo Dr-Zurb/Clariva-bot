@@ -65,6 +65,7 @@ import {
   formatAppointmentTimeEnGB,
   resolveClinicBranding,
 } from "@/lib/clinic/branding";
+import { ClinicalAiJoinNotice } from "@/components/clinical-ai/ClinicalAiJoinNotice";
 
 interface VideoData {
   accessToken: string;
@@ -579,6 +580,7 @@ function ConsultJoinContent() {
     return (
       <>
         <LobbyReconnectNotice show={reconnecting} />
+        <ClinicalAiJoinNotice token={initialUrlToken} capture="join" />
         <PatientVideoWaitingRoom
           scheduledStartAt={lobbyScheduledAt}
           deviceCheckDone={lobbyCheckDone}
@@ -662,6 +664,7 @@ function ConsultJoinContent() {
             scheduledStartAt={lobbyData?.scheduledStartAt}
             counterpartyLabel={counterpartyLabel}
           />
+          <ClinicalAiJoinNotice token={initialUrlToken} capture="join" />
           <VideoConsultPreCall
             onContinue={handlePreCallContinue}
             onSkipMic={handlePreCallSkipMic}

@@ -2,8 +2,8 @@
  * Medicine parse controller (medical-history med redesign).
  *
  * POST /api/v1/medicines/parse — gated, suggestion-only AI parse of a doctor's
- * free-text medication line into schema-bounded fields. PHI is redacted in the
- * service before the model call; audit is metadata-only.
+ * free-text medication line into schema-bounded fields. The Halo Sense mask
+ * runs, then PHI is redacted, before the model call; audit is metadata-only.
  */
 
 import { Request, Response } from 'express';
@@ -20,7 +20,10 @@ export const parseMedicineHandler = asyncHandler(async (req: Request, res: Respo
   const correlationId = req.correlationId || 'unknown';
   const body = validateParseMedicineRequest(req.body);
 
-  const result = await parseMedicineWithAI(body, correlationId);
+  const result = await parseMedicineWithAI(body, correlationId, {
+    doctorId: userId,
+    patientId: body.patientId,
+  });
 
   res.status(200).json(successResponse(result, req));
 });

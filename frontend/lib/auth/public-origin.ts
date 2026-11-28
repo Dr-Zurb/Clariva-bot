@@ -8,7 +8,14 @@ import type { NextRequest } from "next/server";
  * built from them sends Safari to a host that does not exist on the
  * doctor's laptop.
  */
-const PRODUCTION_ORIGIN = "https://haloaid.com";
+const PRODUCTION_ORIGIN = "https://axolem.com";
+
+const PRODUCTION_HOSTS = new Set([
+  "axolem.com",
+  "www.axolem.com",
+  "haloaid.com",
+  "www.haloaid.com",
+]);
 
 function firstHeader(request: NextRequest, name: string): string | undefined {
   return request.headers.get(name)?.split(",")[0]?.trim() || undefined;
@@ -26,7 +33,7 @@ export function publicRequestOrigin(request: NextRequest): string {
 
   if (forwardedHost) {
     const hostname = forwardedHost.split(":")[0]?.toLowerCase() ?? "";
-    if (hostname === "haloaid.com" || hostname === "www.haloaid.com") {
+    if (PRODUCTION_HOSTS.has(hostname)) {
       return `https://${hostname}`;
     }
     const proto =

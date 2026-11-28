@@ -9,10 +9,16 @@ import { randomUUID } from 'crypto';
 
 import { env } from '../../config/env';
 import { logger } from '../../config/logger';
-import { getOpenAIClient, getOpenAILioraConfig, lioraChatRequest, lioraChatStreamRequest } from '../../config/openai';
+import {
+  getOpenAIClient,
+  getOpenAIClinicalAiConfig,
+  getOpenAILioraConfig,
+  lioraChatRequest,
+  lioraChatStreamRequest,
+} from '../../config/openai';
 import { getDoctorTimezone } from '../doctor-settings-service';
 import { logAuditEvent } from '../../utils/audit-logger';
-import { ForbiddenError, ServiceUnavailableError, TooManyRequestsError } from '../../utils/errors';
+import { ForbiddenError, ServiceUnavailableError, TooManyRequestsError, ValidationError } from '../../utils/errors';
 import { HALO_SENSE_AGREEMENT_VERSION } from './agreement';
 import { maskAuditFields } from './mask-fields';
 import { readDoctorPatientNames, type PatientNameBook } from './patient-names';
@@ -28,14 +34,44 @@ import type { LioraMessage, LioraReply, LioraSkill, LioraProvider } from './rule
 import { lioraAskProviders, lioraProviders, lioraSkills } from './registry';
 import { createSupabaseLioraStore, type LioraStore } from './store';
 import { screenProposedNote } from './notes';
-import { resolveServerPage } from './pages';
+import { resolveServerPage, isChartRecordPage } from './pages';
+import { clinicalAgentEntry, readChartConsent } from '../chart-ai/clinical-ai-service';
+import { buildChartFacts } from '../chart-ai/chart-facts';
+import { visitReplyCheck, visitReplyContext, type ReplyContext, type ReplyTrip } from '../chart-ai/clinical-reply-check';
+import { routeChartQuestion } from '../chart-ai/question-router';
+import { defaultNameCatalogs, nameCatalogsActive, runWithNameCatalogs } from '../chart-ai/name-catalog';
+import { loadVisitCatalogs } from '../chart-ai/visit-catalog';
 import { rateTicket } from './ratings';
 import { coachStreamPrompt, CoachStreamHold, splitCoachStream } from './stream-format';
+import { streamVisitModel } from './visit-stream';
 
 export const HALO_SENSE_OFF = 'Halo Sense is off.';
 export const HALO_SENSE_AGREE = 'Agree before asking Halo Sense.';
 export const HALO_SENSE_UNAVAILABLE = 'Halo Sense is not available right now.';
 export const HALO_SENSE_MODEL_FAILED = 'Halo Sense could not answer just now.';
+export const CHART_AI_OFF = 'Clinical AI is off.';
+export const CHART_AI_AGREE = 'Agree to clinical AI before asking on a visit.';
+export const CHART_AI_PAUSED = 'Clinical AI is paused for this patient.';
+export const CHART_AI_UNAVAILABLE = 'Clinical AI is not available right now.';
+export const CHART_AI_OPEN_VISIT = 'Open a visit before asking.';
+
+async function defaultChartAllowed(input: {
+  doctorId: string;
+  patientId?: string;
+}): Promise<{ ok: true } | { ok: false; message: string }> {
+  try {
+    const entry = await clinicalAgentEntry(input.doctorId);
+    if (entry.entry === 'switch_off') return { ok: false, message: CHART_AI_OFF };
+    if (entry.entry !== 'open') return { ok: false, message: CHART_AI_AGREE };
+    if (input.patientId) {
+      const consent = await readChartConsent(input.doctorId, input.patientId);
+      if (consent?.withdrawnAt) return { ok: false, message: CHART_AI_PAUSED };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, message: CHART_AI_UNAVAILABLE };
+  }
+}
 
 export interface HaloSenseStatus {
   enabled: boolean;
@@ -87,12 +123,32 @@ export interface HaloSenseDeps {
     signal: AbortSignal,
     onText: (piece: string) => void
   ) => Promise<HaloSenseStreamModelResult>;
+  /** Visit sentence stream. Tests pass a fake. Production uses streamVisitModel. */
+  visitStreamModel?: (
+    call: LioraModelCall,
+    signal: AbortSignal,
+    context: ReplyContext,
+    onText: (piece: string) => void
+  ) => Promise<HaloSenseStreamModelResult>;
   audit: (metadata: Record<string, unknown>, status: 'success' | 'failure', doctorId: string, correlationId: string) => Promise<void>;
   enabled: boolean;
   dailyLimit: number;
+  /** Visit asks. Separate from Today's dailyLimit. */
+  visitDailyLimit: number;
   earlierLimit: number;
   modelName: string;
   patientNames: (doctorId: string, correlationId: string) => Promise<PatientNameBook>;
+  chartAllowed?: (input: {
+    doctorId: string;
+    patientId?: string;
+  }) => Promise<{ ok: true } | { ok: false; message: string }>;
+  chartFacts?: (input: {
+    doctorId: string;
+    patientId: string;
+    appointmentId: string;
+    correlationId: string;
+    zone: string;
+  }) => Promise<string>;
 }
 
 function defaultDeps(): HaloSenseDeps {
@@ -106,6 +162,7 @@ function defaultDeps(): HaloSenseDeps {
     audit: writeAudit,
     enabled: env.LIORA_ENABLED,
     dailyLimit: env.LIORA_DAILY_ASKS,
+    visitDailyLimit: env.CLINICAL_AI_DAILY_ASKS,
     earlierLimit: env.LIORA_EARLIER_MESSAGES,
     modelName: getOpenAILioraConfig().model,
     patientNames: readDoctorPatientNames,
@@ -121,11 +178,12 @@ async function callLioraModel(
   const config = getOpenAILioraConfig();
   const completion = await client.chat.completions.create(
     lioraChatRequest({
-      model: config.model,
+      model: call.model ?? config.model,
       messages: call.messages,
       temperature: call.temperature,
       maxTokens: call.maxTokens,
-      reasoningEffort: config.reasoningEffort,
+      reasoningEffort: call.reasoningEffort ?? config.reasoningEffort,
+      responseFormat: call.responseFormat,
     }),
     signal ? { signal } : undefined
   );
@@ -271,6 +329,9 @@ export async function askHaloSense(
     earlier?: readonly LioraMessage[];
     avoid?: readonly string[];
     shown?: readonly string[];
+    appointmentId?: string;
+    patientId?: string;
+    draft?: string;
   },
   deps?: Partial<HaloSenseDeps>,
   hooks?: HaloSenseStreamHooks
@@ -283,22 +344,50 @@ export async function askHaloSense(
   });
   if (hooks?.signal.aborted) return gone();
   const page = resolveServerPage(input.pageKey);
-  if (page.kind === 'one-patient') {
+  const chartPage = isChartRecordPage(input.pageKey);
+  if (page.kind === 'one-patient' && !chartPage) {
     throw new ForbiddenError(LIORA_NOT_ON_PAGE);
   }
-  if (!full.enabled) throw new ForbiddenError(HALO_SENSE_OFF);
-  if (!(await agreed(full.store, input.doctorId))) {
-    throw new ForbiddenError(HALO_SENSE_AGREE);
+  if (chartPage) {
+    if (!input.appointmentId || !input.patientId) throw new ValidationError(CHART_AI_OPEN_VISIT);
+    const gate = await (full.chartAllowed ?? defaultChartAllowed)({
+      doctorId: input.doctorId,
+      patientId: input.patientId,
+    });
+    if (!gate.ok) throw new ForbiddenError(gate.message);
+    if (!nameCatalogsActive()) {
+      const catalogs =
+        env.NODE_ENV === 'test'
+          ? defaultNameCatalogs()
+          : await loadVisitCatalogs(input.doctorId, input.correlationId);
+      return runWithNameCatalogs(catalogs, () => askHaloSense(input, deps, hooks));
+    }
+  } else {
+    if (!full.enabled) throw new ForbiddenError(HALO_SENSE_OFF);
+    if (!(await agreed(full.store, input.doctorId))) {
+      throw new ForbiddenError(HALO_SENSE_AGREE);
+    }
   }
 
   const zone = await full.zone(input.doctorId);
   const now = full.now();
   const day = practiceDay(now, zone);
   const reset = resetsAt(now, zone);
-  const used = await full.store.getAsks(input.doctorId, day);
-  if (used >= full.dailyLimit) {
-    throw new TooManyRequestsError(`Halo Sense is done for today. Asks reset at ${reset}.`);
+  const limit = chartPage ? full.visitDailyLimit : full.dailyLimit;
+  const used = chartPage
+    ? await full.store.getVisitAsks(input.doctorId, day)
+    : await full.store.getAsks(input.doctorId, day);
+  if (used >= limit) {
+    throw new TooManyRequestsError(
+      chartPage
+        ? `Halo Sense has reached today's visit limit. It resets at ${reset}.`
+        : `Halo Sense is done for today. Asks reset at ${reset}.`
+    );
   }
+  const countThisAsk = (tokensSent: number, tokensReceived: number): Promise<void> =>
+    chartPage
+      ? full.store.countVisitAsk(input.doctorId, day, tokensSent, tokensReceived)
+      : full.store.countAsk(input.doctorId, day, tokensSent, tokensReceived);
 
   const earlier = (input.earlier ?? []).slice(-full.earlierLimit);
   const providers: HaloSenseDeps['providers'] = { ...full.providers };
@@ -312,17 +401,48 @@ export async function askHaloSense(
     });
     Object.assign(providers, loaded);
   }
+  let pageSummary = input.pageSummary;
+  if (chartPage && input.patientId && input.appointmentId) {
+    const facts = await (full.chartFacts ?? buildChartFacts)({
+      doctorId: input.doctorId,
+      patientId: input.patientId,
+      appointmentId: input.appointmentId,
+      correlationId: input.correlationId,
+      zone,
+    });
+    providers['one-patient'] = (): string => facts;
+    pageSummary = input.draft ?? input.pageSummary;
+  }
   const prepared = prepareLioraAsk({
     skills: full.skills,
     pageKey: input.pageKey,
     question: input.question,
     earlier,
-    pageSummary: input.pageSummary,
+    pageSummary,
     avoid: input.avoid,
     shown: input.shown,
     providers,
   });
   if (!prepared.ok) throw new ForbiddenError(prepared.message);
+  const auditChartQuestion = async (questionType: string, reason: ReplyTrip | null): Promise<void> => {
+    if (!chartPage) return;
+    try {
+      await logAuditEvent({
+        correlationId: input.correlationId,
+        userId: input.doctorId,
+        action: 'clinical_ai_question',
+        resourceType: 'clinical_ai',
+        status: 'success',
+        metadata: {
+          question_type: questionType,
+          day,
+          ...(reason ? { reason_class: reason } : {}),
+        },
+      });
+    } catch {
+      logger.warn({ correlationId: input.correlationId }, 'Chart question count failed');
+    }
+  };
 
   const baseMeta = {
     skill_key: prepared.skill.key,
@@ -332,6 +452,7 @@ export async function askHaloSense(
   };
 
   if (prepared.local) {
+    await auditChartQuestion(routeChartQuestion(input.question), null);
     await full.audit(
       {
         ...baseMeta,
@@ -348,7 +469,7 @@ export async function askHaloSense(
     );
     const result = {
       reply: prepared.local,
-      asksLeft: Math.max(0, full.dailyLimit - used),
+      asksLeft: Math.max(0, limit - used),
       resetsAt: reset,
     };
     hooks?.onStart();
@@ -374,7 +495,7 @@ export async function askHaloSense(
     pageKey: input.pageKey,
     question: input.question,
     earlier,
-    pageSummary: input.pageSummary,
+    pageSummary,
     avoid: input.avoid,
     shown: input.shown,
     providers,
@@ -388,9 +509,10 @@ export async function askHaloSense(
   });
   if (!masked.ok) throw new ForbiddenError(masked.message);
   if (masked.local) {
+    await auditChartQuestion(routeChartQuestion(input.question), null);
     const result = {
       reply: masked.local,
-      asksLeft: Math.max(0, full.dailyLimit - used),
+      asksLeft: Math.max(0, limit - used),
       resetsAt: reset,
     };
     hooks?.onStart();
@@ -400,37 +522,43 @@ export async function askHaloSense(
   }
 
   if (hooks?.signal.aborted) return gone();
-  const streaming = Boolean(hooks && masked.skill.key === 'coach' && full.streamModel);
+  const coachStream = Boolean(hooks && masked.skill.key === 'coach' && full.streamModel);
+  const visitStream = Boolean(hooks && masked.skill.chart);
   hooks?.onStart(masked.sentAs);
 
   const maskMeta = maskAuditFields(masked.maskCounts, masked.namesAvailable);
-  const cap = masked.maxTokens ?? getOpenAILioraConfig().maxTokens;
+  const visit = masked.skill.chart ? getOpenAIClinicalAiConfig() : null;
+  const spokenModel = visit?.model ?? full.modelName;
+  const cap = visit?.maxTokens ?? masked.maxTokens ?? getOpenAILioraConfig().maxTokens;
   const modelCall: LioraModelCall = {
     messages: [
-      { role: 'system', content: streaming ? coachStreamPrompt(masked.prompt) : masked.prompt },
+      { role: 'system', content: coachStream ? coachStreamPrompt(masked.prompt) : masked.prompt },
       ...masked.turns,
     ],
     temperature: masked.temperature,
     maxTokens: cap,
+    ...(visit ? { model: visit.model, reasoningEffort: visit.reasoningEffort } : {}),
+    ...(masked.skill.responseFormat ? { responseFormat: masked.skill.responseFormat } : {}),
   };
   let model: { text: string; tokensSent: number; tokensReceived: number };
   let streamed: HaloSenseStreamModelResult | null = null;
-  const countedLeft = (): number => Math.max(0, full.dailyLimit - (used + 1));
+  const countedLeft = (): number => Math.max(0, limit - (used + 1));
   const failModel = async (
     tokensSent: number,
     tokensReceived: number,
     outcome: 'failure' | 'stopped'
   ): Promise<void> => {
     try {
-      await full.store.countAsk(input.doctorId, day, tokensSent, tokensReceived);
+      await countThisAsk(tokensSent, tokensReceived);
     } catch {
       logger.warn({ correlationId: input.correlationId }, 'Halo Sense count failed');
     }
+    await auditChartQuestion(routeChartQuestion(input.question), null);
     await full.audit(
       {
         ...baseMeta,
         ...maskMeta,
-        model: full.modelName,
+        model: spokenModel,
         tokens_sent: tokensSent,
         tokens_received: tokensReceived,
         reply_kind: 'text',
@@ -442,7 +570,16 @@ export async function askHaloSense(
     );
   };
   try {
-    if (streaming && full.streamModel && hooks) {
+    if (visitStream && hooks) {
+      const context = visitReplyContext({
+        question: masked.turn.question,
+        earlier: masked.turn.earlier,
+        bundle: masked.turn.data['one-patient'] ?? '',
+      });
+      const streamVisit = full.visitStreamModel ?? streamVisitModel;
+      streamed = await streamVisit(modelCall, hooks.signal, context, (piece) => hooks.onText(piece));
+      model = streamed;
+    } else if (coachStream && full.streamModel && hooks) {
       streamed = await full.streamModel(modelCall, hooks.signal, (piece) => hooks.onText(piece));
       model = streamed;
     } else {
@@ -471,6 +608,8 @@ export async function askHaloSense(
 
   const raw = streamed ? splitCoachStream(streamed.text) : parseModelReply(model.text);
   const checked = finalizeReply(masked.skill, raw, masked.turn);
+  const noted = raw && typeof raw === 'object' ? visitReplyCheck(raw) : null;
+  await auditChartQuestion(noted?.questionType ?? routeChartQuestion(input.question), noted?.reason ?? null);
   const offered = await screenProposedNote(
     {
       skillKey: masked.skill.key,
@@ -487,12 +626,12 @@ export async function askHaloSense(
   const ticket = rateTicket({
     id: randomUUID(),
     skill: masked.skill.key,
-    model: full.modelName,
+    model: spokenModel,
     pageKind: masked.pageKind,
   });
   if (ticket) reply.rate = ticket;
   try {
-    await full.store.countAsk(input.doctorId, day, model.tokensSent, model.tokensReceived);
+    await countThisAsk(model.tokensSent, model.tokensReceived);
   } catch {
     logger.warn({ correlationId: input.correlationId }, 'Halo Sense count failed');
   }
@@ -500,7 +639,7 @@ export async function askHaloSense(
     {
       ...baseMeta,
       ...maskMeta,
-      model: full.modelName,
+      model: spokenModel,
       tokens_sent: model.tokensSent,
       tokens_received: model.tokensReceived,
       reply_kind: reply.kind,

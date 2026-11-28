@@ -11,6 +11,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import { ChartChangeList } from "@/components/clinical-ai/ChartChangeList";
 import {
   EMPTY_RX_MEDICINE,
   useRxForm,
@@ -1701,6 +1702,9 @@ export function PlanSection({
         className="space-y-3"
         data-testid="plan-scroll-top"
       >
+        <ChartChangeList
+          sections={["medicines", "investigations", "advice", "followUp", "referral", "clinicalNotes"]}
+        />
         {heading !== null ? (
           <h3
             className={soapTabHeadingClassName(

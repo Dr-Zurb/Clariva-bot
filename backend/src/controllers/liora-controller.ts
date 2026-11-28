@@ -57,6 +57,9 @@ export const askBodySchema = z.object({
   question: z.string().trim().min(1).max(2000),
   pageKey: z.string().trim().min(1).max(200),
   pageSummary: z.string().max(500).optional(),
+  appointmentId: z.string().uuid().optional(),
+  patientId: z.string().uuid().optional(),
+  draft: z.string().max(8000).optional(),
   earlier: z.array(messageSchema).max(20).optional(),
   titles: z.array(z.string().trim().min(1).max(IDEA_TITLE_LIMIT)).max(IDEA_AVOID_MAX).optional(),
   shown: z.array(z.string().trim().min(1).max(IDEA_TITLE_LIMIT)).max(IDEA_AVOID_MAX).optional(),
@@ -111,6 +114,9 @@ export const lioraAsk = asyncHandler(async (req: Request, res: Response) => {
     earlier: (body.earlier ?? []).slice(-earlierLimit),
     avoid: body.titles,
     shown: body.shown,
+    appointmentId: body.appointmentId,
+    patientId: body.patientId,
+    draft: body.draft,
   };
   if (!acceptsEventStream(req.headers.accept)) {
     const data = await answerHaloSense(input);

@@ -7,6 +7,7 @@ import {
 } from "@/lib/patient-profile/v3/foundation";
 import type { CockpitV3Layout } from "@/lib/patient-profile/v3/useCockpitV3Layout";
 import { cn } from "@/lib/utils";
+import { ChartSenseOpenButton } from "@/components/clinical-ai/ChartSenseOpenButton";
 import CockpitEmptyState from "./CockpitEmptyState";
 
 export interface CockpitMobileFallbackProps {
@@ -82,6 +83,7 @@ export default function CockpitMobileFallback({
       data-testid="cockpit-v3-mobile-fallback"
       className="flex h-full min-h-0 flex-col"
     >
+      <ChartSenseOpenButton className="mx-2 mt-2 h-11 justify-center border border-border bg-background text-sm" />
       {safetyDock ? (
         <div
           data-testid="cockpit-v3-mobile-safety-dock"

@@ -220,7 +220,7 @@ const envSchema = z.object({
   // Optional; if unset, Page webhook verify may share INSTAGRAM_WEBHOOK_VERIFY_TOKEN (document in fbm-05)
   FACEBOOK_WEBHOOK_VERIFY_TOKEN: z.string().optional(),
   // ilr-02: Public frontend base URL for the Meta data-deletion status page
-  // (e.g. https://haloaid.com). Falls back to INSTAGRAM_FRONTEND_REDIRECT_URI's origin when unset.
+  // (e.g. https://axolem.com). Falls back to INSTAGRAM_FRONTEND_REDIRECT_URI's origin when unset.
   FRONTEND_URL: z.string().url().optional(),
 
   /**
@@ -963,6 +963,15 @@ const envSchema = z.object({
     .default('false')
     .transform((v) => v === 'true' || v === '1'),
 
+  /**
+   * Clinical AI in the record (the agent and the patient notice). Off unless
+   * this is exactly "true" or "1". Chart parsers keep running when this is off.
+   */
+  CLINICAL_AI_ENABLED: z
+    .string()
+    .default('false')
+    .transform((v) => v === 'true' || v === '1'),
+
   /** Halo Sense model. Not the reply-tier OPENAI_MODEL. Default stays until an environment sets it. */
   OPENAI_LIORA_MODEL: z.string().default('gpt-4o-mini'),
 
@@ -983,13 +992,43 @@ const envSchema = z.object({
       return Math.max(1, Number.isNaN(n) ? 400 : n);
     }),
 
-  /** Asks per practice day. Provisional. */
+  /** Asks per practice day for Today's Halo Sense. Provisional. */
   LIORA_DAILY_ASKS: z
     .string()
     .default('50')
     .transform((v) => {
       const n = parseInt(v, 10);
       return Math.max(1, Number.isNaN(n) ? 50 : n);
+    }),
+
+  /**
+   * Visit agent model. Unset uses OPENAI_LIORA_MODEL.
+   * Changing this, the effort, or the token cap reruns cai-69 before merge.
+   */
+  CLINICAL_AI_MODEL: z.string().optional(),
+
+  /** Visit agent reasoning effort. Unset uses OPENAI_LIORA_REASONING_EFFORT. */
+  CLINICAL_AI_REASONING_EFFORT: z
+    .enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh'])
+    .optional(),
+
+  /** Visit agent completion cap. Unset uses OPENAI_LIORA_MAX_TOKENS. */
+  CLINICAL_AI_MAX_TOKENS: z
+    .string()
+    .optional()
+    .transform((v) => {
+      if (!v) return undefined;
+      const n = parseInt(v, 10);
+      return Math.max(1, Number.isNaN(n) ? 400 : n);
+    }),
+
+  /** Visit asks per practice day. Provisional. Separate from Today's 50. */
+  CLINICAL_AI_DAILY_ASKS: z
+    .string()
+    .default('400')
+    .transform((v) => {
+      const n = parseInt(v, 10);
+      return Math.max(1, Number.isNaN(n) ? 400 : n);
     }),
 
   /** Earlier messages sent with one ask. */

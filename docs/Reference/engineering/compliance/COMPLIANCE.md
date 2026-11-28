@@ -179,6 +179,7 @@ Added 25 Nov 2026. A thumb on one reply. Not a chat record.
 ### Future Scope (Not in MVP)
 - **MUST:** Document that future clinical workflows will require additional compliance measures.
 - **MUST:** Maintain architecture that supports future compliance expansion.
+- **MUST:** Before building, shipping, or describing any AI feature that reads patient data or gives clinical information, follow [`CLINICAL_AI_AND_MEDICAL_DEVICE_REGULATION.md`](../../business/CLINICAL_AI_AND_MEDICAL_DEVICE_REGULATION.md). Decision support that informs or drives clinical management is a medical device in India and ships only after CDSCO registration or licence (REG-2). *Added 26 Nov 2026.*
 
 ---
 
@@ -327,6 +328,8 @@ Added 25 Nov 2026. A thumb on one reply. Not a chat record.
 - **MUST** log only IDs + metadata (correlationId, userId, resourceId, action)
 - **MUST** redact PHI from AI prompts before sending to external AI services
 - **MUST** use **`redactPhiForAI`** in `backend/src/services/ai-service.ts` (and related call sites such as `buildFeeCatalogMatchText` in `dm-turn-context.ts`) before external AI calls — replaces the legacy “`redactPHI()` when implemented” placeholder
+- **MUST** run `maskChartModelInput` (`backend/src/services/chart-ai/mask-input.ts`) on chart parser text — complaints, medicines, diagnoses, and investigations — before `redactPhiForAI`. The name book is the asking doctor's. The audit row stores mask counts only.
+- **MUST** call `assertChartParserAllowed` before those parser model calls when a patient id is present. Consent mode is `agreement`: missing patient consent does not stop the parser. A withdrawal does. The clinical switch defaults off and gates the agent, not these parsers.
 - **MUST NOT** persist raw AI prompts/responses if they may contain PHI
 
 **For AI Agents:** See STANDARDS.md "PII Redaction Rule" section for implementation details and code examples.

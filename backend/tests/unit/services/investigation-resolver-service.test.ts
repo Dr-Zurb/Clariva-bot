@@ -171,7 +171,9 @@ describe('resolveInvestigationWithAI — fail soft + PHI', () => {
       { runLlm },
     );
 
-    expect(capturedPrompt).toBe('REDACTED:John Doe cbc');
+    expect(capturedPrompt).toBe('REDACTED:Patient A cbc');
+    expect(capturedPrompt).not.toContain('John');
+    expect(capturedPrompt).not.toContain('Doe');
     expect(capturedTier).toBe('escalation');
   });
 });

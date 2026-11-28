@@ -885,7 +885,7 @@ No route stores or logs the question or the answer.
 }
 ```
 
-`resetsAt` is the next local midnight in the practice timezone, or null when she is off. `asksLeft` is how many model asks remain today.
+`resetsAt` is the next local midnight in the practice timezone, or null when she is off. `asksLeft` on this status is how many Today's Halo Sense asks remain. A visit reply's `asksLeft` is the visit allowance left, not this one.
 
 ### `POST /api/v1/liora/agreement`
 
@@ -954,11 +954,11 @@ Deletes every note for this doctor. Agreement is not required. The profile stays
 }
 ```
 
-`question` is 1–2000 characters. `pageKey` is a key from the server page list. `pageSummary` is optional and at most 500 characters. `earlier` is at most 20 messages; the server sends only the configured count (default 6). Each message `text` is at most 2000 characters. `role` is `doctor` or `assistant`. `titles` is optional, at most 40 strings, each at most 200 characters. On the Social board those are titles already in Ideas. `shown` is optional, at most 40 strings, each at most 200 characters. On the Social board those are titles already shown in this chat, newest list first. A request with more than 40 is rejected. The server does not store them. A title list skips a title already in `titles` or `shown`.
+`question` is 1–2000 characters. `pageKey` is a key from the server page list. `pageSummary` is optional and at most 500 characters. On the visit page the body may also include `appointmentId` (uuid), `patientId` (uuid), and `draft` (the masked chart snapshot, at most 8000 characters). `earlier` is at most 20 messages; the server sends only the configured count (default 6). Each message `text` is at most 2000 characters. `role` is `doctor` or `assistant`. `titles` is optional, at most 40 strings, each at most 200 characters. On the Social board those are titles already in Ideas. `shown` is optional, at most 40 strings, each at most 200 characters. On the Social board those are titles already shown in this chat, newest list first. A request with more than 40 is rejected. The server does not store them. A title list skips a title already in `titles` or `shown`. The draft and the operation values are not logged.
 
 The model receives the instructions first, then each earlier line as its own turn, then the question. Every line is masked, then redacted, before it is sent. The mask hides a person, a contact, a place smaller than the doctor's city, an exact date, and an ID. Age, sex, and the condition stay. When a rare-list condition is in the line, the age becomes a ten-year band and a place smaller than the doctor's city is dropped. The doctor's city stays. If the line named a smaller place, that place is replaced by the city.
 
-A one-patient page key, including an unknown key, returns 403 `Halo Sense is not on this page.` before the switch, the agreement, and the model. No agreement, or an older wording version, returns 403 `Agree before asking Halo Sense.` Over the daily limit returns 429 with the reset time, and nothing is sent to the model. A model failure returns 503 `Halo Sense could not answer just now.` That ask is counted. An ask that never reaches the model is not counted.
+A one-patient page key other than the visit page `/dashboard/appointments/:id`, including an unknown key, returns 403 `Halo Sense is not on this page.` before the switch, the agreement, and the model. The visit page is the chart exception. It uses the clinical switch, the clinical agreement, and consent. It does not use `LIORA_ENABLED` or the Social agreement. A missing appointment or patient id returns 400 `Open a visit before asking.` Clinical AI off returns 403 `Clinical AI is off.` No current clinical agreement returns 403 `Agree to clinical AI before asking on a visit.` A withdrawal returns 403 `Clinical AI is paused for this patient.` Social pages still require `LIORA_ENABLED` and the Social agreement. No agreement, or an older wording version, returns 403 `Agree before asking Halo Sense.` Over Today's daily limit (`LIORA_DAILY_ASKS`, default 50) returns 429 `Halo Sense is done for today. Asks reset at {time}.` Over the visit allowance (`CLINICAL_AI_DAILY_ASKS`, default 400, provisional) returns 429 `Halo Sense has reached today's visit limit. It resets at {time}.` Either refusal sends nothing to the model and counts nothing. The two counters are separate. A model failure returns 503 `Halo Sense could not answer just now.` That ask is counted on the counter for the page that was asked. An ask that never reaches the model is not counted.
 
 ```json
 {
@@ -976,9 +976,13 @@ A one-patient page key, including an unknown key, returns 403 `Halo Sense is not
 }
 ```
 
+On a visit reply, `asksLeft` is how many visit asks remain today (`CLINICAL_AI_DAILY_ASKS`). On every other page it is how many Today's asks remain (`LIORA_DAILY_ASKS`). `resetsAt` is the next local midnight in the practice timezone for both.
+
 `sentAs` is present only when the question that was sent differs from what the doctor typed. It is that masked question, and it goes back only on this response. It is omitted when nothing in the question was masked. It is not stored and not written to the audit. The audit records counts (`mask_person`, `mask_contact`, `mask_email`, `mask_place`, `mask_date`, `mask_id`, `mask_handle`, `mask_link`, `mask_rare`) and `mask_list_ready`. The count keys do not use the words name or phone, so the audit writer can store them. Never a name, a number, or the masked text.
 
-`reply.kind` is `text`, `draft`, `link`, or `titles`. A draft also has `draft`. A link also has `pageKey` and `pageName`. A reply outside the skill's kinds comes back as text: `Halo Sense cannot help with that here.`
+`reply.kind` is `text`, `draft`, `link`, `titles`, or, on the visit page, `changes`. A draft also has `draft`. A link also has `pageKey` and `pageName`. A `changes` reply also has `operations`, at most 40 typed chart edits. An empty operation list comes back as text. Operation values are not logged. A reply outside the skill's kinds comes back as text: `Halo Sense cannot help with that here.`
+
+A visit reply also has `turnType` and may have `undo`. `turnType` is `chat`, `document`, `edit`, `read-back`, `clinical question`, `out of scope`, or `undo`. `undo` is true only when the doctor asked to undo the last accepted set. Other pages omit both. The words still pass the server checks before they are returned.
 
 A reply that called the model also has `rate`. A local refusal omits it. `rate` is how the panel rates that reply. It holds no words from the chat.
 
@@ -1000,11 +1004,11 @@ The stream is `text/event-stream`. Each event is one `event` line and one JSON `
 
 - `error` — `{ "message": "Halo Sense is off.", "status": 403 }`. This is the only event when the ask is refused before the model. Nothing is counted. When the model was called and then failed, the same event also has `asksLeft` and `resetsAt`, and there is no `reply`.
 - `start` — `{ }` or `{ "sentAs": "Patient A asked about PCOS" }`. Sent once the ask is going ahead, before the model. `sentAs` follows the same rule as the JSON body.
-- `text` — `{ "text": "Fees are " }`. The new words only. Coach prose only. A title list, a draft, app help, and a local refusal send no `text` event.
-- `reply` — `{ "reply": { "kind": "link", "text": "Fees are on Pricing.", "pageKey": "/dashboard/settings/practice-setup/services-catalog", "pageName": "Practice setup → Pricing" }, "replaced": true }`. `reply` is the checked reply, the same shape as the JSON body. `replaced` is present only when that text differs from the words already sent. The panel then shows this text instead.
+- `text` — `{ "text": "Fees are " }`. The new words only. Coach prose only. A title list, a draft, app help, and a local refusal send no `text` event. On the visit page each `text` event is one whole sentence that already passed the visit reply check. A sentence that fails that check is not an event. The operations and the turn type are not written into `text`.
+- `reply` — `{ "reply": { "kind": "link", "text": "Fees are on Pricing.", "pageKey": "/dashboard/settings/practice-setup/services-catalog", "pageName": "Practice setup → Pricing" }, "replaced": true }`. `reply` is the checked reply, the same shape as the JSON body. On a visit it includes the checked words and any changes. `replaced` is present only when that text differs from the words already sent. The panel then shows this text instead.
 - `end` — `{ "asksLeft": 49, "resetsAt": "2026-11-18T18:30:00.000Z" }`.
 
-Order for a coach reply: `start`, zero or more `text`, `reply`, `end`. A stopped call, after the model was called, is `start`, the `text` already sent, then `end`. It is counted. The audit outcome is `stopped`. A refusal before the model is one `error` and is not counted.
+Order for a coach reply: `start`, zero or more `text`, `reply`, `end`. The visit page uses the same order, with each `text` event a checked sentence. A stopped call, after the model was called, is `start`, the `text` already sent, then `end`. It is counted. The audit outcome is `stopped`. A stopped visit ask counts on the visit allowance and carries no changes. A refusal before the model is one `error` and is not counted.
 
 ### `POST /api/v1/liora/idea-titles`
 
@@ -1104,9 +1108,107 @@ Clears city, languages, and claims. Specialty stays. The response is the same sh
 
 ---
 
+## Chart edit operations
+
+The chart agent proposes edits. It does not write the prescription. The browser validates this payload again, then dispatches the form's existing reducer actions. Autosave is that reducer's ordinary path. A prescription the write guard rejects produces no actions.
+
+No route stores this payload. Audit for a later decision records counts only, never a value.
+
+An operation is one of `add`, `change`, or `remove`.
+
+| Field | Meaning |
+| --- | --- |
+| `section` | `complaints`, `vitals`, `examination`, `diagnoses`, `investigations`, `medicines`, `advice`, `followUp`, `referral`, `clinicalNotes` |
+| `itemId` | Required for change or remove on a list or a vital. Medicine ids are `medicine:<index>` from the draft snapshot. Vital ids are `bpSystolic`, `bpDiastolic`, `hr`, `tempC`, `spo2`, `weightKg`, `heightCm`, `rr`, `glucoseMgDl`. |
+| `value` | The new value. Absent on remove. |
+| `expected` | The value the edit replaces. Absent on add. If the draft no longer matches, the browser applies nothing for that item. |
+| `source` | `doctor`, `draft`, `record`, `document`, or `template` |
+| `notInCatalog` | On a medicine, test, or diagnosis value only. `true` when the doctor said a name that no catalog knows. The name is kept as said. Absent when the name is in a catalog. |
+
+Not in this payload: family history, social history, past surgical history, custom sections, structured exam, lab reports, patient education, history of present illness, and the free-text chief complaint.
+
+```json
+{
+  "operations": [
+    {
+      "op": "add",
+      "section": "complaints",
+      "value": { "name": "Fever", "duration": "3 days" },
+      "source": "doctor"
+    },
+    {
+      "op": "change",
+      "section": "medicines",
+      "itemId": "medicine:0",
+      "value": { "name": "Metformin", "strengthValue": 500, "strengthUnit": "mg", "frequencyCode": "BID" },
+      "expected": { "name": "Metformin", "strengthValue": 1000, "strengthUnit": "mg" },
+      "source": "doctor"
+    }
+  ]
+}
+```
+
+Complaint `name` is at most 80 characters. Medicine `name` is at most 120. Diagnosis and investigation labels are at most 200 and 120. Advice, examination, referral, and clinical notes are at most 4000. Vitals must sit in a clinical range (heart rate 20–300, temperature 30–45 °C, and the same kind of bound for the other keys). At most 40 operations.
+
+---
+
+## Clinical AI
+
+The agent is off unless `CLINICAL_AI_ENABLED` is on and the doctor has agreed to the current wording. The browser flag `NEXT_PUBLIC_CLINICAL_AI_ENABLED` hides the entry. Both default off. Chart parsers keep running when the switch is off. Consent mode is `agreement`: missing patient consent does not stop the agent or the parsers. A withdrawal does.
+
+The agreement and the patient notice were approved by the owner on 28 Nov 2026 (`approval: owner_approved`). A lawyer has not reviewed them. The reading copies live in `docs/Legal/`. Languages on the notice are English and Hindi. Versions are date stamps the server chooses. The current version is `2026-11-26`. Provider terms are returned on status. Zero data retention is `not_confirmed` and `confirmedOn` is null until the owner records a grant.
+
+Optional `patientId` (uuid) on `POST /api/v1/complaints/parse`, `POST /api/v1/medicines/parse`, `POST /api/v1/diagnoses/parse`, and `POST /api/v1/investigations/parse`. When it is set and clinical AI is withdrawn for that patient, the call is refused. When it is omitted, the parser runs as it does today.
+
+### `GET /api/v1/clinical-ai/status`
+
+Doctor auth. `{ enabled, inForce, needsAgreement, agreementVersion, agreementApproval, agreementPoints, consentMode, noticeVersion, noticeApproval, providers, entry }`. `entry` is `open`, `switch_off`, or `agreement_required`.
+
+### `POST /api/v1/clinical-ai/agreement`
+
+Doctor auth. Agrees to the current version. Refuses when the switch is off.
+
+### `DELETE /api/v1/clinical-ai/agreement`
+
+Doctor auth. Sets `withdrawn_at`. The agreement is no longer in force.
+
+### `GET /api/v1/clinical-ai/consents?patientId=`
+
+Doctor auth. `{ consents: [{ purpose, status, capture }] }`. Status is `missing`, `current`, `withdrawn`, or `stale`. Another doctor gets no rows. A patient the doctor does not have returns not found.
+
+### `POST /api/v1/clinical-ai/consents`
+
+Doctor auth. Records verbal consent. Body: `{ patientId, purpose, noticeVersion }`. `purpose` is `chart` or `teleconsult`. `noticeVersion` must be the current notice.
+
+### `POST /api/v1/clinical-ai/consents/withdraw`
+
+Doctor auth. Body: `{ patientId, purpose }`. Stops future clinical AI for that purpose. Does not delete the visit note.
+
+### `POST /api/v1/clinical-ai/decisions`
+
+Doctor auth. One audit row for a chart decision. Body: `{ action, section, count, model? }`. `action` is `accept`, `edit`, `reject`, `undo`, or `discard`. `section` is a chart section. `count` is 1–40. `model` is optional, at most 64 characters, with no spaces. The row stores the action, the section, the count, the model when sent, and the day. It does not store a value.
+
+### `GET /api/v1/public/clinical-ai/notice`
+
+No auth. `{ enabled, version, approval, items }`. Each item has `id`, `en`, and `hi`. Languages are English and Hindi, set 28 Nov 2026.
+
+### `GET /api/v1/public/clinical-ai/consents?token=&purpose=`
+
+Consultation token. `{ status }`. No patient id.
+
+### `POST /api/v1/public/clinical-ai/consents`
+
+Body: `{ token, purpose, capture, noticeVersion }`. `capture` is `join`, `link`, or `qr`. The visit is taken from the token.
+
+### `POST /api/v1/public/clinical-ai/consents/withdraw`
+
+Body: `{ token, purpose }`.
+
+---
+
 ## 📝 Version
 
-**Last Updated:** 2026-11-25  
+**Last Updated:** 2026-11-26  
 **Version:** 1.4.0
 
 ---

@@ -14,6 +14,8 @@
  *   - Dismiss: Esc, backdrop click, header close button.
  *   - z-index 60 — above the dashboard shell navigation (z-50) so the
  *     backdrop makes the whole application inactive while the sheet is open.
+ *   - `overlay: false` (Halo Sense on a desktop, AG-16) skips the backdrop,
+ *     the scroll lock, and Esc from outside the sheet. Other sheets stay modal.
  *
  * `canDock` is honored at the type level only in v1.
  */
@@ -60,6 +62,10 @@ function useSideSheetContext(): SideSheetContextValue {
     );
   }
   return ctx;
+}
+
+export function useOptionalSideSheet(): SideSheetContextValue | null {
+  return useContext(SideSheetContext);
 }
 
 /** Open / dismiss the shell's active side sheet. */
@@ -147,8 +153,10 @@ function SideSheetOverlay({
     [],
   );
 
+  const modal = sheet?.overlay !== false;
+
   useEffect(() => {
-    if (!sheet) return;
+    if (!sheet || !modal) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -157,51 +165,62 @@ function SideSheetOverlay({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [sheet, onClose]);
+  }, [sheet, modal, onClose]);
 
   useEffect(() => {
-    if (!sheet) return;
+    if (!sheet || !modal) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = prev;
     };
-  }, [sheet]);
+  }, [sheet, modal]);
 
   if (!mounted || !renderedSheet || typeof document === "undefined") {
     return null;
   }
 
   const widthPx = renderedSheet.defaultWidth ?? DEFAULT_WIDTH_PX;
+  const beside = renderedSheet.overlay === false;
 
   return createPortal(
     <div
       data-testid="side-sheet-host"
-      className="fixed inset-0"
+      data-overlay={beside ? "false" : "true"}
+      className={cn("fixed inset-0", beside && "pointer-events-none")}
       style={{ zIndex: Z_INDEX }}
       role="presentation"
     >
-      <button
-        type="button"
-        aria-label="Close side sheet"
-        className={cn(
-          "absolute inset-0 bg-slate-950/50 backdrop-blur-[1px] transition-opacity duration-[220ms] ease-out motion-reduce:transition-none",
-          visible ? "opacity-100" : "opacity-0",
-        )}
-        onClick={onClose}
-      />
+      {beside ? null : (
+        <button
+          type="button"
+          aria-label="Close side sheet"
+          className={cn(
+            "absolute inset-0 bg-slate-950/50 backdrop-blur-[1px] transition-opacity duration-[220ms] ease-out motion-reduce:transition-none",
+            visible ? "opacity-100" : "opacity-0",
+          )}
+          onClick={onClose}
+        />
+      )}
       <aside
-        role="dialog"
-        aria-modal="true"
+        role={beside ? "region" : "dialog"}
+        aria-modal={beside ? undefined : true}
         aria-labelledby="side-sheet-title"
         data-side-sheet-id={renderedSheet.id}
         className={cn(
           "absolute inset-y-0 right-0 flex flex-col border-l bg-background shadow-2xl",
           "transition-[transform,opacity] duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+          beside && "pointer-events-auto",
           visible ? "translate-x-0 opacity-100" : "translate-x-12 opacity-0",
         )}
         style={{ width: `min(100vw, ${widthPx}px)` }}
         onClick={(e) => e.stopPropagation()}
+        onKeyDown={(event) => {
+          if (!beside || event.key !== "Escape") return;
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }}
       >
         <header className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-3">
           <h2 id="side-sheet-title" className="truncate text-base font-semibold">
@@ -245,6 +264,7 @@ export default function SideSheetHost({ children }: SideSheetHostProps) {
   // The ref makes register/unregister side-effect-only — no re-render churn,
   // and `open()` (which reads anchors on demand) stays referentially stable.
   const anchorsRef = useRef<Map<string, SideSheetAnchor>>(new Map());
+  const onClosedRef = useRef<(() => void) | undefined>(undefined);
   // Mirror of `currentSheet?.id` so `isOpen()` can stay referentially stable
   // (consumers needing reactivity should subscribe to state separately; no
   // production consumer currently does).
@@ -268,6 +288,7 @@ export default function SideSheetHost({ children }: SideSheetHostProps) {
         typeof window !== "undefined"
           ? Math.round(window.innerWidth * (pct / 100))
           : DEFAULT_WIDTH_PX;
+      onClosedRef.current = undefined;
       setCurrentSheet({
         id: anchor.id,
         title: anchor.title,
@@ -276,11 +297,15 @@ export default function SideSheetHost({ children }: SideSheetHostProps) {
       });
       return;
     }
+    onClosedRef.current = definitionOrId.onClosed;
     setCurrentSheet(definitionOrId);
   }, []);
 
   const close = useCallback(() => {
+    const done = onClosedRef.current;
+    onClosedRef.current = undefined;
     setCurrentSheet(null);
+    done?.();
   }, []);
 
   const isOpen = useCallback(

@@ -38,6 +38,8 @@
 
 import { createRef, type RefObject } from 'react';
 import type React from 'react';
+import { Sparkles } from 'lucide-react';
+import { ChartSensePanel } from '@/components/clinical-ai/ChartSensePanel';
 import type { PaneDefinition } from '@/lib/patient-profile/v3/foundation';
 import {
   mapStateToTemplate,
@@ -83,6 +85,7 @@ export const COCKPIT_TAB_ORDER = [
   'objective',
   'assessment',
   'plan',
+  'halo-sense',
 ] as const;
 
 /** Walk-in subset (no chart, DL-5): the consult body + the Rx plan, in order. */
@@ -292,7 +295,20 @@ export function buildCockpitTabs(
     minSizePx: 220,
   };
 
-  return [body, subjective, objective, assessment, plan];
+  const haloSense: PaneDefinition = {
+    id: 'halo-sense',
+    title: 'Halo Sense',
+    icon: Sparkles,
+    render: () => (
+      <div className="flex h-full min-h-0 flex-col" data-testid="halo-sense-pane">
+        <ChartSensePanel />
+      </div>
+    ),
+    naturalSizePct: 34,
+    minSizePx: 280,
+  };
+
+  return [body, subjective, objective, assessment, plan, haloSense];
 }
 
 /**

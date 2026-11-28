@@ -17,13 +17,20 @@ export const runtime = "nodejs";
 
 const signedRequestSchema = z.string().min(1).max(8000);
 
-const PUBLIC_ORIGIN = "https://haloaid.com";
+const PUBLIC_ORIGIN = "https://axolem.com";
+
+const PUBLIC_HOSTS = new Set([
+  "axolem.com",
+  "www.axolem.com",
+  "haloaid.com",
+  "www.haloaid.com",
+]);
 
 /** Render's `nextUrl.origin` is the internal listen address (localhost:10000). */
 function publicOrigin(req: NextRequest): string {
   const forwarded = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
   const host = (forwarded || req.nextUrl.host).split(":")[0].toLowerCase();
-  if (host === "haloaid.com" || host === "www.haloaid.com") {
+  if (PUBLIC_HOSTS.has(host)) {
     return `https://${host}`;
   }
   return PUBLIC_ORIGIN;

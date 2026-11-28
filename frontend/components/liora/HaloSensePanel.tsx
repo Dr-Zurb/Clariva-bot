@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from "react";
-import { ArrowUp, ArrowUpRight, Check, ChevronsLeftRight, Copy, MoreHorizontal, Pencil, RotateCcw, Square, ThumbsDown, ThumbsUp, X } from "lucide-react";
+import { ArrowUpRight, Check, ChevronsLeftRight, Copy, MoreHorizontal, Pencil, RotateCcw, ThumbsDown, ThumbsUp, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -26,6 +26,7 @@ import {
   type HaloSenseStatus,
 } from "@/lib/liora/api";
 import { HALO_SENSE_AGREEMENT_COPY } from "@/lib/liora/agreement";
+import { HaloSenseChipRow, HaloSenseDoctorBubble, HaloSenseMessageBox, HaloSenseReplyColumn, HaloSenseThinking } from "@/components/liora/chat-pieces";
 import { followUpsFor } from "@/components/liora/follow-ups";
 import { HaloSenseReplyText } from "@/components/liora/reply-text";
 import { HALO_SENSE_NAME } from "@/lib/liora/name";
@@ -37,22 +38,6 @@ import {
   type HaloSenseChat,
   type HaloSenseChatTurn as ChatTurn,
 } from "@/components/liora/useHaloSensePanel";
-
-/** Three dots while she answers. Still dots when the doctor asks for less motion. */
-function ThinkingDots() {
-  return (
-    <div className="flex items-center gap-1 py-2" aria-label={`${HALO_SENSE_NAME} is thinking`} role="status">
-      {[0, 150, 300].map((delay) => (
-        <span
-          key={delay}
-          aria-hidden="true"
-          className="size-1.5 rounded-full bg-muted-foreground/70 motion-safe:animate-bounce"
-          style={{ animationDelay: `${delay}ms` }}
-        />
-      ))}
-    </div>
-  );
-}
 
 function earlierText(turn: ChatTurn): string {
   const note = turn.reply?.note?.trim();
@@ -815,18 +800,11 @@ export function HaloSensePanel({
           >
             <p className={cn("text-sm", onSocialBoard ? "text-foreground" : "text-muted-foreground")}>{intro}</p>
             {!overLimit ? (
-              <div className="flex w-full flex-col gap-2" aria-label="Suggestions">
-                {suggestions.map((question) => (
-                  <button
-                    key={question}
-                    type="button"
-                    className="rounded-xl border border-border bg-background px-3 py-2.5 text-left text-sm text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                    onClick={() => void send(question)}
-                  >
-                    {question}
-                  </button>
-                ))}
-              </div>
+              <HaloSenseChipRow
+                variant="stack"
+                chips={suggestions.map((question) => ({ id: question, label: question }))}
+                onSelect={(question) => void send(question)}
+              />
             ) : null}
           </div>
         ) : null}
@@ -872,30 +850,30 @@ export function HaloSensePanel({
                   </div>
                 </div>
               ) : (
-                <div className="group flex w-full items-start justify-end gap-1">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Edit message"
-                    disabled={sending}
-                    onClick={() => startEdit(turn)}
-                    className="mt-0.5 h-7 w-7 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
-                  >
-                    <Pencil aria-hidden="true" className="size-3.5" />
-                  </Button>
-                  <div className="max-w-[85%] rounded-2xl bg-muted px-3 py-2 text-sm">
-                    <span className="sr-only">You</span>
-                    <p className="whitespace-pre-wrap text-foreground">{turn.text}</p>
-                    {turn.sentAs ? (
-                      <p className="mt-1 break-words text-xs text-muted-foreground">
-                        <span className="sr-only">Sent as: </span>
-                        <span aria-hidden="true">Sent as </span>
-                        {turn.sentAs}
-                      </p>
-                    ) : null}
-                  </div>
-                </div>
+                <HaloSenseDoctorBubble
+                  leading={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Edit message"
+                      disabled={sending}
+                      onClick={() => startEdit(turn)}
+                      className="mt-0.5 h-7 w-7 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
+                    >
+                      <Pencil aria-hidden="true" className="size-3.5" />
+                    </Button>
+                  }
+                >
+                  <p className="whitespace-pre-wrap text-foreground">{turn.text}</p>
+                  {turn.sentAs ? (
+                    <p className="mt-1 break-words text-xs text-muted-foreground">
+                      <span className="sr-only">Sent as: </span>
+                      <span aria-hidden="true">Sent as </span>
+                      {turn.sentAs}
+                    </p>
+                  ) : null}
+                </HaloSenseDoctorBubble>
               )}
               {turn.state && editing?.id !== turn.id ? (
                 <div className="flex max-w-[85%] flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground">
@@ -913,9 +891,7 @@ export function HaloSensePanel({
               ) : null}
             </div>
           ) : (
-          <div key={turn.id} className="flex justify-start">
-            <div className="w-full max-w-[85%] pr-2 text-sm">
-              <span className="sr-only">{HALO_SENSE_NAME}</span>
+          <HaloSenseReplyColumn key={turn.id}>
               {turn.reply?.kind === "titles" && turn.reply.titles && turn.reply.titles.length > 0 ? (
                 titleIntro(turn.text) ? (
                   <p className="text-foreground">{titleIntro(turn.text)}</p>
@@ -1142,25 +1118,18 @@ export function HaloSensePanel({
               editing === null &&
               !overLimit &&
               followUpsFor(turn.reply?.kind).length > 0 ? (
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {followUpsFor(turn.reply?.kind).map((words) => (
-                    <button
-                      key={words}
-                      type="button"
-                      className="rounded-full border border-border bg-background px-2.5 py-1 text-left text-xs text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                      onClick={() => void send(words)}
-                    >
-                      {words}
-                    </button>
-                  ))}
-                </div>
+                <HaloSenseChipRow
+                  className="mt-2"
+                  label="Follow-ups"
+                  chips={followUpsFor(turn.reply?.kind).map((words) => ({ id: words, label: words }))}
+                  onSelect={(words) => void send(words)}
+                />
               ) : null}
-            </div>
-          </div>
+          </HaloSenseReplyColumn>
           ),
         )}
         {sending && !(turns[turns.length - 1]?.role === "assistant" && turns[turns.length - 1].text.length > 0) ? (
-          <ThinkingDots />
+          <HaloSenseThinking />
         ) : null}
         {failure ? (
           <div className="text-sm">
@@ -1234,48 +1203,27 @@ export function HaloSensePanel({
               {status.resetsAt ? ` Asks reset at ${new Date(status.resetsAt).toLocaleString()}.` : ""}
             </p>
           ) : null}
-          <div className="flex items-end gap-1 rounded-2xl border border-input bg-background py-1.5 pl-3 pr-1.5 shadow-sm focus-within:ring-1 focus-within:ring-ring">
-            <label htmlFor="halo-sense-box" className="sr-only">
-              Message {HALO_SENSE_NAME}
-            </label>
-            <textarea
-              id="halo-sense-box"
-              ref={boxRef}
-              value={draft}
-              disabled={overLimit}
-              onChange={(event) => onDraftChange(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "ArrowUp" && draft.length === 0 && !sending) {
-                  const last = [...turns].reverse().find((turn) => turn.role === "doctor");
-                  if (!last) return;
-                  event.preventDefault();
-                  startEdit(last);
-                  return;
-                }
-                if (event.key !== "Enter" || event.shiftKey) return;
+          <HaloSenseMessageBox
+            id="halo-sense-box"
+            ref={boxRef}
+            label={`Message ${HALO_SENSE_NAME}`}
+            value={draft}
+            placeholder={`Ask ${HALO_SENSE_NAME}`}
+            disabled={overLimit}
+            busy={sending}
+            sendDisabled={overLimit || draft.trim().length === 0}
+            onChange={onDraftChange}
+            onSend={() => void send()}
+            onStop={stop}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowUp" && draft.length === 0 && !sending) {
+                const last = [...turns].reverse().find((turn) => turn.role === "doctor");
+                if (!last) return;
                 event.preventDefault();
-                void send();
-              }}
-              rows={1}
-              placeholder={`Ask ${HALO_SENSE_NAME}`}
-              className={cn(
-                "max-h-28 min-h-9 w-full resize-none bg-transparent py-1.5 text-sm",
-                "text-foreground placeholder:text-muted-foreground",
-                "focus-visible:outline-none",
-                "disabled:cursor-not-allowed disabled:opacity-50",
-              )}
-            />
-            <Button
-              type="button"
-              size="icon"
-              className="h-8 w-8 shrink-0 rounded-full"
-              aria-label={sending ? "Stop" : "Send"}
-              disabled={!sending && (overLimit || draft.trim().length === 0)}
-              onClick={() => (sending ? stop() : void send())}
-            >
-              {sending ? <Square aria-hidden="true" /> : <ArrowUp aria-hidden="true" />}
-            </Button>
-          </div>
+                startEdit(last);
+              }
+            }}
+          />
         </div>
       ) : null}
     </aside>

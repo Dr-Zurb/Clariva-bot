@@ -27,6 +27,8 @@ Prefer completing this loop directly in Codex. Use another agent only when the u
 
 For PHI, consent, external AI, logging, data retention, deletion, or webhooks, read `docs/Reference/engineering/compliance/COMPLIANCE.md` first. Compliance wins over feature convenience.
 
+For any AI feature that reads patient data or gives clinical information, also read `docs/Reference/business/CLINICAL_AI_AND_MEDICAL_DEVICE_REGULATION.md`. Do not build, ship, or describe decision support beyond what it allows.
+
 ## Canonical order
 
 When documents disagree, follow:

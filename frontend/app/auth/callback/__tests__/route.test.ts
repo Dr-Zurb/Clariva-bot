@@ -89,4 +89,20 @@ describe("GET /auth/callback", () => {
     );
     expect(res.headers.get("location")).toBe("https://haloaid.com/dashboard");
   });
+
+  it("Render internal origin with the new host → axolem dashboard", async () => {
+    exchangeCodeForSession.mockResolvedValue({ error: null });
+    getUser.mockResolvedValue({
+      data: {
+        user: { user_metadata: { profile_completed: true } },
+      },
+    });
+    const res = await GET(
+      req("http://localhost:10000/auth/callback?code=abc", {
+        "x-forwarded-host": "axolem.com",
+        "x-forwarded-proto": "https",
+      })
+    );
+    expect(res.headers.get("location")).toBe("https://axolem.com/dashboard");
+  });
 });

@@ -9,6 +9,8 @@ import { maskHaloSenseFields, type MaskFieldInput } from './mask-fields';
 import { emptyMaskCounts, type MaskCounts } from './mask';
 import { HALO_SENSE_NOTE_LIMIT } from './notes';
 import {
+  CHART_RECORD_PAGE,
+  isChartRecordPage,
   isOpenablePageKey,
   resolveServerPage,
   type LioraDataClass,
@@ -47,6 +49,17 @@ export interface LioraModelCall {
   messages: readonly LioraModelMessage[];
   temperature: number;
   maxTokens: number;
+  /** Visit agent only. Omitted calls use the shared Halo Sense model. */
+  model?: string;
+  reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
+  responseFormat?: {
+    type: 'json_schema';
+    json_schema: {
+      name: string;
+      strict: boolean;
+      schema: Record<string, unknown>;
+    };
+  };
 }
 
 export interface LioraReply {
@@ -63,6 +76,12 @@ export interface LioraReply {
   titles?: string[];
   /** One line the doctor may keep. Nothing is saved until they press Yes. */
   note?: string;
+  /** Chart edits. The core does not read the values. The skill checks each one. */
+  operations?: unknown[];
+  /** Visit turn. Omitted on Today's Halo Sense. */
+  turnType?: string;
+  /** True only when the doctor asked to undo. */
+  undo?: boolean;
   /** How to rate this reply. Keys only. Omitted when the model was not called. */
   rate?: { id: string; skill: string; model: string; pageKind: string };
 }
@@ -92,6 +111,11 @@ export interface LioraSkill {
   pageKinds: readonly LioraPageKind[];
   /** When set, this skill runs only on these page keys, and it wins over a page-kind match. */
   pageKeys?: readonly string[];
+  /**
+   * Visit-page chart skill. The only skill allowed to read one patient.
+   * It may not declare notes, the board, content, the profile, the app, or counts.
+   */
+  chart?: boolean;
   dataClasses: readonly LioraDataClass[];
   replyKinds: readonly LioraReplyKind[];
   /** How freely it writes. Omitted stays strict. */
@@ -102,15 +126,30 @@ export interface LioraSkill {
   textLimit?: number;
   /** Longest draft. Omitted stays at the shared limit, which clips. Set, and a longer draft comes back as text. */
   draftLimit?: number;
+  /** Structured model output. Omitted on Today's skills. */
+  responseFormat?: LioraModelCall['responseFormat'];
   instructions: string;
   buildPrompt: (input: LioraTurnInput) => string;
   checkReply: (raw: unknown, input?: LioraTurnInput) => LioraReply | null;
   localReply?: (input: LioraTurnInput) => LioraReply | null;
 }
 
+const CHART_FORBIDDEN: ReadonlySet<LioraDataClass> = new Set([
+  'notes',
+  'board',
+  'content',
+  'profile',
+  'app',
+  'counts',
+]);
+
 export function loadLioraSkills(skills: readonly LioraSkill[]): readonly LioraSkill[] {
   for (const skill of skills) {
-    if (skill.dataClasses.includes('one-patient')) {
+    if (!skill.dataClasses.includes('one-patient')) continue;
+    const keys = skill.pageKeys ?? [];
+    const visitOnly = keys.length === 1 && keys[0] === CHART_RECORD_PAGE;
+    const forbidden = skill.dataClasses.some((item) => CHART_FORBIDDEN.has(item));
+    if (skill.chart !== true || !visitOnly || forbidden) {
       throw new Error(`refusing skill ${skill.key}: patient class`);
     }
   }
@@ -149,6 +188,7 @@ function pageClass(kind: LioraPageKind): LioraDataClass | null {
   if (kind === 'app') return 'app';
   if (kind === 'content') return 'content';
   if (kind === 'counts') return 'counts';
+  if (kind === 'one-patient') return 'one-patient';
   return null;
 }
 
@@ -166,6 +206,14 @@ function carriedNote(reply: LioraReply): { note?: string } {
   const line = reply.note?.trim();
   if (!line) return {};
   return { note: line };
+}
+
+function carriedVisit(reply: LioraReply): { turnType?: string; undo?: boolean } {
+  const turnType = reply.turnType?.trim();
+  return {
+    ...(turnType ? { turnType } : {}),
+    ...(reply.undo === true ? { undo: true } : {}),
+  };
 }
 
 export function finalizeReply(skill: LioraSkill, raw: unknown, input?: LioraTurnInput): LioraReply {
@@ -201,6 +249,13 @@ export function finalizeReply(skill: LioraSkill, raw: unknown, input?: LioraTurn
     if (!text || titles.length === 0) return { kind: 'text', text: LIORA_CANNOT_HELP };
     return { kind: 'titles', text, titles };
   }
+  if (checked.kind === 'changes') {
+    const text = clip(checked.text, textLimit);
+    const operations = Array.isArray(checked.operations) ? checked.operations.slice(0, 40) : [];
+    if (!text) return { kind: 'text', text: LIORA_CANNOT_HELP };
+    if (operations.length === 0) return { kind: 'text', text, ...carriedVisit(checked) };
+    return { kind: 'changes', text, operations, ...carriedVisit(checked) };
+  }
   if (checked.kind === 'link') {
     const pageKey = checked.pageKey ?? '';
     if (!isOpenablePageKey(pageKey)) {
@@ -213,7 +268,7 @@ export function finalizeReply(skill: LioraSkill, raw: unknown, input?: LioraTurn
   }
   const text = clip(checked.text, textLimit);
   if (!text) return { kind: 'text', text: LIORA_CANNOT_HELP };
-  return { kind: 'text', text, ...carriedNote(checked) };
+  return { kind: 'text', text, ...carriedNote(checked), ...carriedVisit(checked) };
 }
 
 export function parseModelReply(text: string): unknown {
@@ -234,12 +289,18 @@ const OPTIONAL_CLASS: ReadonlySet<LioraDataClass> = new Set(['profile', 'board',
 
 export function selectLioraSkill(skills: readonly LioraSkill[], pageKey: string): LioraSkill | null {
   const page = resolveServerPage(pageKey);
-  if (page.kind === 'one-patient') return null;
-  const named = skills.find((item) => item.pageKeys?.includes(page.pageKey));
+  if (page.kind === 'one-patient') {
+    if (!isChartRecordPage(page.pageKey)) return null;
+    return (
+      skills.find((item) => item.chart === true && item.pageKeys?.includes(page.pageKey)) ?? null
+    );
+  }
+  const named = skills.find((item) => item.chart !== true && item.pageKeys?.includes(page.pageKey));
   if (named) return named;
   return (
-    skills.find((item) => (item.pageKeys?.length ?? 0) === 0 && item.pageKinds.includes(page.kind)) ??
-    null
+    skills.find(
+      (item) => item.chart !== true && (item.pageKeys?.length ?? 0) === 0 && item.pageKinds.includes(page.kind)
+    ) ?? null
   );
 }
 
@@ -280,10 +341,10 @@ export function prepareLioraAsk(args: {
   mask?: MaskFieldInput & { namesAvailable?: boolean };
 }): PreparedAsk | RefusedAsk {
   const page = resolveServerPage(args.pageKey);
-  if (page.kind === 'one-patient') {
+  const skill = selectLioraSkill(args.skills, args.pageKey);
+  if (page.kind === 'one-patient' && (!skill || skill.chart !== true)) {
     return { ok: false, message: LIORA_NOT_ON_PAGE };
   }
-  const skill = selectLioraSkill(args.skills, args.pageKey);
   if (!skill) return { ok: false, message: LIORA_CANNOT_HELP };
 
   const originalSummary = (args.pageSummary ?? '').trim();

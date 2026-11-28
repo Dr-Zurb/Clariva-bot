@@ -35,6 +35,24 @@ describe("POST /data-deletion-callback", () => {
     expect(res.status).toBe(400);
   });
 
+  it("keeps an axolem.com status link when Meta posts to the new host", async () => {
+    vi.stubEnv("META_APP_SECRET", APP_SECRET);
+    const signed = makeSignedRequest({ user_id: "fb-user-9" }, APP_SECRET);
+    const req = new NextRequest("https://axolem.com/data-deletion-callback", {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        "x-forwarded-host": "axolem.com",
+        "x-forwarded-proto": "https",
+      },
+      body: new URLSearchParams({ signed_request: signed }).toString(),
+    });
+    const res = await POST(req);
+    const body = (await res.json()) as { url: string };
+    expect(res.status).toBe(200);
+    expect(body.url).toMatch(/^https:\/\/axolem\.com\/data-deletion\?code=/);
+  });
+
   it("returns the Meta shape for a validly-signed request", async () => {
     vi.stubEnv("META_APP_SECRET", APP_SECRET);
     const signed = makeSignedRequest({ user_id: "fb-user-9" }, APP_SECRET);
@@ -64,7 +82,7 @@ describe("POST /data-deletion-callback", () => {
     const res = await POST(req);
     const body = (await res.json()) as { url: string };
     expect(res.status).toBe(200);
-    expect(body.url).toMatch(/^https:\/\/haloaid\.com\/data-deletion\?code=/);
+    expect(body.url).toMatch(/^https:\/\/axolem\.com\/data-deletion\?code=/);
   });
 
   it("does not require a user_id match for a bad signature, but still returns the shape", async () => {

@@ -94,9 +94,9 @@ const EXPECTED_ICONS = {
 } as const;
 
 describe('buildCockpitTabs — flat registry shape (cv3t-01)', () => {
-  it('returns the five leaf tabs in the canonical order', () => {
+  it('returns the leaf tabs in the canonical order', () => {
     const tabs = buildCockpitTabs(fixtureCtx(), 'telemed-video');
-    expect(tabs).toHaveLength(5);
+    expect(tabs).toHaveLength(COCKPIT_TAB_ORDER.length);
     expect(tabs.map((t) => t.id)).toEqual([...COCKPIT_TAB_ORDER]);
     expect(COCKPIT_TAB_ORDER).toEqual([
       'body',
@@ -104,6 +104,7 @@ describe('buildCockpitTabs — flat registry shape (cv3t-01)', () => {
       'objective',
       'assessment',
       'plan',
+      'halo-sense',
     ]);
   });
 

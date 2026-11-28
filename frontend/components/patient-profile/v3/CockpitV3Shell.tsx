@@ -44,6 +44,7 @@ import CockpitDndContext, {
 } from "./CockpitDndContext";
 import CockpitPalette from "./CockpitPalette";
 import CockpitMobileFallback from "./CockpitMobileFallback";
+import { ChartSenseHost } from "@/components/clinical-ai/ChartSenseHost";
 
 export interface CockpitV3ShellProps {
   panes?: PaneDefinition[];
@@ -373,6 +374,11 @@ export default function CockpitV3Shell({
       onRestoreConsultStage={restoreConsultStage}
     >
       <DestinationFlashProvider>
+      <ChartSenseHost
+        showPane={(paneId) => {
+          toastOnCapRejection(layout.addPane(paneId));
+        }}
+      />
       {isLg ? (
         <div
           data-testid="p1-cockpit-v3-shell-desktop"

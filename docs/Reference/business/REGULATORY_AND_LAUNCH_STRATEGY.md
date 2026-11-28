@@ -15,7 +15,7 @@
 1. **Decide your role: Data Fiduciary vs Data Processor** (§1). For a B2B SaaS sold to doctors, the doctor/clinic is usually the *Fiduciary* and Clariva is the *Processor* — until you train AI on patient data, at which point you become a Fiduciary for that purpose. This single decision shapes liability and contracts.
 2. **DPDP Act 2023 is your real legal floor for the India launch** (§4) — not HIPAA. HIPAA only matters once you serve US healthcare entities.
 3. **Your AI/voice subprocessors are the biggest hidden risk** (§6). Sending consult transcripts to OpenAI/Deepgram/Twilio without no-train / zero-retention + a DPA (BAA in the US) is the most common fatal gap for AI-health startups.
-4. **You are now a clinical product, not "administrative only"** (§2). Telemedicine prescription rules and the SaMD question (§9) now apply.
+4. **You are now a clinical product, not "administrative only"** (§2). Telemedicine prescription rules and the SaMD question (§9) now apply. *Revised 26 Nov 2026:* decision support is a medical device under CDSCO's July 2026 guidance even with a doctor in the loop. The company position is in [`CLINICAL_AI_AND_MEDICAL_DEVICE_REGULATION.md`](./CLINICAL_AI_AND_MEDICAL_DEVICE_REGULATION.md).
 5. **Build global, launch local** (§8). The architecture is region-ready; turn on one jurisdiction at a time, with the certification that market demands.
 
 ---
@@ -62,7 +62,8 @@ This is the most important distinction in the whole document. (GDPR calls these 
 | **DISHA** | A 2018 draft health-data law. | No — folded into DPDP. Don't chase it. |
 | **HIPAA** | A **US** law for healthcare providers ("covered entities") and their "Business Associates." | **Only when serving US healthcare entities.** Not for the India launch. |
 | **GDPR / UK GDPR** | EU/UK data law; health = "special category," needs explicit consent + transfer safeguards. | Only when serving EU/UK. |
-| **SaMD** | "Software as a Medical Device" — AI that diagnoses/decides may be a regulated device (CDSCO / FDA / CE). | **Watch** — AI triage & interaction checks flirt with this (§9). |
+| **SaMD** | "Software as a Medical Device" — AI that diagnoses/decides may be a regulated device (CDSCO / FDA / CE). | **Yes, for decision support.** CDSCO's Medical Device Software guidance (July 2026) covers software that informs or drives clinical management. The interaction check is in scope (§9, and [`CLINICAL_AI_AND_MEDICAL_DEVICE_REGULATION.md`](./CLINICAL_AI_AND_MEDICAL_DEVICE_REGULATION.md)). |
+| **CERT-In Directions (2022)** | IT Act directions on cyber incidents. | **Yes, now.** Report incidents within 6 hours. Keep 180 days of logs inside India. |
 | **SOC 2 / ISO 27001 / HITRUST** | Voluntary security certifications buyers demand. ISO 27001 = global; SOC 2 = US B2B; HITRUST = US healthcare. | Sales enablers, not laws. Sequence them (§7). |
 
 **Two myths to kill:** (1) "We must be HIPAA compliant to launch" — false for India. (2) "ABDM compliance is legally mandatory" — false; it's an interoperability/trust play.
@@ -85,6 +86,8 @@ Roles: **Data Principal** (patient) · **Data Fiduciary** · **Data Processor** 
 | Retention limits | Region-configurable retention | `regulatory-retention-service.ts` + [`DATA_RETENTION.md`](../engineering/compliance/DATA_RETENTION.md) |
 
 If you grow large/sensitive enough you may be designated a **Significant Data Fiduciary** (extra duties). Plan for it; don't pre-build it.
+
+**Dates (DPDP Rules, G.S.R. 846(E), 13 Nov 2025), read 26 Nov 2026:** Rules 1, 2 and 17–21 apply from publication. Rule 4 (consent managers) from 13 Nov 2026. Rules 3 and 5–16, 22 and 23 (notice, security, breach, retention and most duties) from **13 May 2027**. Breach: affected people "without delay", the Board "within seventy-two hours". Security logs kept one year (Rule 6(1)(e)).
 
 ### 4.2 Telemedicine Practice Guidelines 2020 (makes the core legal)
 
@@ -177,9 +180,16 @@ Turn on one jurisdiction at a time against an architecture that already assumes 
 
 ## §9 — SaMD watch (keep the human in the loop, on purpose)
 
-The drug-interaction/allergy safety strip, AI triage, and `service-match` autobook could be read as **clinical decision support**. The cleanest way to stay *out* of medical-device regulation in most jurisdictions is to ensure **a clinician can independently review the basis and makes the final call** — which "doctor confirms Rx," "staff review," and the unhideable safety chrome already do.
+*Revised 26 Nov 2026. The earlier text said a clinician who reviews the basis and makes the final call keeps a feature out of device regulation. That is the US FDA's approach. CDSCO's final Medical Device Software guidance (July 2026) has no such exemption: it asks a licence applicant to state "the extent to which clinical decision-making responsibility remains with healthcare professionals." Human review lowers the class. It does not remove the device.*
 
-**Action:** document this human-in-the-loop posture as a deliberate regulatory stance, and get a one-time read from a regulatory consultant (CDSCO in India) **before** any feature lets the AI prescribe/decide autonomously.
+**Position:** [`CLINICAL_AI_AND_MEDICAL_DEVICE_REGULATION.md`](./CLINICAL_AI_AND_MEDICAL_DEVICE_REGULATION.md) governs. In short:
+
+- Software that informs or drives a diagnosis or treatment is a medical device, whoever triggers it (REG-2, REG-3).
+- The drug-interaction/allergy safety strip is treated as decision support until a consultant says otherwise (REG-12). `service-match` routing needs a consultant's view if it judges clinical urgency.
+- Inform features for non-critical conditions are Class A, which needs registration only. Drive features need a licence.
+- Keep the human in the loop anyway. It is still required (Telemedicine Practice Guidelines §5.4) and it lowers the risk class.
+
+**Action:** engage a CDSCO regulatory consultant now, briefed with that document's §11.1.
 
 ---
 
@@ -187,7 +197,7 @@ The drug-interaction/allergy safety strip, AI triage, and `service-match` autobo
 
 | Phase | Focus | Key items |
 |---|---|---|
-| **Phase 0 — India launch (now)** | Legal floor + plug the gaps | Pvt Ltd + DPIIT + IP assignment · DPDP notice/consent + grievance + breach runbook · ISO 27001 path started · **subprocessor DPAs + no-train/zero-retention locked** · PHI pinned to India region · **RLS at the DB** · Telemedicine prescription rules enforced (block the prohibited list) · subprocessor register + data-flow map |
+| **Phase 0 — India launch (now)** | Legal floor + plug the gaps | Pvt Ltd + DPIIT + IP assignment · DPDP notice/consent + grievance + breach runbook · ISO 27001 path started · **subprocessor DPAs + no-train/zero-retention locked** · PHI pinned to India region · **RLS at the DB** · Telemedicine prescription rules enforced (block the prohibited list) · subprocessor register + data-flow map · no clinical-AI claims in marketing · CDSCO consultant engaged · CERT-In runbook and hosting-region check (see [`CLINICAL_AI_AND_MEDICAL_DEVICE_REGULATION.md`](./CLINICAL_AI_AND_MEDICAL_DEVICE_REGULATION.md) §11) |
 | **Phase 1 — India scale/credibility** | Trust + interoperability | ABDM integration (ABHA/HPR/HFR/HIE-CM, FHIR-aligned) · SOC 2 if going enterprise · access-audit + MFA + de-id pipeline hardened |
 | **Phase 2 — first global market** | Pick ONE (likely US) | HIPAA + BAAs + SOC 2/HITRUST + US residency; then EU with GDPR + SCCs; re-run the SaMD check per market |
 
@@ -200,7 +210,7 @@ The drug-interaction/allergy safety strip, AI triage, and `service-match` autobo
 3. **Enforce tenant isolation at the database (RLS)**, not just in query code (§6.3).
 4. **Encode telemedicine prescription rules** so a prohibited drug can't go out on a remote consult (§4.2).
 5. **Don't pursue HIPAA for India** — it does nothing until you have US customers.
-6. **Keep the human in the loop and document it** to stay clear of medical-device regulation (§9).
+6. **Do not ship unlicensed decision support.** The human in the loop does not exempt it in India (§9). Selling an unlicensed device is an offence under the Drugs and Cosmetics Act. Class A inform features need registration only.
 7. **Write the breach runbook now**, while it's cheap.
 
 ---
@@ -218,7 +228,7 @@ The drug-interaction/allergy safety strip, AI triage, and `service-match` autobo
 
 ## Open questions (answer in-thread, then lock here)
 
-- **RLS-Q1 — Fiduciary or Processor for AI training?** Lean **Processor; de-identified only** (§1). Lock before any model trains on real patient text.
+- **RLS-Q1 — Fiduciary or Processor for AI training?** **Locked 26 Nov 2026, clarified 28 Nov 2026:** Processor for patient data. Halo Aid does not use patient data to train models. OpenAI’s API is not used to train models by default. Zero data retention is not confirmed. Abuse logs may be kept (REG-10 in [`CLINICAL_AI_AND_MEDICAL_DEVICE_REGULATION.md`](./CLINICAL_AI_AND_MEDICAL_DEVICE_REGULATION.md); [`PILOT_AGREEMENT.md`](./PILOT_AGREEMENT.md) §5).
 - **RLS-Q2 — Launch hosting region?** Lean **India (ap-south)** for Phase 0. Lock before production data.
 - **RLS-Q3 — First certification?** Lean **ISO 27001** first, SOC 2 when US enterprise appears. Lock before sales motion.
 - **RLS-Q4 — ABDM timing?** Lean **Phase 1** (post-launch); FHIR-align the data model now regardless. Lock after Phase 0.
@@ -227,6 +237,7 @@ The drug-interaction/allergy safety strip, AI triage, and `service-match` autobo
 ---
 
 **Created:** 2026-05-31.
+**Last updated:** 2026-11-26 — §3 SaMD and CERT-In rows, §4.1 DPDP dates, §9 rewritten, §10–§11 and RLS-Q1 updated from [`CLINICAL_AI_AND_MEDICAL_DEVICE_REGULATION.md`](./CLINICAL_AI_AND_MEDICAL_DEVICE_REGULATION.md).
 **Owner:** Founder + Engineering + Compliance.
 **Status:** `Draft` — strategic reference; refine with counsel.
 **Relationship:** Sits above [`COMPLIANCE.md`](../engineering/compliance/COMPLIANCE.md) (engineering constraints). This file = *why/what regulations + launch journey*; `COMPLIANCE.md` = *how code satisfies them*.

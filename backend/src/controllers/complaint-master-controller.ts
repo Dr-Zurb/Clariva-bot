@@ -26,8 +26,8 @@ export const searchComplaintsHandler = asyncHandler(async (req: Request, res: Re
 
 /**
  * POST /api/v1/complaints/parse (subj-14) — gated, suggestion-only AI parse of a
- * doctor's free-text complaint line into schema-bounded fields. PHI is redacted
- * in the service before the model call; audit is metadata-only.
+ * doctor's free-text complaint line into schema-bounded fields. The Halo Sense
+ * mask runs, then PHI is redacted, before the model call; audit is metadata-only.
  */
 export const parseComplaintHandler = asyncHandler(async (req: Request, res: Response) => {
   const userId = req.user?.id;
@@ -36,7 +36,10 @@ export const parseComplaintHandler = asyncHandler(async (req: Request, res: Resp
   const correlationId = req.correlationId || 'unknown';
   const body = validateParseComplaintRequest(req.body);
 
-  const result = await parseComplaintWithAI(body, correlationId);
+  const result = await parseComplaintWithAI(body, correlationId, {
+    doctorId: userId,
+    patientId: body.patientId,
+  });
 
   res.status(200).json(successResponse(result, req));
 });

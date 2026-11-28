@@ -60,7 +60,7 @@ Start date: **[DATE]**. Initial term: **[3] months**, continuing month to month 
 
 **4. Cancellation.** Either side may end this with 30 days' written notice, for any reason, with no penalty. On termination the Doctor receives a complete export of their data within 14 days.
 
-**5. Patient data.** Patient data belongs to the Doctor. Halo Aid processes it only to provide the service and on the Doctor's instructions. It is stored in India, encrypted in transit and at rest, and is never sold or used to train third-party AI models. Halo Aid will delete or return it on request. The Doctor is responsible for obtaining patient consent to the teleconsultation and to the use of this software; Halo Aid provides the consent flow in-product.
+**5. Patient data.** Patient data belongs to the Doctor. Halo Aid processes it only to provide the service and on the Doctor's instructions. It is stored in India, encrypted in transit and at rest, and is never sold. Halo Aid does not use it to train models. OpenAI’s API is not used to train models by default. Zero data retention is not confirmed. Abuse logs may be kept. Halo Aid will delete or return it on request. The Doctor is responsible for obtaining patient consent to the teleconsultation and to the use of this software; Halo Aid provides the consent flow in-product.
 
 **6. Confidentiality.** Each side keeps the other's non-public information confidential.
 

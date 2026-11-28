@@ -30,6 +30,8 @@
     "backfill:artifact-index": "node -r dotenv/config -r ts-node/register scripts/backfill-recording-artifact-index.ts",
     "clinic-staff:provision": "node -r dotenv/config -r ts-node/register scripts/provision-clinic-staff.ts",
     "liora:eval": "node -r dotenv/config -r ts-node/register scripts/liora-eval.ts",
+    "chart:eval": "node -r ts-node/register scripts/chart-agent-eval.ts",
+    "chart:eval:live": "node -r dotenv/config -r ts-node/register scripts/visit-agent-eval.ts --live",
     "liora:ratings": "node -r dotenv/config -r ts-node/register scripts/liora-ratings.ts"
   },
   "keywords": [

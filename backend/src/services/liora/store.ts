@@ -47,6 +47,14 @@ export interface LioraStore {
     tokensSent: number,
     tokensReceived: number
   ): Promise<void>;
+  /** Visit asks. Separate from Today's Halo Sense. */
+  getVisitAsks(doctorId: string, day: string): Promise<number>;
+  countVisitAsk(
+    doctorId: string,
+    day: string,
+    tokensSent: number,
+    tokensReceived: number
+  ): Promise<void>;
   getProfile(doctorId: string): Promise<LioraProfileFields>;
   saveProfile(doctorId: string, fields: LioraProfileFields): Promise<void>;
   clearProfile(doctorId: string): Promise<void>;
@@ -76,6 +84,7 @@ interface NoteRow {
 export function createMemoryLioraStore(): LioraStore {
   const agreements = new Map<string, LioraAgreement>();
   const usage = new Map<string, UsageRow>();
+  const visitUsage = new Map<string, UsageRow>();
   const profiles = new Map<string, LioraProfileFields>();
   const notes = new Map<string, LioraNote[]>();
   const ratings = new Map<string, LioraRating & { doctorId: string }>();
@@ -110,6 +119,20 @@ export function createMemoryLioraStore(): LioraStore {
         const key = `${doctorId}:${day}`;
         const current = usage.get(key) ?? { asks: 0, tokensSent: 0, tokensReceived: 0 };
         usage.set(key, {
+          asks: current.asks + 1,
+          tokensSent: current.tokensSent + Math.max(0, tokensSent),
+          tokensReceived: current.tokensReceived + Math.max(0, tokensReceived),
+        });
+      });
+    },
+    async getVisitAsks(doctorId, day): Promise<number> {
+      return visitUsage.get(`${doctorId}:${day}`)?.asks ?? 0;
+    },
+    countVisitAsk(doctorId, day, tokensSent, tokensReceived): Promise<void> {
+      return enqueue(() => {
+        const key = `${doctorId}:${day}`;
+        const current = visitUsage.get(key) ?? { asks: 0, tokensSent: 0, tokensReceived: 0 };
+        visitUsage.set(key, {
           asks: current.asks + 1,
           tokensSent: current.tokensSent + Math.max(0, tokensSent),
           tokensReceived: current.tokensReceived + Math.max(0, tokensReceived),
@@ -272,6 +295,26 @@ export function createSupabaseLioraStore(): LioraStore {
     },
     async countAsk(doctorId, day, tokensSent, tokensReceived): Promise<void> {
       const { error } = await admin().rpc('liora_count_ask', {
+        p_doctor_id: doctorId,
+        p_day: day,
+        p_tokens_sent: tokensSent,
+        p_tokens_received: tokensReceived,
+      });
+      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+    },
+    async getVisitAsks(doctorId, day): Promise<number> {
+      const { data, error } = await admin()
+        .from('clinical_ai_daily_usage')
+        .select('asks')
+        .eq('doctor_id', doctorId)
+        .eq('day', day)
+        .maybeSingle();
+      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      if (!data) return 0;
+      return Number((data as { asks: number }).asks) || 0;
+    },
+    async countVisitAsk(doctorId, day, tokensSent, tokensReceived): Promise<void> {
+      const { error } = await admin().rpc('clinical_ai_count_ask', {
         p_doctor_id: doctorId,
         p_day: day,
         p_tokens_sent: tokensSent,

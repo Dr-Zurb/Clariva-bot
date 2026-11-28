@@ -102,6 +102,8 @@ const corsOptions: cors.CorsOptions = {
       'https://clariva-bot.vercel.app',
       'https://haloaid.com',
       'https://www.haloaid.com',
+      'https://axolem.com',
+      'https://www.axolem.com',
     ];
     if (env.FRONTEND_URL) {
       try {

@@ -3,9 +3,9 @@
  *
  * POST /api/v1/investigations/parse — gated, suggestion-only AI resolver for the
  *   free-text (no local catalog match) path. The model normalizes messy /
- *   vernacular / typo order text into clean order TERMS; PHI is redacted in the
- *   service before the model call; audit is metadata-only. The FRONTEND static
- *   catalog re-resolves every term. Mirrors `resolveDiagnosisHandler`.
+ *   vernacular / typo order text into clean order TERMS. The Halo Sense mask
+ *   runs, then PHI is redacted, before the model call; audit is metadata-only.
+ *   The frontend static catalog re-resolves every term. Mirrors `resolveDiagnosisHandler`.
  */
 
 import { Request, Response } from 'express';
@@ -23,7 +23,10 @@ export const resolveInvestigationHandler = asyncHandler(
     const correlationId = req.correlationId || 'unknown';
     const body = validateResolveInvestigationRequest(req.body);
 
-    const result = await resolveInvestigationWithAI(body, correlationId);
+    const result = await resolveInvestigationWithAI(body, correlationId, {
+      doctorId: userId,
+      patientId: body.patientId,
+    });
 
     res.status(200).json(successResponse(result, req));
   },

@@ -28,6 +28,7 @@ import {
   MAX_SAVED_LAYOUTS,
   useCockpitLayoutPresets,
 } from "@/lib/patient-profile/v3/useCockpitLayoutPresets";
+import { ChartSenseOpenButton } from "@/components/clinical-ai/ChartSenseOpenButton";
 import { toastOnCapRejection } from "@/lib/patient-profile/v3/cockpit-cap-toast";
 import { layoutUxToast } from "@/lib/patient-profile/layout-ux-toast";
 import {
@@ -194,7 +195,7 @@ export default function CockpitPalette({
         aria-label="Pane palette"
         data-testid="cockpit-v3-palette"
         className={cn(
-          "flex shrink-0 items-center gap-0.5 border-b border-border/60 bg-muted/30 px-2 py-1",
+          "flex shrink-0 items-center gap-0.5 border-b border-border/60 bg-muted/30 px-2 py-1 [&>button]:shrink-0",
           describeSlot ? "flex-nowrap" : "flex-wrap",
           className,
         )}
@@ -256,7 +257,7 @@ export default function CockpitPalette({
             </Tooltip>
           );
         })}
-        <div className="mx-1 h-4 w-px bg-border/60" aria-hidden />
+        <div className="mx-1 h-4 w-px shrink-0 bg-border/60" aria-hidden />
         {showLayoutSwitcher && layoutSwitcher ? (
           <>
             <DropdownMenu>
@@ -480,6 +481,8 @@ export default function CockpitPalette({
             {documentFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
           </TooltipContent>
         </Tooltip>
+        <div className="mx-1 h-4 w-px shrink-0 bg-border/60" aria-hidden />
+        <ChartSenseOpenButton />
       </div>
 
       <AlertDialog open={saveOpen} onOpenChange={setSaveOpen}>

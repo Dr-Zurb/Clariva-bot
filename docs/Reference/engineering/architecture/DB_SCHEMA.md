@@ -988,7 +988,11 @@ One row per doctor. `doctor_id` references `auth.users` and is removed with the 
 
 ### `liora_daily_usage`
 
-One row per doctor per practice day. The primary key is `(doctor_id, day)`, so today's count is one lookup. `asks`, `tokens_sent`, and `tokens_received` are numbers. The day comes from the practice timezone. Do not scan `audit_logs` for this count. `liora_count_ask` adds one ask in a single statement so two asks at the same moment both count. The function is granted to `service_role` only.
+One row per doctor per practice day. The primary key is `(doctor_id, day)`, so today's count is one lookup. `asks`, `tokens_sent`, and `tokens_received` are numbers. The day comes from the practice timezone. Do not scan `audit_logs` for this count. `liora_count_ask` adds one ask in a single statement so two asks at the same moment both count. The function is granted to `service_role` only. This table is Today's Halo Sense only.
+
+### `clinical_ai_daily_usage` (migration 292)
+
+One row per doctor per practice day for visit asks. Same columns as `liora_daily_usage`: `asks`, `tokens_sent`, `tokens_received`. No question, answer, page name, or patient id. `doctor_id` references `auth.users` and is removed with the account. `clinical_ai_count_ask` adds one visit ask in a single statement and is granted to `service_role` only. Migration 292 was applied on 28 Nov 2026.
 
 ### `liora_profiles`
 
@@ -997,6 +1001,14 @@ One row per doctor. `doctor_id` references `auth.users` and is removed with the 
 ### `liora_ratings`
 
 One row per rated reply. `id` is the reply's rating id. `doctor_id` references `auth.users` and is removed with the account. `skill` is one of `app-help`, `coach`, `idea-note`, `idea-titles`, `writing`. `rating` is `up` or `down`. `model` is the model name, at most 64 characters, with no spaces. `page_kind` is `app`, `content`, `counts`, or `patient-list`. `rated_at` is when the thumb was set or changed. There is no column for a question, an answer, a title, or a note. A doctor can select only their own rows. The service role writes. The owner applied migration `290` on 25 Nov 2026.
+
+### `clinical_ai_agreements` (migration 291, applied by the owner on 26 Nov 2026)
+
+One row per doctor. `doctor_id` references `auth.users` and is removed with the account. `agreed_version` is a date stamp the server chooses. `agreed_at` is when they agreed. `withdrawn_at` is when they turned clinical AI off. A new wording version does not count as agreed. The global switch being off means the agreement is not in force. It does not rewrite the row.
+
+### `clinical_ai_consents` (migration 291, applied by the owner on 26 Nov 2026)
+
+One row per doctor, patient, and purpose (`chart` or `teleconsult`). `patient_id` references `patients` and is removed with the patient. `notice_version` is a date stamp the server chooses. `capture` is `join`, `link`, `qr`, or `verbal`. `granted_at` and `withdrawn_at` are times. No name and no note text. A doctor can select only their own rows. The service role writes. Withdrawal stops future clinical AI. It does not delete the visit note.
 
 ---
 

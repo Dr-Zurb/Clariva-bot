@@ -8,6 +8,9 @@ function req(url: string, headers?: HeadersInit) {
 
 describe("publicRequestOrigin", () => {
   it("keeps a public request origin", () => {
+    expect(publicRequestOrigin(req("https://axolem.com/auth/callback"))).toBe(
+      "https://axolem.com"
+    );
     expect(publicRequestOrigin(req("https://haloaid.com/auth/callback"))).toBe(
       "https://haloaid.com"
     );
@@ -33,7 +36,7 @@ describe("publicRequestOrigin", () => {
   it("falls back to the live origin on a bare Render listen address", () => {
     expect(
       publicRequestOrigin(req("http://localhost:10000/auth/callback"))
-    ).toBe("https://haloaid.com");
+    ).toBe("https://axolem.com");
   });
 
   it("keeps Tailscale when forwarded", () => {

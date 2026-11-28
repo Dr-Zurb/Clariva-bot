@@ -13,7 +13,8 @@
  *    service does NOT resolve against a catalog. It returns candidate TERMS only;
  *    the frontend re-resolves each term against its static catalog. The model can
  *    never inject an order the catalog does not know.
- *  - **PHI redacted** before the prompt (`redactPhiForAI`); audit is metadata-only.
+ *  - **PHI masked, then redacted** before the prompt (Halo Sense mask, then
+ *    `redactPhiForAI`); audit is metadata-only, including mask counts.
  *  - **Fail soft** — empty / truncated / malformed model output degrades to an
  *    empty candidate list (never throws at the doctor). Only an unconfigured
  *    client or a hard SDK/network failure throws `ServiceUnavailableError`.
@@ -32,6 +33,8 @@ import type { InvestigationResolveModelTier } from '../config/openai';
 import { logger } from '../config/logger';
 import { logAIClassification } from '../utils/audit-logger';
 import { redactPhiForAI } from './ai-service';
+import { assertChartParserAllowed } from './chart-ai/consent-gate';
+import { maskChartModelInput, type ChartPatientNames } from './chart-ai/mask-input';
 import { ServiceUnavailableError } from '../utils/errors';
 import type {
   InvestigationResolveCandidate,
@@ -53,6 +56,8 @@ export interface InvestigationResolveRunLlmArgs {
   userPrompt: string;
   tier: InvestigationResolveModelTier;
   correlationId: string;
+  /** Mask counts for the audit row. Never the text. */
+  maskAudit?: Record<string, number | boolean>;
 }
 
 export interface InvestigationResolveRunLlmResult {
@@ -70,6 +75,12 @@ export type InvestigationResolveRunLlm = (
 export interface ResolveInvestigationDeps {
   /** Injectable for tests; defaults to the real OpenAI call. */
   runLlm?: InvestigationResolveRunLlm;
+  /** Asking doctor. The patient-name book is theirs alone. */
+  doctorId?: string;
+  /** When set, a withdrawn clinical-AI consent stops this call. */
+  patientId?: string;
+  patientNames?: ChartPatientNames;
+  assertAllowed?: typeof assertChartParserAllowed;
 }
 
 async function defaultRunLlm(
@@ -106,6 +117,7 @@ async function defaultRunLlm(
       redactionApplied: true,
       status: ok ? 'success' : 'failure',
       tokens,
+      ...(args.maskAudit ? { maskAudit: args.maskAudit } : {}),
       ...(ok
         ? {}
         : {
@@ -129,6 +141,7 @@ async function defaultRunLlm(
       redactionApplied: true,
       status: 'failure',
       errorMessage: 'investigation_resolve_openai_error',
+      ...(args.maskAudit ? { maskAudit: args.maskAudit } : {}),
     });
     throw new ServiceUnavailableError(
       'Investigation suggestions are unavailable. Please try again.',
@@ -232,11 +245,21 @@ export async function resolveInvestigationWithAI(
 ): Promise<InvestigationResolveResult> {
   const tier: InvestigationResolveModelTier = request.tier ?? 'default';
   const run = deps.runLlm ?? defaultRunLlm;
+  await (deps.assertAllowed ?? assertChartParserAllowed)(deps.doctorId, deps.patientId);
 
   const systemPrompt = buildSystemPrompt();
-  const userPrompt = redactPhiForAI(request.text);
+  const masked = await maskChartModelInput(request.text, deps.doctorId, correlationId, {
+    patientNames: deps.patientNames,
+  });
+  const userPrompt = redactPhiForAI(masked.text);
 
-  const result = await run({ systemPrompt, userPrompt, tier, correlationId });
+  const result = await run({
+    systemPrompt,
+    userPrompt,
+    tier,
+    correlationId,
+    maskAudit: masked.audit,
+  });
   if (!result) {
     // Client unconfigured — surface as 503; the frontend degrades silently.
     throw new ServiceUnavailableError('Investigation suggestions are unavailable.');

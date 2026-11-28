@@ -102,6 +102,17 @@ const PANEL_ALIASES: Readonly<Record<string, readonly string[]>> = {
   autoimmune: ["autoimmune panel", "ana panel", "connective tissue panel"],
 };
 
+/** Labels and search terms for the visit agent's trace-back. Same rows as the catalog. */
+export function orderCatalogTraceEntries(): { label: string; terms: string[] }[] {
+  return INVESTIGATION_ORDER_CATALOG.map((entry) => {
+    const terms = entry.searchText
+      .split(" | ")
+      .map((term) => term.trim())
+      .filter((term) => term.length > 0 && term !== "panel" && term !== "package" && term !== "imaging");
+    return { label: entry.label, terms: [...new Set(terms)] };
+  });
+}
+
 export const INVESTIGATION_ORDER_CATALOG: readonly InvestigationOrderCatalogEntry[] =
   (() => {
     const panels: InvestigationOrderCatalogEntry[] = LAB_PANELS.map((panel) => ({

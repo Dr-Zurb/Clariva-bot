@@ -70,11 +70,14 @@ export default function CommandBar() {
         target?.isContentEditable === true;
       if (isInTextField && !e.shiftKey) return;
 
+      // Capture so this runs before the dashboard shell's Cmd+K listener.
+      // Both would open, and the shell palette then sits on top of this one.
       e.preventDefault();
+      e.stopImmediatePropagation();
       setOpen((prev) => !prev);
     }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, []);
 
   return (

@@ -10,6 +10,7 @@ import {
   type HTMLAttributes,
   type ReactNode,
 } from "react";
+import { ChartChangeList } from "@/components/clinical-ai/ChartChangeList";
 import { useRxForm } from "@/components/cockpit/rx/RxFormContext";
 import { usePrescriptionFormShell } from "@/components/cockpit/rx/PrescriptionFormShellContext";
 import {
@@ -1102,6 +1103,7 @@ function AssessmentSectionChrome({
         className="space-y-4"
         data-testid="assessment-scroll-top"
       >
+        <ChartChangeList sections={["diagnoses"]} />
         {heading !== null ? (
           <h3
             className={soapTabHeadingClassName(

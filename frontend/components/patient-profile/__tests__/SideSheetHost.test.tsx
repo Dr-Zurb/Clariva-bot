@@ -92,6 +92,60 @@ describe("SideSheetHost", () => {
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
   });
 
+  it("locks scroll and closes a default sheet from Esc and the backdrop", async () => {
+    render(
+      <SideSheetHost>
+        <Opener />
+      </SideSheetHost>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open A" }));
+    expect(document.body.style.overflow).toBe("hidden");
+    expect(screen.getByLabelText("Close side sheet")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  it("keeps a beside sheet open for chart clicks and outside Esc", async () => {
+    const onClosed = vi.fn();
+    function Beside() {
+      const { open } = useSideSheet();
+      return (
+        <div>
+          <button type="button" onClick={() => open({ id: "halo", title: "Halo Sense", overlay: false, onClosed, content: <textarea aria-label="Message" /> })}>
+            Open beside
+          </button>
+          <button type="button">Chart field</button>
+        </div>
+      );
+    }
+    render(
+      <SideSheetHost>
+        <Beside />
+      </SideSheetHost>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open beside" }));
+    expect(screen.getByRole("region", { name: "Halo Sense" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Close side sheet")).not.toBeInTheDocument();
+    expect(document.body.style.overflow).toBe("");
+    expect(screen.getByTestId("side-sheet-host")).toHaveAttribute("data-overlay", "false");
+
+    fireEvent.click(screen.getByRole("button", { name: "Chart field" }));
+    expect(screen.getByRole("region", { name: "Halo Sense" })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.getByRole("region", { name: "Halo Sense" })).toBeInTheDocument();
+
+    fireEvent.keyDown(screen.getByRole("region", { name: "Halo Sense" }), { key: "Escape" });
+    expect(onClosed).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(screen.queryByRole("region", { name: "Halo Sense" })).not.toBeInTheDocument();
+    });
+  });
+
   it("opens a registered anchor by id", () => {
     render(
       <SideSheetHost>

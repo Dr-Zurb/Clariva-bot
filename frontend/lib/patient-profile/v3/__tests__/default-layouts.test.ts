@@ -27,10 +27,10 @@ const VISIBLE_BY_LAYOUT: Record<DefaultLayoutId, readonly string[]> = {
 };
 
 const HIDDEN_BY_LAYOUT: Record<DefaultLayoutId, readonly string[]> = {
-  consult: ["subjective", "objective", "assessment"],
-  read: ["assessment", "body", "plan"],
-  document: ["objective", "assessment", "body"],
-  review: ["subjective", "objective", "assessment"],
+  consult: ["subjective", "objective", "assessment", "halo-sense"],
+  read: ["assessment", "body", "plan", "halo-sense"],
+  document: ["objective", "assessment", "body", "halo-sense"],
+  review: ["subjective", "objective", "assessment", "halo-sense"],
 };
 
 const STRUCTURAL_IDS = new Set(["__root__"]);

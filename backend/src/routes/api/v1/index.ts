@@ -49,6 +49,8 @@ import clinicStaffRoutes from './clinic-staff';
 import adminClinicStaffRoutes from './admin-clinic-staff';
 import visitNarrativeRoutes from './visit-narrative';
 import lioraRoutes from './liora';
+import clinicalAiRoutes from './clinical-ai';
+import publicClinicalAiRoutes from './public-clinical-ai';
 import socialCardRoutes from './social-cards';
 import editorCardRoutes from './editor-cards';
 import socialColumnRoutes from './social-columns';
@@ -112,6 +114,9 @@ router.use('/prescriptions', prescriptionRoutes);
 // HMAC-token gate inside the controller (no auth middleware here).
 // GET /api/v1/public/prescriptions/:id?t=<token>
 router.use('/public/prescriptions', publicPrescriptionRoutes);
+
+// Patient clinical-AI notice. More specific than `/public`.
+router.use('/public/clinical-ai', publicClinicalAiRoutes);
 
 // GET /api/v1/public/doctors/:id/mode-schedule (pdm-07)
 router.use('/public', publicDoctorRoutes);
@@ -220,6 +225,9 @@ router.use('/visit-narrative', visitNarrativeRoutes);
 
 // Halo Sense. Doctor only. The switch defaults off.
 router.use('/liora', lioraRoutes);
+
+// Clinical AI in the record. Doctor routes. The switch defaults off.
+router.use('/clinical-ai', clinicalAiRoutes);
 
 // social-assist · soc-03: doctor marketing cards
 router.use('/social/cards', socialCardRoutes);

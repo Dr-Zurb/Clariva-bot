@@ -22,6 +22,7 @@ import {
   fetchPrescriptionPdf,
   reissuePrescription,
 } from "@/lib/api";
+import { discardPendingChartChanges } from "@/lib/cockpit/chart-change-store";
 import {
   needsReissue,
   sourceWasPrinted,
@@ -1444,6 +1445,7 @@ export function useRxCommitActions({
   ]);
 
   const sendRx = useCallback(() => {
+    discardPendingChartChanges();
     finishAfterSendRef.current = false;
     printAfterSendRef.current = false;
     if (requestRevisionIfNeeded("send")) return;
@@ -1451,6 +1453,7 @@ export function useRxCommitActions({
   }, [handleSaveAndSend, requestRevisionIfNeeded]);
 
   const sendAndFinish = useCallback(() => {
+    discardPendingChartChanges();
     finishAfterSendRef.current = true;
     printAfterSendRef.current = false;
     if (requestRevisionIfNeeded("send")) return;
@@ -1458,6 +1461,7 @@ export function useRxCommitActions({
   }, [handleSaveAndSend, requestRevisionIfNeeded]);
 
   const sendFinishAndPrint = useCallback(() => {
+    discardPendingChartChanges();
     finishAfterSendRef.current = true;
     printAfterSendRef.current = true;
     if (requestRevisionIfNeeded("send")) return;

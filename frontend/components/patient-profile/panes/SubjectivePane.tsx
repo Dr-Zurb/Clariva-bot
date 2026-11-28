@@ -11,6 +11,7 @@
  */
 import PaneHeader from "@/components/patient-profile/PaneHeader";
 import { SubjectiveSection } from "@/components/cockpit/rx/sections/SubjectiveSection";
+import { ClinicalAiRecordBar } from "@/components/clinical-ai/ClinicalAiRecordBar";
 import { useRxSectionLock } from "@/components/cockpit/rx/useRxLock";
 import type { CockpitState } from "@/lib/patient-profile/state";
 import type { PatientChartMode } from "@/types/patient-chart";
@@ -46,6 +47,7 @@ export default function SubjectivePane({
           spacer for breathing room instead. */}
       <div className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none] px-4 pb-3 pt-0">
         <div className="h-3" aria-hidden />
+        <ClinicalAiRecordBar token={token} patientId={patientId} />
         <SubjectiveSection
           heading={null}
           disabled={disabled}

@@ -12,10 +12,15 @@ import {
 } from '../../../../src/services/liora/ask';
 import { nextLocalMidnight, practiceDay } from '../../../../src/services/liora/day';
 import { getOpenAILioraConfig } from '../../../../src/config/openai';
-import { LIORA_CANNOT_HELP, LIORA_NOT_ON_PAGE, type LioraModelCall } from '../../../../src/services/liora/rules';
+import { LIORA_CANNOT_HELP, LIORA_NOT_ON_PAGE, type LioraModelCall, type LioraSkill } from '../../../../src/services/liora/rules';
+import { CHART_RECORD_PAGE } from '../../../../src/services/liora/pages';
 import { appHelpSkill } from '../../../../src/services/liora/skills/app-help';
 import { createMemoryLioraStore } from '../../../../src/services/liora/store';
 import { ForbiddenError, ServiceUnavailableError, TooManyRequestsError } from '../../../../src/utils/errors';
+import * as auditLogger from '../../../../src/utils/audit-logger';
+import { FACTS_ONLY } from '../../../../src/services/chart-ai/clinical-reply-check';
+import { chartAgentSkill } from '../../../../src/services/liora/skills/chart-agent';
+import { streamAnswerHaloSense } from '../../../../src/services/liora/stream';
 
 const NOW = new Date('2026-11-18T12:00:00.000Z');
 const ZONE = 'Asia/Kolkata';
@@ -67,7 +72,7 @@ describe('Halo Sense ask', () => {
           doctorId: 'doctor-a',
           correlationId: 'c1',
           question: 'secret question about ada@clinic.test',
-          pageKey: '/dashboard/appointments/:id',
+          pageKey: '/dashboard/inbox',
         },
         { ...kit.deps, enabled: false }
       )
@@ -287,5 +292,228 @@ describe('Halo Sense ask', () => {
       store.countAsk('doctor-a', '2026-11-18', 5, 6),
     ]);
     expect(await store.getAsks('doctor-a', '2026-11-18')).toBe(2);
+  });
+});
+
+const visitSkill: LioraSkill = {
+  key: 'chart-agent',
+  name: 'Visit',
+  pageKinds: ['one-patient'],
+  pageKeys: [CHART_RECORD_PAGE],
+  chart: true,
+  dataClasses: ['one-patient'],
+  replyKinds: ['text'],
+  instructions: 'Write the visit.',
+  buildPrompt: () => 'Write the visit.',
+  checkReply: (raw) => {
+    if (!raw || typeof raw !== 'object' || !('text' in raw)) return null;
+    const text = (raw as { text?: unknown }).text;
+    return typeof text === 'string' && text.trim() ? { kind: 'text', text } : null;
+  },
+};
+
+describe('visit allowance', () => {
+  const visit = {
+    doctorId: 'doctor-a',
+    correlationId: 'c-visit',
+    question: 'sore throat 2 days',
+    pageKey: CHART_RECORD_PAGE,
+    appointmentId: '11111111-1111-4111-8111-111111111111',
+    patientId: '22222222-2222-4222-8222-222222222222',
+    draft: '{}',
+  };
+
+  function kit() {
+    const store = createMemoryLioraStore();
+    const callModel = jest.fn(async () => ({
+      text: JSON.stringify({ kind: 'text', text: 'Noted.' }),
+      tokensSent: 3,
+      tokensReceived: 2,
+    }));
+    const deps = {
+      store,
+      now: () => NOW,
+      zone: async () => ZONE,
+      skills: [visitSkill, appHelpSkill],
+      callModel,
+      audit: async () => undefined,
+      enabled: true,
+      dailyLimit: 2,
+      visitDailyLimit: 2,
+      earlierLimit: 6,
+      patientNames: async () => ({ names: [], cueNames: [], available: true }),
+      modelName: 'gpt-4o-mini',
+      chartAllowed: async () => ({ ok: true as const }),
+      chartFacts: async () => 'Template: none',
+    };
+    return { store, callModel, deps };
+  }
+
+  it('counts a visit ask on the visit counter and leaves Today unchanged', async () => {
+    const { store, deps } = kit();
+    await store.countAsk('doctor-a', '2026-11-18', 1, 1);
+    const result = await askHaloSense(visit, deps);
+    expect(result.asksLeft).toBe(1);
+    expect(result.resetsAt).toBe('2026-11-18T18:30:00.000Z');
+    expect(await store.getVisitAsks('doctor-a', '2026-11-18')).toBe(1);
+    expect(await store.getAsks('doctor-a', '2026-11-18')).toBe(1);
+  });
+
+  it('counts a Today ask on Today and leaves the visit counter unchanged', async () => {
+    const { store, deps } = kit();
+    await agreeHaloSense('doctor-a', deps);
+    await store.countVisitAsk('doctor-a', '2026-11-18', 1, 1);
+    await askHaloSense(
+      { doctorId: 'doctor-a', correlationId: 'c-today', question: 'where is billing', pageKey: '/dashboard/settings' },
+      deps
+    );
+    expect(await store.getAsks('doctor-a', '2026-11-18')).toBe(1);
+    expect(await store.getVisitAsks('doctor-a', '2026-11-18')).toBe(1);
+  });
+
+  it('refuses over the visit limit before the model and does not count it', async () => {
+    const { store, callModel, deps } = kit();
+    await store.countVisitAsk('doctor-a', '2026-11-18', 1, 1);
+    await store.countVisitAsk('doctor-a', '2026-11-18', 1, 1);
+    await expect(askHaloSense(visit, deps)).rejects.toBeInstanceOf(TooManyRequestsError);
+    try {
+      await askHaloSense(visit, deps);
+    } catch (error) {
+      expect((error as Error).message).toBe(
+        'Halo Sense has reached today\'s visit limit. It resets at 2026-11-18T18:30:00.000Z.'
+      );
+    }
+    expect(callModel).not.toHaveBeenCalled();
+    expect(await store.getVisitAsks('doctor-a', '2026-11-18')).toBe(2);
+    expect(await store.getAsks('doctor-a', '2026-11-18')).toBe(0);
+  });
+
+  it('audits the reason class only, and clinical wins when the turn types disagree', async () => {
+    const spy = jest.spyOn(auditLogger, 'logAuditEvent').mockResolvedValue(undefined);
+    const store = createMemoryLioraStore();
+    const result = await askHaloSense(
+      { ...visit, question: 'knee pain 2 days' },
+      {
+        store,
+        now: () => NOW,
+        zone: async () => ZONE,
+        skills: [chartAgentSkill],
+        callModel: async () => ({
+          text: JSON.stringify({ kind: 'text', text: 'Rest and fluids.', turnType: 'clinical question' }),
+          tokensSent: 2,
+          tokensReceived: 2,
+        }),
+        audit: async () => undefined,
+        enabled: true,
+        dailyLimit: 50,
+        visitDailyLimit: 400,
+        earlierLimit: 6,
+        patientNames: async () => ({ names: [], cueNames: [], available: true }),
+        modelName: 'gpt-4o-mini',
+        chartAllowed: async () => ({ ok: true as const }),
+        chartFacts: async () => 'Writable: yes',
+      }
+    );
+    expect(result.reply.text).toBe(FACTS_ONLY);
+    const chartAudits = spy.mock.calls
+      .map((call) => call[0])
+      .filter((event) => event?.action === 'clinical_ai_question');
+    expect(chartAudits).toHaveLength(1);
+    expect(chartAudits[0]?.metadata).toEqual({
+      question_type: 'clinical',
+      day: '2026-11-18',
+      reason_class: 'strict',
+    });
+    expect(JSON.stringify(chartAudits[0]?.metadata)).not.toContain('Rest and fluids');
+    spy.mockRestore();
+  });
+
+  it('streams checked sentences, then replaces the words when the final check trips', async () => {
+    const store = createMemoryLioraStore();
+    const events: { event: string; text?: string; replaced?: boolean }[] = [];
+    const ac = new AbortController();
+    for await (const event of streamAnswerHaloSense(
+      { ...visit, question: 'What should I give?' },
+      ac.signal,
+      {
+        store,
+        now: () => NOW,
+        zone: async () => ZONE,
+        skills: [chartAgentSkill],
+        callModel: async () => ({ text: '', tokensSent: 0, tokensReceived: 0 }),
+        visitStreamModel: async (_call, _signal, _context, onText) => {
+          onText('Good, thanks. ');
+          return {
+            text: JSON.stringify({
+              text: 'This could be viral.',
+              turnType: 'clinical question',
+              operations: '[]',
+              undo: false,
+            }),
+            tokensSent: 4,
+            tokensReceived: 3,
+            stopped: false,
+            shown: 'Good, thanks. ',
+          };
+        },
+        audit: async () => undefined,
+        enabled: true,
+        dailyLimit: 50,
+        visitDailyLimit: 400,
+        earlierLimit: 6,
+        patientNames: async () => ({ names: [], cueNames: [], available: true }),
+        modelName: 'gpt-4o-mini',
+        chartAllowed: async () => ({ ok: true as const }),
+        chartFacts: async () => 'Writable: yes',
+      }
+    )) {
+      if (event.event === 'text') events.push({ event: event.event, text: event.text });
+      else if (event.event === 'reply') events.push({ event: event.event, replaced: event.replaced, text: event.reply.text });
+      else events.push({ event: event.event });
+    }
+    expect(events.map((event) => event.event)).toEqual(['start', 'text', 'reply', 'end']);
+    expect(events[1]?.text).toBe('Good, thanks. ');
+    expect(events[1]?.text).not.toContain('viral');
+    expect(events[2]?.replaced).toBe(true);
+    expect(events[2]?.text).toBe(FACTS_ONLY);
+    expect(await store.getVisitAsks('doctor-a', '2026-11-18')).toBe(1);
+  });
+
+  it('counts a stopped visit ask and sends no changes', async () => {
+    const store = createMemoryLioraStore();
+    const events: string[] = [];
+    const ac = new AbortController();
+    for await (const event of streamAnswerHaloSense(visit, ac.signal, {
+      store,
+      now: () => NOW,
+      zone: async () => ZONE,
+      skills: [chartAgentSkill],
+      callModel: async () => ({ text: '', tokensSent: 0, tokensReceived: 0 }),
+      visitStreamModel: async (_call, _signal, _context, onText) => {
+        onText('Fever for 3 days. ');
+        return {
+          text: '{"text":"Fever for 3 days.","operations":"[{\\"op\\":\\"add\\"}]"',
+          tokensSent: 2,
+          tokensReceived: 1,
+          stopped: true,
+          shown: 'Fever for 3 days. ',
+        };
+      },
+      audit: async () => undefined,
+      enabled: true,
+      dailyLimit: 50,
+      visitDailyLimit: 400,
+      earlierLimit: 6,
+      patientNames: async () => ({ names: [], cueNames: [], available: true }),
+      modelName: 'gpt-4o-mini',
+      chartAllowed: async () => ({ ok: true as const }),
+      chartFacts: async () => 'Writable: yes',
+    })) {
+      events.push(event.event);
+      if (event.event === 'reply') throw new Error('a stopped ask has no reply');
+    }
+    expect(events).toEqual(['start', 'text', 'end']);
+    expect(await store.getVisitAsks('doctor-a', '2026-11-18')).toBe(1);
+    expect(await store.getAsks('doctor-a', '2026-11-18')).toBe(0);
   });
 });

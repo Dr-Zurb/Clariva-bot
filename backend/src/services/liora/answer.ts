@@ -9,7 +9,7 @@
 import { ForbiddenError } from '../../utils/errors';
 import { askHaloSense, type HaloSenseAskResult, type HaloSenseDeps, type HaloSenseStreamHooks } from './ask';
 import { suggestIdeaTitles, type IdeaTitleDeps } from './idea-titles';
-import { resolveServerPage } from './pages';
+import { isChartRecordPage, resolveServerPage } from './pages';
 import { profileTextForSkill } from './profile';
 import { LIORA_NOT_ON_PAGE, type LioraMessage } from './rules';
 import { practiceAnswered, profileHasSpecialty } from './skills/coach';
@@ -108,6 +108,9 @@ export async function answerHaloSense(
     earlier?: readonly LioraMessage[];
     avoid?: readonly string[];
     shown?: readonly string[];
+    appointmentId?: string;
+    patientId?: string;
+    draft?: string;
   },
   deps?: Partial<HaloSenseDeps>,
   hooks?: HaloSenseStreamHooks
@@ -116,7 +119,7 @@ export async function answerHaloSense(
     return { reply: { kind: 'text', text: '' }, asksLeft: 0, resetsAt: new Date(0).toISOString() };
   }
   const page = resolveServerPage(input.pageKey);
-  if (page.kind === 'one-patient') {
+  if (page.kind === 'one-patient' && !isChartRecordPage(input.pageKey)) {
     throw new ForbiddenError(LIORA_NOT_ON_PAGE);
   }
   const namedCount =

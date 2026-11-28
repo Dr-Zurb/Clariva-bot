@@ -32,6 +32,9 @@ export interface HaloSenseStreamInput {
   earlier?: readonly LioraMessage[];
   avoid?: readonly string[];
   shown?: readonly string[];
+  appointmentId?: string;
+  patientId?: string;
+  draft?: string;
 }
 
 function toError(error: unknown): HaloSenseStreamEvent {

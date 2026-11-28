@@ -55,6 +55,13 @@ export interface SideSheetDefinition {
   defaultWidth?: number;
   /** Reserved for Phase 3 docking — ignored by the v1 host. */
   canDock?: boolean;
+  /**
+   * Dark overlay, scroll lock, and Esc from anywhere (DL-4). Default true.
+   * Halo Sense on a desktop sets false so the chart stays usable (AG-16).
+   */
+  overlay?: boolean;
+  /** Called when this sheet is closed. Not called when another sheet replaces it. */
+  onClosed?: () => void;
 }
 
 /**

@@ -10,6 +10,7 @@ import {
   type HTMLAttributes,
   type ReactNode,
 } from "react";
+import { ChartChangeList } from "@/components/clinical-ai/ChartChangeList";
 import { ExamSystemList } from "@/components/cockpit/rx/inputs/ExamSystemList";
 import { LastVisitObjectiveNotesStrip } from "@/components/cockpit/rx/last-visit/LastVisitParchiStrips";
 import { VitalsGrid } from "@/components/cockpit/rx/inputs/VitalsGrid";
@@ -967,6 +968,7 @@ export function ObjectiveSection({
         className="space-y-4"
         data-testid="objective-scroll-top"
       >
+        <ChartChangeList sections={["examination", "vitals"]} />
         {heading !== null ? (
           <h3
             className={soapTabHeadingClassName(

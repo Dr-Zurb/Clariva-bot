@@ -8,7 +8,14 @@ export type LioraPageKind = 'app' | 'content' | 'counts' | 'patient-list' | 'one
 
 export type LioraDataClass = 'app' | 'profile' | 'content' | 'counts' | 'board' | 'notes' | 'one-patient';
 
-export type LioraReplyKind = 'text' | 'draft' | 'link' | 'titles';
+export type LioraReplyKind = 'text' | 'draft' | 'link' | 'titles' | 'changes';
+
+/** The visit record. The only one-patient page a chart skill may use. */
+export const CHART_RECORD_PAGE = '/dashboard/appointments/:id';
+
+export function isChartRecordPage(pageKey: string): boolean {
+  return pageKey === CHART_RECORD_PAGE;
+}
 
 export interface LioraPage {
   pageKey: string;

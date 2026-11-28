@@ -219,6 +219,14 @@ Pane-scoped when focus is inside `data-cockpit-pane-id="plan"`:
 ### Previous-Rx side sheet
 
 Plan zone → `previous-rx` anchor (480px); filter chips, virtual scroll, Append/Replace apply.
+The sheet is modal (DL-4): a dark overlay, scroll locked, and Esc or a click outside closes it.
+
+### Halo Sense side sheet
+
+On a desktop, Halo Sense opens beside the chart with no dark overlay (AG-16).
+The chart stays visible, scrolls, and takes clicks and typing. Esc closes Halo Sense
+only when focus is inside the sheet. Every other sheet, including Previous Rx, keeps
+the overlay. At 640px or less, Halo Sense is full screen and modal, as before.
 
 ### Drug favorites + autocomplete ranking
 

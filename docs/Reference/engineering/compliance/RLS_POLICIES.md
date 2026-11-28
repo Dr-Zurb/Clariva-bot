@@ -594,6 +594,15 @@ Private bucket. Path `{doctor_id}/logo.{png|jpg}`. Doctors get SELECT-own on the
 
 **Writes:** No insert, update, or delete policy. The service role adds the day's numbers through `liora_count_ask`. The row holds counts and token totals. No words. A desk login reads nothing. Deleting the account deletes the rows.
 
+## `clinical_ai_daily_usage` (migration 292)
+
+**RLS Enabled:** ✅ Yes
+
+**Policies:**
+- `clinical_ai_daily_usage_select_own` — `SELECT` where `doctor_id = auth.uid()`.
+
+**Writes:** No insert, update, or delete policy. The service role adds the day's visit numbers through `clinical_ai_count_ask`. The row holds counts and token totals. No words and no patient id. A desk login reads nothing. Deleting the account deletes the rows. Migration 292 was applied on 28 Nov 2026.
+
 ## `liora_profiles` (migration 288)
 
 **RLS Enabled:** ✅ Yes
@@ -611,6 +620,24 @@ Private bucket. Path `{doctor_id}/logo.{png|jpg}`. Doctors get SELECT-own on the
 - `liora_ratings_select_own` — `SELECT` where `doctor_id = auth.uid()`.
 
 **Writes:** No insert, update, or delete policy. The service role writes the skill, the rating, the model, the page kind, and the time. The row holds no question and no answer. A desk login reads nothing. Deleting the account deletes the rows. The owner applied migration `290` on 25 Nov 2026.
+
+## `clinical_ai_agreements` (migration 291)
+
+**RLS Enabled:** ✅ Yes. Not applied yet. The owner reviews the file before it is applied.
+
+**Policies:**
+- `clinical_ai_agreements_select_own` — `SELECT` where `doctor_id = auth.uid()`.
+
+**Writes:** No insert, update, or delete policy. The service role writes the version and the times. The row holds a date stamp and two times. No message. A desk login reads nothing. Deleting the account deletes the row.
+
+## `clinical_ai_consents` (migration 291)
+
+**RLS Enabled:** ✅ Yes. Not applied yet. The owner reviews the file before it is applied.
+
+**Policies:**
+- `clinical_ai_consents_select_own` — `SELECT` where `doctor_id = auth.uid()`.
+
+**Writes:** No insert, update, or delete policy. The service role writes the notice version, the purpose (`chart` or `teleconsult`), the capture (`join`, `link`, `qr`, or `verbal`), and the times. No name and no note text. Another doctor’s id matches no row. Deleting the account or the patient deletes the row. Withdrawal sets `withdrawn_at`. It does not delete the visit note.
 
 ## 🚫 Never Do These
 

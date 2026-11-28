@@ -68,6 +68,7 @@ function buildConsultTree(): PaneTreeNode {
       hiddenLeaf("subjective"),
       hiddenLeaf("objective"),
       hiddenLeaf("assessment"),
+      hiddenLeaf("halo-sense"),
     ],
   };
 }
@@ -83,6 +84,7 @@ function buildReadTree(): PaneTreeNode {
       visibleLeaf("subjective", 50),
       visibleLeaf("objective", 50),
       hiddenLeaf("assessment"),
+      hiddenLeaf("halo-sense"),
       hiddenLeaf("body"),
       hiddenLeaf("plan"),
     ],
@@ -101,6 +103,7 @@ function buildDocumentTree(): PaneTreeNode {
       visibleLeaf("plan", 70),
       hiddenLeaf("objective"),
       hiddenLeaf("assessment"),
+      hiddenLeaf("halo-sense"),
       hiddenLeaf("body"),
     ],
   };
@@ -119,6 +122,7 @@ function buildReviewTree(): PaneTreeNode {
       hiddenLeaf("subjective"),
       hiddenLeaf("objective"),
       hiddenLeaf("assessment"),
+      hiddenLeaf("halo-sense"),
     ],
   };
 }
@@ -173,7 +177,7 @@ export function getDefaultLayoutTree(id: DefaultLayoutId): PaneTreeNode {
 /**
  * True when the registry is the full cockpit (all `COCKPIT_TAB_ORDER` panes),
  * not the walk-in subset. Name is historical (was eight / seven tabs) — the
- * count tracks `COCKPIT_TAB_ORDER` (five after Snapshot/History retirement).
+ * count tracks `COCKPIT_TAB_ORDER` (six after the Halo Sense pane).
  */
 export function isFullEightPaneRegistry(panes: PaneDefinition[]): boolean {
   if (panes.length !== ALL_PANE_IDS.length) return false;

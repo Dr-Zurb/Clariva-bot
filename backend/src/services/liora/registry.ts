@@ -10,12 +10,19 @@ import { notesTextForSkill } from './notes';
 import { profileTextForSkill } from './profile';
 import { loadLioraSkills, selectLioraSkill, type LioraProvider, type LioraSkill } from './rules';
 import { appHelpSkill } from './skills/app-help';
+import { chartAgentSkill } from './skills/chart-agent';
 import { coachSkill } from './skills/coach';
 import { ideaNoteSkill } from './skills/idea-note';
 import { writingSkill } from './skills/writing';
 import type { LioraStore } from './store';
 
-export const lioraSkills = loadLioraSkills([ideaNoteSkill, writingSkill, coachSkill, appHelpSkill]);
+export const lioraSkills = loadLioraSkills([
+  chartAgentSkill,
+  ideaNoteSkill,
+  writingSkill,
+  coachSkill,
+  appHelpSkill,
+]);
 export { IDEA_TITLE_SKILL } from './skills/idea-titles';
 
 export function lioraProviders(): Partial<Record<LioraDataClass, LioraProvider>> {

@@ -34,6 +34,7 @@ jest.mock('../../../src/services/ai-service', () => ({
   redactPhiForAI: jest.fn((t: string) => `REDACTED:${t}`),
 }));
 
+import { ForbiddenError } from '../../../src/utils/errors';
 import {
   parseComplaintWithAI,
   boundComplaintList,
@@ -274,7 +275,8 @@ describe('parseComplaintWithAI — PHI redaction wiring', () => {
     );
 
     const call = runLlm.mock.calls[0]?.[0];
-    expect(call?.userPrompt).toBe('REDACTED:call me 9876543210');
+    expect(call?.userPrompt).toBe('REDACTED:call me');
+    expect(call?.userPrompt).not.toContain('9876543210');
   });
 });
 
@@ -301,5 +303,26 @@ describe('boundComplaintList', () => {
   it('caps the number of complaints at 6', () => {
     const many = Array.from({ length: 10 }, (_, i) => ({ name: `C${i}`, patch: {}, associated: [] }));
     expect(boundComplaintList({ complaints: many }, FIELD_SPEC)).toHaveLength(6);
+  });
+});
+
+describe('parseComplaintWithAI — clinical consent', () => {
+  it('does not call the model when clinical AI is paused for this patient', async () => {
+    const runLlm = runnerReturning({ complaints: [] });
+    await expect(
+      parseComplaintWithAI(
+        { text: 'fever', fieldSpec: FIELD_SPEC },
+        'corr',
+        {
+          runLlm,
+          doctorId: 'doctor-1',
+          patientId: 'patient-1',
+          assertAllowed: async () => {
+            throw new ForbiddenError('Clinical AI is paused for this patient.');
+          },
+        },
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    expect(runLlm).not.toHaveBeenCalled();
   });
 });

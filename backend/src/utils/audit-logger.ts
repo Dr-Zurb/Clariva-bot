@@ -194,6 +194,19 @@ const PHI_FIELDS = [
  * @param metadata - Metadata object to validate
  * @throws InternalError if PHI fields are detected
  */
+/** Keep only count keys. A string value cannot ride along into the audit row. */
+function safeMaskAudit(
+  raw: Record<string, number | boolean> | undefined,
+): Record<string, number | boolean> {
+  if (!raw) return {};
+  const out: Record<string, number | boolean> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (!/^mask_[a-z_]+$/.test(key)) continue;
+    if (typeof value === 'number' || typeof value === 'boolean') out[key] = value;
+  }
+  return out;
+}
+
 function validateNoPHI(metadata?: Record<string, unknown>): void {
   if (!metadata) {
     return;
@@ -454,6 +467,11 @@ export async function logAIClassification(params: {
   isFeeQuestion?: boolean;
   /** e-task-dm-06: pricing_signal enum from classifier (no PHI) */
   pricingSignalKind?: string;
+  /**
+   * Chart-parser mask counts (Halo Sense `maskAuditFields`).
+   * Numbers and booleans only. Keys must be `mask_*`. Never the text.
+   */
+  maskAudit?: Record<string, number | boolean>;
 }): Promise<void> {
   await logAuditEvent({
     correlationId: params.correlationId,
@@ -469,6 +487,7 @@ export async function logAIClassification(params: {
       ...(params.intentTopics?.length ? { intentTopics: params.intentTopics } : {}),
       ...(params.isFeeQuestion === true ? { isFeeQuestion: true } : {}),
       ...(params.pricingSignalKind ? { pricingSignalKind: params.pricingSignalKind } : {}),
+      ...safeMaskAudit(params.maskAudit),
     },
   });
 }

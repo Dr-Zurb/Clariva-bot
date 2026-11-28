@@ -10,6 +10,7 @@ import {
   type HTMLAttributes,
   type ReactNode,
 } from "react";
+import { ChartChangeList } from "@/components/clinical-ai/ChartChangeList";
 import { useRxForm } from "@/components/cockpit/rx/RxFormContext";
 import { usePrescriptionFormShell } from "@/components/cockpit/rx/PrescriptionFormShellContext";
 import { ComplaintList } from "@/components/cockpit/rx/subjective/ComplaintList";
@@ -1002,6 +1003,7 @@ export function SubjectiveSection({
         className="space-y-4"
         data-testid="subjective-scroll-top"
       >
+        <ChartChangeList sections={["complaints"]} />
         {heading !== null ? (
           <h3 className={soapTabHeadingClassName("subjective", RX_SECTION_HEADING_CLASS)}>
             <SubjectiveTabIcon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />

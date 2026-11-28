@@ -5528,6 +5528,7 @@ export const parseComplaintRequestSchema = z.object({
     .min(1, 'fieldSpec must list at least one field')
     .max(COMPLAINT_PARSE_FIELDSPEC_MAX),
   tier: z.enum(['default', 'escalation']).optional(),
+  patientId: z.string().uuid().optional(),
 });
 
 export type ParseComplaintRequestBody = z.infer<typeof parseComplaintRequestSchema>;
@@ -5555,6 +5556,7 @@ const MEDICINE_PARSE_TEXT_MAX = 2000;
 export const parseMedicineRequestSchema = z.object({
   text: z.string().min(1, 'text is required').max(MEDICINE_PARSE_TEXT_MAX).trim(),
   tier: z.enum(['default', 'escalation']).optional(),
+  patientId: z.string().uuid().optional(),
 });
 
 export type ParseMedicineRequestBody = z.infer<typeof parseMedicineRequestSchema>;
@@ -5582,6 +5584,7 @@ const DIAGNOSIS_RESOLVE_TEXT_MAX = 200;
 export const resolveDiagnosisRequestSchema = z.object({
   text: z.string().min(1, 'text is required').max(DIAGNOSIS_RESOLVE_TEXT_MAX).trim(),
   tier: z.enum(['default', 'escalation']).optional(),
+  patientId: z.string().uuid().optional(),
 });
 
 export type ResolveDiagnosisRequestBody = z.infer<typeof resolveDiagnosisRequestSchema>;
@@ -5609,6 +5612,7 @@ const INVESTIGATION_RESOLVE_TEXT_MAX = 200;
 export const resolveInvestigationRequestSchema = z.object({
   text: z.string().min(1, 'text is required').max(INVESTIGATION_RESOLVE_TEXT_MAX).trim(),
   tier: z.enum(['default', 'escalation']).optional(),
+  patientId: z.string().uuid().optional(),
 });
 
 export type ResolveInvestigationRequestBody = z.infer<typeof resolveInvestigationRequestSchema>;

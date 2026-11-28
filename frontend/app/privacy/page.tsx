@@ -12,7 +12,7 @@ export default function PrivacyPage() {
       <h1 className="text-3xl font-bold tracking-tight text-foreground">
         Privacy Policy
       </h1>
-      <p className="mt-2 text-sm text-muted-foreground">Last updated: October 2026</p>
+      <p className="mt-2 text-sm text-muted-foreground">Last updated: November 2026</p>
 
       <div className="mt-8 space-y-8 text-foreground/80">
         <section className="space-y-3">
@@ -139,12 +139,15 @@ export default function PrivacyPage() {
             5. AI and your data
           </h2>
           <p>
-            Where an assistant drafts a summary, it is powered by third-party AI
-            models. Before any request leaves our systems for those
-            models, we strip out identifying details such as name and phone number.
+            Where an assistant drafts a summary, or clinical AI writes what the
+            doctor said into a visit note, the request goes to a third-party
+            model. Before it leaves our systems, names, phone numbers, and
+            emails the mask recognises are hidden.
           </p>
           <p>
-            Your data is not used to train third-party AI models.
+            We do not use your data to train our own models, and we do not sell
+            it. OpenAI&apos;s API is not used to train models by default. Zero
+            data retention is not confirmed. Abuse logs may be kept.
           </p>
         </section>
 
