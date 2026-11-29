@@ -194,12 +194,12 @@ export function ChartMedAiProposal({
     <div
       role="status"
       aria-live="polite"
-      className="rounded-md border border-primary/30 bg-primary/5 p-2 text-sm"
+      className="rounded-md border border-ai/40 bg-ai/10 p-2 text-sm"
       data-testid="chart-med-ai-proposal"
       onKeyDown={handleKeyDown}
     >
       <div className="flex items-center gap-1.5 px-0.5">
-        <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
+        <Sparkles className="h-3.5 w-3.5 shrink-0 text-ai" aria-hidden />
         <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
           {statusLabel}
         </span>
@@ -252,7 +252,7 @@ export function ChartMedAiProposal({
                       className={cn(
                         "flex w-full items-start gap-1.5 rounded-sm px-1.5 py-1.5 text-left transition-colors",
                         active
-                          ? "bg-primary/15 font-medium text-foreground ring-1 ring-primary/30"
+                          ? "bg-ai/15 font-medium text-foreground ring-1 ring-ai/30"
                           : "bg-background/60 text-foreground hover:bg-muted/50",
                       )}
                       aria-label={

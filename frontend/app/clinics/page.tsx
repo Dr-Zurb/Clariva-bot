@@ -24,7 +24,7 @@ import {
   haloPrimaryButton,
 } from "@/components/marketing/constants";
 
-const TITLE = "Halo Aid for clinics — patients, visits, and prescriptions";
+const TITLE = "Axolem for clinics — patients, visits, and prescriptions";
 const DESCRIPTION =
   "Appointments, history, notes, and a prescription in the same flow. Teleconsult is there when you want it. Instagram is not required.";
 
@@ -35,14 +35,14 @@ export const metadata: Metadata = {
     title: TITLE,
     description: DESCRIPTION,
     type: "website",
-    siteName: "Halo Aid",
-    images: [{ url: "/brand/halo-og.svg", width: 1200, height: 630 }],
+    siteName: "Axolem",
+    images: [{ url: "/brand/axolem/logo-light-1200w.png", width: 1200, height: 465 }],
   },
   twitter: {
     card: "summary_large_image",
     title: TITLE,
     description: DESCRIPTION,
-    images: ["/brand/halo-og.svg"],
+    images: ["/brand/axolem/logo-light-1200w.png"],
   },
 };
 
@@ -93,7 +93,7 @@ const FEATURES = [
   {
     icon: Wallet,
     title: "Payments",
-    body: "Patients pay into your own account. Halo Aid never takes a cut.",
+    body: "Patients pay into your own account. Axolem never takes a cut.",
   },
   {
     icon: Video,
@@ -231,7 +231,7 @@ export default function ClinicsPage() {
         <TrustBand />
 
         <section className="px-4 py-16 sm:px-6 sm:py-20">
-          <div className="halo-gradient mx-auto max-w-6xl overflow-hidden rounded-3xl px-6 py-14 text-center shadow-xl sm:py-16">
+          <div className="halo-gradient-text mx-auto max-w-6xl overflow-hidden rounded-3xl px-6 py-14 text-center shadow-xl sm:py-16">
             <h2 className="text-3xl font-bold tracking-tight text-white sm:text-4xl">
               Keep every visit in one record.
             </h2>

@@ -1,11 +1,11 @@
 import { Clapperboard, Play } from "lucide-react";
 
-/** Instagram's view count beside the visits Halo Aid booked from Acne reel. */
+/** Instagram's view count beside the visits Axolem booked from Acne reel. */
 export function PostStatsCard() {
   return (
     <div
       role="img"
-      aria-label="Acne reel. 19,800 views on Instagram. 31 visits booked in Halo Aid."
+      aria-label="Acne reel. 19,800 views on Instagram. 31 visits booked in Axolem."
       className="rounded-3xl border border-[hsl(var(--halo-navy))]/10 bg-white p-6 shadow-[0_30px_70px_-28px_hsl(var(--halo-navy)_/_0.45)]"
     >
       <div className="flex items-center gap-3">

@@ -13,7 +13,7 @@ export type FollowUpField = "textFollowUp" | "voiceFollowUp" | "videoFollowUp";
 
 export const MODALITY_ACCENT: Record<ModalityKey, string> = {
   text: "border-t-blue-400",
-  voice: "border-t-violet-400",
+  voice: "border-t-sky-400",
   video: "border-t-emerald-500",
 };
 

@@ -135,7 +135,7 @@ function verifyStepView(
   return {
     ...base,
     description:
-      "Halo Aid is for licensed doctors only. Confirm your registration to go patient-facing.",
+      "Axolem is for licensed doctors only. Confirm your registration to go patient-facing.",
     cta: "Get verified",
     done: false,
   };

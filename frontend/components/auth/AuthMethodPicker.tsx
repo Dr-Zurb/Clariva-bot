@@ -103,7 +103,7 @@ export function AuthMethodPicker({ mode }: AuthMethodPickerProps) {
   }, [resendIn]);
 
   const title =
-    mode === "signup" ? "Create your Halo Aid account" : "Sign in";
+    mode === "signup" ? "Create your Axolem account" : "Sign in";
   const subtitle =
     mode === "signup"
       ? "Create an account with email, or continue with Google."

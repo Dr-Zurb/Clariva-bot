@@ -1,4 +1,3 @@
-import Image from "next/image";
 import type { ReactNode } from "react";
 
 interface PublicClinicFrameProps {
@@ -9,7 +8,7 @@ interface PublicClinicFrameProps {
 }
 
 /**
- * Shared chrome for the public clinic pages: mist, Halo Aid mark, one card.
+ * Shared chrome for the public clinic pages: mist, Axolem mark, one card.
  */
 export function PublicClinicFrame({
   children,
@@ -35,13 +34,12 @@ export function PublicClinicFrame({
         className="halo-gradient pointer-events-none absolute -right-16 bottom-20 h-56 w-56 rounded-full opacity-[0.10] blur-3xl"
       />
 
-      <Image
-        src="/brand/halo-logo.svg"
-        alt="Halo Aid"
-        width={141}
-        height={32}
-        priority
-        className="mb-8 h-8 w-auto"
+      <img
+        src="/brand/axolem/logo-light.svg"
+        alt="Axolem"
+        width={312}
+        height={121}
+        className="mb-8 h-14 w-auto"
       />
 
       <div

@@ -7,25 +7,25 @@ import { MarketingFooter } from "@/components/marketing/MarketingFooter";
 import { MarketingNav } from "@/components/marketing/MarketingNav";
 import { SIGNUP_HREF } from "@/components/marketing/constants";
 
-const TITLE = "Book a Halo Aid demo";
+const TITLE = "Book an Axolem demo";
 const DESCRIPTION =
   "A 20-minute walkthrough of the board, the desk, the chart, and which posts booked a visit.";
 
 export const metadata: Metadata = {
-  title: TITLE,
+  title: { absolute: TITLE },
   description: DESCRIPTION,
   openGraph: {
     title: TITLE,
     description: DESCRIPTION,
     type: "website",
-    siteName: "Halo Aid",
-    images: [{ url: "/brand/halo-og.svg", width: 1200, height: 630 }],
+    siteName: "Axolem",
+    images: [{ url: "/brand/axolem/logo-light-1200w.png", width: 1200, height: 465 }],
   },
   twitter: {
     card: "summary_large_image",
     title: TITLE,
     description: DESCRIPTION,
-    images: ["/brand/halo-og.svg"],
+    images: ["/brand/axolem/logo-light-1200w.png"],
   },
 };
 
@@ -52,7 +52,7 @@ export default function DemoPage() {
           <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
             <div className="mx-auto max-w-2xl text-center">
               <h1 className="text-3xl font-bold tracking-tight text-[hsl(var(--halo-navy))] sm:text-4xl">
-                Book a 20-minute Halo Aid demo
+                Book a 20-minute Axolem demo
               </h1>
               <p className="mt-4 text-lg text-[hsl(var(--halo-ink))]/70">
                 Live walkthrough of the posts and the practice — the board,

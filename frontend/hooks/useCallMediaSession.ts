@@ -356,10 +356,10 @@ export function useCallMediaSession(
       modality === "video" ? "Video consult" : "Voice consult";
     const meta = buildMetadata({
       title,
-      artist: callerName || "Halo Aid",
-      album: "Halo Aid",
+      artist: callerName || "Axolem",
+      album: "Axolem",
       artwork: [
-        { src: "/brand/logomark.svg", sizes: "any", type: "image/svg+xml" },
+        { src: "/brand/axolem/app-icon-dark-512.png", sizes: "512x512", type: "image/png" },
       ],
     });
     if (meta !== null) {

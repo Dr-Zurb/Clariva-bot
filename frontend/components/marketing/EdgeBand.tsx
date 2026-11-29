@@ -11,7 +11,7 @@ export function EdgeBand() {
               Instagram counts a view.
             </span>
             <span className="mt-1 block text-[hsl(var(--halo-blue))]">
-              Halo Aid counts the visit.
+              Axolem counts the visit.
             </span>
           </h2>
           <p className="mt-5 max-w-md text-lg text-[hsl(var(--halo-ink))]/70">

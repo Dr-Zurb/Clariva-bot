@@ -297,7 +297,7 @@ export function HowItWorksTabs() {
           ref={tabListRef}
           role="tablist"
           aria-orientation="horizontal"
-          aria-label="How Halo Aid works"
+          aria-label="How Axolem works"
           className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] xl:shrink-0 xl:overflow-visible xl:pb-0 [&::-webkit-scrollbar]:hidden"
           onKeyDown={onKeyDown}
         >

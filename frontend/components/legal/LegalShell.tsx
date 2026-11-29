@@ -1,4 +1,3 @@
-import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
@@ -30,14 +29,13 @@ export function LegalShell({ children, activeHref }: LegalShellProps) {
 
       <header className="border-b border-black/5 bg-white/80 backdrop-blur">
         <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6">
-          <Link href="/" aria-label="Halo Aid home" className="flex items-center">
-            <Image
-              src="/brand/halo-logo.svg"
-              alt="Halo Aid"
-              width={128}
-              height={29}
-              priority
-              className="h-7 w-auto"
+          <Link href="/" aria-label="Axolem home" className="flex items-center">
+            <img
+              src="/brand/axolem/logo-light-navbar.svg"
+              alt="Axolem"
+              width={249}
+              height={68}
+              className="h-10 w-auto"
             />
           </Link>
           <nav aria-label="Legal" className="flex flex-wrap items-center gap-x-5 gap-y-2">
@@ -85,7 +83,7 @@ export function LegalShell({ children, activeHref }: LegalShellProps) {
             </a>
           </address>
           <p>
-            © 2026 Halo Aid.{" "}
+            © 2026 Axolem.{" "}
             <Link href="/" className="text-primary underline-offset-4 hover:underline">
               Back to home
             </Link>

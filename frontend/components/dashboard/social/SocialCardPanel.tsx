@@ -1223,7 +1223,7 @@ export function SocialCardPanel({
   async function postNow(): Promise<void> {
     if (editor || busy || sending) return;
     if (postsByHand(words)) {
-      setError("Halo Aid will not publish this. You publish it from the phone.");
+      setError("Axolem will not publish this. You publish it from the phone.");
       return;
     }
     setBusy(true);
@@ -2094,17 +2094,17 @@ function SendableFields({
         <WordInput label="Collaborators" hint="Up to three Instagram usernames, separated by commas. They still accept the invite." value={words.collaborator ?? ""} onChange={(value) => onWord("collaborator", value)} />
       ) : null}
       {format !== "story" && !words.commentsOff ? (
-        <WordInput label="First comment" hint="The comment under your photo. A link can go here. Halo Aid publishes it after the photo is up." value={words.firstComment ?? ""} onChange={(value) => onWord("firstComment", value)} />
+        <WordInput label="First comment" hint="The comment under your photo. A link can go here. Axolem publishes it after the photo is up." value={words.firstComment ?? ""} onChange={(value) => onWord("firstComment", value)} />
       ) : null}
       <FlagRow label="AI-generated" hint="Turn this on when an AI tool made the picture or the words. Instagram can show that." on={Boolean(words.aiGenerated)} onToggle={() => onFlag("aiGenerated", !words.aiGenerated)} />
       {format !== "story" ? (
-        <FlagRow label="Turn off commenting" hint="Comments stay closed on this post. Halo Aid sets this after the post is up." on={Boolean(words.commentsOff)} onToggle={() => onFlag("commentsOff", !words.commentsOff)} />
+        <FlagRow label="Turn off commenting" hint="Comments stay closed on this post. Axolem sets this after the post is up." on={Boolean(words.commentsOff)} onToggle={() => onFlag("commentsOff", !words.commentsOff)} />
       ) : null}
       {format === "reel" ? (
         <FlagRow label="Share to the feed" hint="Also place this reel on your main grid, not only in Reels." on={Boolean(words.shareToFeed)} onToggle={() => onFlag("shareToFeed", !words.shareToFeed)} />
       ) : null}
       {format === "post" || format === "reel" ? (
-        <FlagRow label="Your story" hint="Also publish this to your story when Halo Aid publishes it. Each photo in a set goes up as its own story." on={Boolean(words.shareToStory)} onToggle={() => onFlag("shareToStory", !words.shareToStory)} />
+        <FlagRow label="Your story" hint="Also publish this to your story when Axolem publishes it. Each photo in a set goes up as its own story." on={Boolean(words.shareToStory)} onToggle={() => onFlag("shareToStory", !words.shareToStory)} />
       ) : null}
       {format === "post" ? (
         <WordInput label="Alt text" hint="For the phone's read-aloud. It is not shown under the photo. On Instagram it goes in Alt text, under Advanced." value={words.altText ?? ""} onChange={(value) => onWord("altText", value)} onLift={(value) => onWord("altText", value)} />
@@ -2145,8 +2145,8 @@ function MoreExtras({
         <WordInput label="Collaborators" hint="Another Instagram account credited on the story. You invite them from the phone." value={words.collaborator ?? ""} onChange={(value) => onWord("collaborator", value)} />
       ) : null}
       <WordInput label="Location" hint="The place named on the post, such as the clinic. You pin it from the phone." value={words.location ?? ""} onChange={(value) => onWord("location", value)} />
-      <WordInput label="Music" hint="A song you add in the Instagram app. Halo Aid cannot attach it, so you publish this one yourself." value={words.music ?? ""} onChange={(value) => onWord("music", value)} />
-      <WordInput label="Product" hint="A product you tag in the Instagram app. Halo Aid cannot attach it, so you publish this one yourself." value={words.productTag ?? ""} onChange={(value) => onWord("productTag", value)} />
+      <WordInput label="Music" hint="A song you add in the Instagram app. Axolem cannot attach it, so you publish this one yourself." value={words.music ?? ""} onChange={(value) => onWord("music", value)} />
+      <WordInput label="Product" hint="A product you tag in the Instagram app. Axolem cannot attach it, so you publish this one yourself." value={words.productTag ?? ""} onChange={(value) => onWord("productTag", value)} />
     </div>
   );
 }
@@ -3431,7 +3431,7 @@ function ReleasePlan({
             </p>
           ) : publishError ? (
             <p className="mt-2 text-sm text-destructive" role="alert">
-              Instagram did not take it. Halo Aid tries again in 15 minutes.
+              Instagram did not take it. Axolem tries again in 15 minutes.
             </p>
           ) : null}
         </div>
@@ -3442,8 +3442,8 @@ function ReleasePlan({
                 ? `You'll publish this ${whenLine}. The time is a reminder.`
                 : "You publish this. The time is a reminder."
               : whenLine
-                ? `Halo Aid publishes this on ${whenLine}.`
-                : "Halo Aid publishes this to your Instagram at the time you set."}
+                ? `Axolem publishes this on ${whenLine}.`
+                : "Axolem publishes this to your Instagram at the time you set."}
           </p>
           <button
             type="button"

@@ -12,7 +12,7 @@ export default function OpdModeBadge({ mode, className = "" }: OpdModeBadgeProps
   const label = mode === "queue" ? "Queue" : "Fixed slot";
   const styles =
     mode === "queue"
-      ? "bg-violet-100 text-violet-800 border-violet-200"
+      ? "bg-primary/10 text-primary border-primary/20"
       : "bg-slate-100 text-slate-700 border-slate-200";
 
   return (

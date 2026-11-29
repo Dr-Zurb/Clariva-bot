@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, Search, Sparkles, Video } from "lucide-react";
@@ -102,20 +101,33 @@ export function Header({
         {/* Brand logomark + wordmark */}
         <Link
           href="/dashboard"
-          className="flex select-none items-center gap-2"
-          aria-label="Halo Aid home"
+          className="flex select-none items-center"
+          aria-label="Axolem home"
         >
-          <Image
-            src="/brand/halo-logomark.svg"
-            alt=""
-            width={28}
-            height={28}
-            className="h-7 w-7 shrink-0"
-            priority
-            aria-hidden="true"
-          />
-          <span className="hidden text-base font-semibold text-foreground sm:inline">
-            Halo Aid
+          <span className="inline-flex sm:hidden">
+            <img
+              src="/brand/axolem/symbol-colour.svg"
+              alt=""
+              width={119}
+              height={119}
+              className="h-8 w-auto"
+            />
+          </span>
+          <span className="hidden sm:inline-flex">
+            <img
+              src="/brand/axolem/logo-light-navbar.svg"
+              alt=""
+              width={249}
+              height={68}
+              className="h-10 w-auto dark:hidden"
+            />
+            <img
+              src="/brand/axolem/logo-dark-navbar.svg"
+              alt=""
+              width={249}
+              height={68}
+              className="hidden h-10 w-auto dark:block"
+            />
           </span>
         </Link>
 
@@ -207,6 +219,7 @@ export function Header({
             size="sm"
             aria-label={HALO_SENSE_NAME}
             onClick={(event) => onOpenHaloSense(event.currentTarget)}
+            className="text-ai hover:bg-ai/10 hover:text-ai"
           >
             <Sparkles aria-hidden="true" />
             <span className="hidden sm:inline">{HALO_SENSE_NAME}</span>

@@ -20,7 +20,7 @@ export function FinalCtaBand({
 }: FinalCtaBandProps) {
   return (
     <section className="px-4 py-16 sm:px-6 sm:py-20">
-      <div className="halo-gradient mx-auto max-w-6xl overflow-hidden rounded-3xl px-6 py-14 text-center shadow-xl sm:py-16">
+      <div className="halo-gradient-text mx-auto max-w-6xl overflow-hidden rounded-3xl px-6 py-14 text-center shadow-xl sm:py-16">
         <h2 className="text-3xl font-bold tracking-tight text-white sm:text-4xl">
           {title}
         </h2>

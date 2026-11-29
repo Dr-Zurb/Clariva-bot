@@ -18,7 +18,7 @@ export function TrustBand() {
         <p className="mt-4 text-[hsl(var(--halo-ink))]/70">
           Nothing goes out until you put it on the schedule. Patient records
           stay out of posts. Your patients&apos; records stay with your
-          practice. Patients pay into your own account — Halo Aid is never in
+          practice. Patients pay into your own account — Axolem is never in
           the middle and never takes a cut of your fee. Read how we handle
           data in our{" "}
           <Link

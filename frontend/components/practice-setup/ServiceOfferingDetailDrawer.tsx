@@ -340,11 +340,11 @@ export function ServiceOfferingDetailDrawer({
 
             {/* Plan 02 / Task 06 — Trigger 2: inline "describe in your words" banner for blank new cards. */}
             {aiAvailable && cardIsBlankNew && (
-              <div className="rounded-md border border-violet-200 bg-violet-50/70 px-2.5 py-2.5 text-xs leading-snug text-violet-950">
-                <p className="font-semibold">
+              <div className="rounded-md border border-ai/40 bg-ai/10 px-2.5 py-2.5 text-xs leading-snug text-foreground">
+                <p className="font-semibold text-ai">
                   What is this service for? Let AI fill in the details.
                 </p>
-                <p className="mt-1 text-[11px] text-violet-900/85">
+                <p className="mt-1 text-[11px] text-ai/90">
                   Describe it in plain words (e.g. <em>&quot;Acne and skin rashes for adults&quot;</em>).
                   AI will draft the service name, matching hints, scope, and per-channel prices.
                 </p>
@@ -354,18 +354,18 @@ export function ServiceOfferingDetailDrawer({
                   rows={2}
                   maxLength={400}
                   placeholder="e.g. Diabetes follow-ups for existing patients (medication adjustments, blood sugar review)"
-                  className="mt-2 w-full resize-y rounded-md border border-violet-200 bg-white px-2 py-1.5 text-sm leading-snug"
+                  className="mt-2 w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm leading-snug text-foreground"
                 />
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={handleInlineGenerate}
                     disabled={aiBusy || !aiFreeformDescription.trim()}
-                    className="rounded-md bg-violet-600 px-2.5 py-1 text-xs font-semibold text-white shadow-sm hover:bg-violet-700 focus:outline-none focus:ring-2 focus:ring-violet-500 disabled:opacity-60"
+                    className="rounded-md bg-ai px-2.5 py-1 text-xs font-semibold text-ai-foreground shadow-sm hover:bg-ai/90 focus:outline-none focus:ring-2 focus:ring-ai disabled:opacity-60"
                   >
                     {aiBusy ? "Generating…" : "Generate with AI"}
                   </button>
-                  <span className="text-[11px] text-violet-900/70">
+                  <span className="text-[11px] text-muted-foreground">
                     Or just start typing the fields below.
                   </span>
                 </div>
@@ -508,9 +508,9 @@ export function ServiceOfferingDetailDrawer({
               />
             </div>
 
-            <div className="flex min-w-0 flex-col gap-2 rounded-md border border-violet-100 bg-violet-50/50 p-2.5">
+            <div className="flex min-w-0 flex-col gap-2 rounded-md border border-border bg-muted/30 p-2.5">
               <div className="flex flex-wrap items-start justify-between gap-2">
-                <p className="text-xs font-semibold text-violet-950">Matching hints (optional)</p>
+                <p className="text-xs font-semibold text-foreground">Matching hints (optional)</p>
                 {/* Plan 02 / Task 06 — Trigger 3 (sparkle) + Trigger 4 (re-runnable diff). */}
                 {aiAvailable && (
                   <button
@@ -522,10 +522,10 @@ export function ServiceOfferingDetailDrawer({
                         ? "Re-run AI suggestions (you'll see a diff before it's applied)"
                         : "Auto-fill with AI based on your service name and specialty"
                     }
-                    className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold shadow-sm focus:outline-none focus:ring-2 focus:ring-violet-500 disabled:opacity-60 ${
+                    className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold shadow-sm focus:outline-none focus:ring-2 focus:ring-ai disabled:opacity-60 ${
                       cardHasHints
-                        ? "border border-violet-200 bg-white text-violet-800 hover:bg-violet-100"
-                        : "border border-violet-300 bg-violet-600 text-white hover:bg-violet-700"
+                        ? "border border-ai/40 bg-background text-ai hover:bg-ai/10"
+                        : "border border-ai bg-ai text-ai-foreground hover:bg-ai/90"
                     }`}
                   >
                     <span aria-hidden>✨</span>
@@ -538,12 +538,12 @@ export function ServiceOfferingDetailDrawer({
                   {aiError}
                 </p>
               )}
-              <p className="text-[11px] leading-snug text-violet-900/85">
+              <p className="text-[11px] leading-snug text-muted-foreground">
                 List a few short example phrases your patients might actually send, one per line. These are the words
                 the assistant looks for when routing a chat to this service. Not shown in patient fee messages. Never
                 put patient names or PHI here.
               </p>
-              <p className="text-[11px] leading-snug text-violet-900/80">
+              <p className="text-[11px] leading-snug text-muted-foreground">
                 Matching runs in two steps: the system first checks if a patient&apos;s message overlaps with your
                 example phrases (fast). If that isn&apos;t enough to pick a service confidently, the assistant uses
                 your full service list and these phrases together in a second step — so the more natural wording you
@@ -568,7 +568,7 @@ export function ServiceOfferingDetailDrawer({
                   maxLength={800}
                   wrap="soft"
                   placeholder="e.g. First-time chest pain — suggest emergency; acute injury — in-person."
-                  className="mt-0.5 w-full resize-y rounded-md border border-violet-200/80 bg-white px-2 py-1.5 text-sm leading-snug"
+                  className="mt-0.5 w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm leading-snug"
                 />
               </div>
 
@@ -1056,7 +1056,7 @@ function AiSuggestionDiffModal({
             type="button"
             onClick={() => onApplyPartial(buildPartialPatch())}
             disabled={!anyChange}
-            className="rounded-md border border-violet-300 bg-white px-3 py-1.5 text-xs font-semibold text-violet-800 hover:bg-violet-50 disabled:opacity-50"
+            className="rounded-md border border-primary/40 bg-background px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary/10 disabled:opacity-50"
           >
             Apply selected
           </button>
@@ -1064,7 +1064,7 @@ function AiSuggestionDiffModal({
             type="button"
             onClick={onApplyAll}
             disabled={!anyChange}
-            className="rounded-md bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-violet-700 disabled:opacity-50"
+            className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-sm hover:bg-primary/90 disabled:opacity-50"
           >
             Apply all
           </button>
@@ -1150,15 +1150,15 @@ function ExamplePhrasesField({
           "sugar going up\n" +
           "BP medicine refill"
         }
-        className="mt-0.5 w-full resize-y rounded-md border border-violet-200/80 bg-white px-2 py-1.5 text-sm leading-snug"
+        className="mt-0.5 w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm leading-snug"
         data-testid="drawer-example-phrases-input"
       />
-      <div className="mt-1 flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-violet-900/80">
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-muted-foreground">
         <span>
           {phrases.length} phrase{phrases.length === 1 ? "" : "s"}
           {hitCap ? " (max reached)" : remaining <= 5 ? ` · ${remaining} left` : ""}
         </span>
-        <span className="text-violet-900/60">Patients&apos; words work better than clinical jargon.</span>
+        <span>Patients&apos; words work better than clinical jargon.</span>
       </div>
       {phrases.length > 0 && (
         <ul
@@ -1169,7 +1169,7 @@ function ExamplePhrasesField({
           {phrases.map((p, i) => (
             <li
               key={`${i}-${p}`}
-              className="inline-flex items-center gap-1 rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] text-violet-900"
+              className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] text-foreground"
             >
               <span className="max-w-[18ch] truncate" title={p}>
                 {p}
@@ -1178,7 +1178,7 @@ function ExamplePhrasesField({
                 type="button"
                 onClick={() => handleRemoveChip(i)}
                 aria-label={`Remove example phrase: ${p}`}
-                className="rounded text-violet-700 hover:text-violet-900 focus:outline-none focus:ring-1 focus:ring-violet-500"
+                className="rounded text-muted-foreground hover:text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
               >
                 ×
               </button>
@@ -1218,7 +1218,7 @@ function DiffRow({
             type="checkbox"
             checked={keepSuggestion}
             onChange={onToggle}
-            className="h-3.5 w-3.5 rounded border-gray-300 text-violet-600 focus:ring-violet-500"
+            className="h-3.5 w-3.5 rounded border-input text-primary focus:ring-primary"
           />
           Apply this field
         </label>
@@ -1228,8 +1228,8 @@ function DiffRow({
           <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Current</p>
           <p className="mt-0.5 whitespace-pre-wrap break-words">{currentText}</p>
         </div>
-        <div className="rounded border border-violet-200 bg-violet-50/60 px-2 py-1.5 text-[11px] leading-snug text-violet-900">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-violet-700">AI suggested</p>
+        <div className="rounded border border-ai/40 bg-ai/10 px-2 py-1.5 text-[11px] leading-snug text-foreground">
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-ai">AI suggested</p>
           <p className="mt-0.5 whitespace-pre-wrap break-words">{suggestedText || "(empty)"}</p>
         </div>
       </div>

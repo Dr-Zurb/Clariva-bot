@@ -77,8 +77,8 @@ export function GettingStartedClient({ token }: GettingStartedClientProps) {
         </h2>
         <p className="mt-2 text-sm text-muted-foreground">
           {onboarding.data.instagramConnected
-            ? "You’re verified, Instagram is connected, and practice basics are in place. Patients can book through Halo Aid."
-            : "You’re verified and practice basics are in place. Patients can book through Halo Aid."}
+            ? "You’re verified, Instagram is connected, and practice basics are in place. Patients can book through Axolem."
+            : "You’re verified and practice basics are in place. Patients can book through Axolem."}
         </p>
         <Button asChild className="mt-5">
           <Link href="/dashboard">

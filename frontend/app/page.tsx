@@ -8,11 +8,11 @@ import { MarketingFooter } from "@/components/marketing/MarketingFooter";
 import { MarketingNav } from "@/components/marketing/MarketingNav";
 import { TrustAndPrice } from "@/components/marketing/TrustAndPrice";
 
-const TITLE = "Halo Aid — Doc, we're with you on your social media journey";
+const TITLE = "Axolem — Doc, we're with you on your social media journey";
 const DESCRIPTION =
   "Helping you with the content, the booking, the consult, the record, and the analysis. The complete flow in one place.";
 
-// `title.absolute` keeps the landing title clean (no "· Halo Aid" template
+// `title.absolute` keeps the landing title clean (no "· Axolem" template
 // suffix) since the headline already leads with the brand name.
 export const metadata: Metadata = {
   title: { absolute: TITLE },
@@ -21,14 +21,14 @@ export const metadata: Metadata = {
     title: TITLE,
     description: DESCRIPTION,
     type: "website",
-    siteName: "Halo Aid",
-    images: [{ url: "/brand/halo-og.svg", width: 1200, height: 630 }],
+    siteName: "Axolem",
+    images: [{ url: "/brand/axolem/logo-light-1200w.png", width: 1200, height: 465 }],
   },
   twitter: {
     card: "summary_large_image",
     title: TITLE,
     description: DESCRIPTION,
-    images: ["/brand/halo-og.svg"],
+    images: ["/brand/axolem/logo-light-1200w.png"],
   },
 };
 

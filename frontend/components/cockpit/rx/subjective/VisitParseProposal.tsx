@@ -279,10 +279,10 @@ export function VisitParseProposal({
     <div
       role="status"
       aria-live="polite"
-      className="rounded-md border border-primary/30 bg-primary/5 p-2 text-sm"
+      className="rounded-md border border-ai/40 bg-ai/10 p-2 text-sm"
     >
       <div className="flex items-center gap-1.5">
-        <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
+        <Sparkles className="h-3.5 w-3.5 shrink-0 text-ai" aria-hidden />
         <span className="flex-1 text-xs font-medium text-foreground">
           {status === "loading"
             ? "Reading this visit…"

@@ -1,4 +1,3 @@
-import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
@@ -10,7 +9,7 @@ interface AuthShellProps {
 
 /**
  * Shared chrome for `/login` and `/signup` (halo-aid-auth batch).
- * Mist wash + Halo Aid mark; content sits in a single centered surface.
+ * Mist wash + Axolem mark; content sits in a single centered surface.
  */
 export function AuthShell({ children, footer }: AuthShellProps) {
   return (
@@ -31,15 +30,14 @@ export function AuthShell({ children, footer }: AuthShellProps) {
       <Link
         href="/"
         className="mb-8 flex items-center gap-2.5"
-        aria-label="Halo Aid home"
+        aria-label="Axolem home"
       >
-        <Image
-          src="/brand/halo-logo.svg"
-          alt="Halo Aid"
-          width={141}
-          height={32}
-          priority
-          className="h-8 w-auto"
+        <img
+          src="/brand/axolem/logo-light.svg"
+          alt="Axolem"
+          width={312}
+          height={121}
+          className="h-14 w-auto"
         />
       </Link>
 

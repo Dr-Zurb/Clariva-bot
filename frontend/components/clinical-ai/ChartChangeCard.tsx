@@ -114,7 +114,7 @@ export function ChartChangeCard({
 
   const rows = ordered(changes.items);
   return (
-    <div className="mt-2 rounded-xl border border-border bg-background p-3 text-sm" data-testid="chart-change-card">
+    <div className="mt-2 rounded-xl border border-ai/40 bg-ai/10 p-3 text-sm" data-testid="chart-change-card">
       <p className="font-medium text-foreground">{rows.length === 1 ? "1 change" : `${rows.length} changes`}</p>
       {changes.notice ? (
         <p role="status" className="mt-1 text-foreground">

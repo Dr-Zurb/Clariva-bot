@@ -15,7 +15,7 @@ import {
 
 /**
  * Settings → Payments (P2b). Doctor-owned Razorpay only.
- * Money never touches Halo Aid.
+ * Money never touches Axolem.
  */
 export default function PaymentsSettingsPage() {
   const { token, isLoading } = useSessionAccessToken();
@@ -102,7 +102,7 @@ export default function PaymentsSettingsPage() {
   return (
     <SettingsPageShell
       title="Payments"
-      description="Patients who pay when they book show up. Connect your own Razorpay account and we will send the payment link automatically. The money goes straight to you — it never touches Halo Aid."
+      description="Patients who pay when they book show up. Connect your own Razorpay account and we will send the payment link automatically. The money goes straight to you — it never touches Axolem."
       saveError={error}
     >
       <div className="mt-6 space-y-6">
@@ -150,7 +150,7 @@ export default function PaymentsSettingsPage() {
                 autoComplete="new-password"
               />
               <p className="mt-1 text-xs text-muted-foreground">
-                Razorpay Dashboard → Webhooks. Point the URL at Halo Aid, then
+                Razorpay Dashboard → Webhooks. Point the URL at Axolem, then
                 paste the signing secret here. Needed for prepaid so we can
                 confirm the patient paid.
               </p>

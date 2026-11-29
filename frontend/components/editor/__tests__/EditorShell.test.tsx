@@ -18,7 +18,7 @@ describe("EditorShell", () => {
         <p>Page</p>
       </EditorShell>
     );
-    expect(screen.getByRole("link", { name: "Halo Aid editor home" }).getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: "Axolem editor home" }).getAttribute("href")).toBe(
       "/editor"
     );
     expect(screen.getByText("Editor")).toBeTruthy();

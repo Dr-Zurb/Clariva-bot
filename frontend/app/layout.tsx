@@ -24,27 +24,31 @@ export const metadata: Metadata = {
     ? new URL(process.env.NEXT_PUBLIC_APP_URL)
     : undefined,
   title: {
-    default: "Halo Aid",
-    template: "%s · Halo Aid",
+    default: "Axolem",
+    template: "%s · Axolem",
   },
   description: "Social media assistance for doctors.",
-  applicationName: "Halo Aid",
+  applicationName: "Axolem",
   manifest: "/manifest.json",
   icons: {
-    icon: [{ url: "/icon-halo.svg", type: "image/svg+xml" }],
-    shortcut: "/icon-halo.svg",
-    apple: "/icon-halo.svg",
+    icon: [
+      { url: "/brand/axolem/favicon.svg", type: "image/svg+xml" },
+      { url: "/brand/axolem/favicon-32.png", sizes: "32x32", type: "image/png" },
+      { url: "/brand/axolem/favicon-16.png", sizes: "16x16", type: "image/png" },
+    ],
+    shortcut: "/favicon.ico",
+    apple: "/brand/axolem/app-icon-dark-180.png",
   },
   openGraph: {
-    title: "Halo Aid",
+    title: "Axolem",
     description: "Social media assistance for doctors.",
     type: "website",
-    siteName: "Halo Aid",
-    images: [{ url: "/brand/og.svg", width: 1200, height: 630 }],
+    siteName: "Axolem",
+    images: [{ url: "/brand/axolem/logo-light-1200w.png", width: 1200, height: 465 }],
   },
   twitter: {
     card: "summary_large_image",
-    images: ["/brand/og.svg"],
+    images: ["/brand/axolem/logo-light-1200w.png"],
   },
 };
 

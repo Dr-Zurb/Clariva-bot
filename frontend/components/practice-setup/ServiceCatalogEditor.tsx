@@ -190,15 +190,15 @@ export function ServiceCatalogEditor({
     <div className="space-y-4">
       {showStarterPanel && (
         <div
-          className="rounded-lg border border-violet-200 bg-gradient-to-br from-violet-50 to-blue-50 p-4"
+          className="rounded-lg border border-ai/40 bg-ai/10 p-4"
           aria-live="polite"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
-              <h3 className="text-sm font-semibold text-violet-950">
+              <h3 className="text-sm font-semibold text-ai">
                 Want AI to set up your service catalog?
               </h3>
-              <p className="mt-1 text-xs leading-snug text-violet-900/85">
+              <p className="mt-1 text-xs leading-snug text-foreground">
                 We&apos;ll suggest 3&ndash;5 service cards typical for your specialty and region&mdash;along
                 with matching hints, scope, and prices&mdash;all as a draft you can edit before saving.
                 Nothing is saved until you click <span className="font-medium">Save</span>.
@@ -209,7 +209,7 @@ export function ServiceCatalogEditor({
                 </p>
               )}
               {starterWarnings.length > 0 && (
-                <ul className="mt-2 space-y-1 text-[11px] text-violet-900/85">
+                <ul className="mt-2 space-y-1 text-[11px] text-ai">
                   {starterWarnings.map((w, i) => (
                     <li key={i}>• {describeAiSuggestWarning(w)}</li>
                   ))}
@@ -221,7 +221,7 @@ export function ServiceCatalogEditor({
                 type="button"
                 onClick={generateStarterCatalog}
                 disabled={starterLoading}
-                className="rounded-md border border-violet-300 bg-violet-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-violet-700 focus:outline-none focus:ring-2 focus:ring-violet-500 disabled:opacity-60"
+                className="rounded-md border border-ai bg-ai px-3 py-1.5 text-sm font-semibold text-ai-foreground shadow-sm hover:bg-ai/90 focus:outline-none focus:ring-2 focus:ring-ai disabled:opacity-60"
               >
                 {starterLoading ? "Generating…" : "Generate starter catalog"}
               </button>
@@ -374,7 +374,7 @@ export function ServiceCatalogEditor({
                       <span className="truncate text-sm font-medium text-gray-900">{displayTitle}</span>
                       {hasMatcherHints(s) && (
                         <span
-                          className="shrink-0 rounded bg-violet-100 px-1.5 py-0 text-[10px] font-medium text-violet-800"
+                          className="shrink-0 rounded bg-muted px-1.5 py-0 text-[10px] font-medium text-muted-foreground"
                           title="Matching hints filled in"
                         >
                           Hints

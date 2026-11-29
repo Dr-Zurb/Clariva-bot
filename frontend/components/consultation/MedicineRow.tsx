@@ -255,7 +255,7 @@ function MedicineRowSummary({
                 e.stopPropagation();
                 onRefine(index);
               }}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-ai/15 hover:text-ai focus-visible:text-ai focus-visible:ring-2 focus-visible:ring-ai"
               aria-label={`Refine medicine ${index + 1} with AI`}
             >
               <Sparkles className="h-3.5 w-3.5" aria-hidden />
@@ -849,7 +849,7 @@ export default function MedicineRow({
                 title="Refine with AI"
                 onClick={() => onRefine(index)}
                 disabled={rowDisabled}
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted/60 hover:text-foreground disabled:opacity-50"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-ai/15 hover:text-ai focus-visible:text-ai focus-visible:ring-2 focus-visible:ring-ai disabled:opacity-50"
                 aria-label={`Refine medicine ${index + 1} with AI`}
               >
                 <Sparkles className="h-3.5 w-3.5" aria-hidden />
@@ -929,7 +929,7 @@ export default function MedicineRow({
                     title="Refine with AI"
                     onClick={() => onRefine(index)}
                     disabled={rowDisabled}
-                    className="h-8 w-8 rounded p-1 text-muted-foreground hover:bg-muted/60 hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+                    className="h-8 w-8 rounded p-1 text-muted-foreground hover:bg-ai/15 hover:text-ai focus:text-ai focus:outline-none focus:ring-2 focus:ring-ai disabled:opacity-50"
                     aria-label={`Refine medicine ${index + 1} with AI`}
                   >
                     <Sparkles className="mx-auto h-3.5 w-3.5" aria-hidden />

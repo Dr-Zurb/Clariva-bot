@@ -105,7 +105,7 @@ export function VerificationBanner({ token }: VerificationBannerProps) {
             : "Verify you’re a licensed doctor"}
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Halo Aid is for licensed doctors only. Confirm your registration to go
+          Axolem is for licensed doctors only. Confirm your registration to go
           patient-facing.
         </p>
         <Button asChild size="sm" className="mt-3">

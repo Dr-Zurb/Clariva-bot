@@ -74,7 +74,7 @@ export default function InstagramConnect({ token }: InstagramConnectProps) {
       const errParam = params.get("error");
       const errMsg =
         errParam === "page_already_linked"
-          ? "This Instagram account is already linked to another Halo Aid account."
+          ? "This Instagram account is already linked to another Axolem account."
           : errParam === "no_pages"
             ? "Could not find an Instagram professional account. Switch to a Business or Creator account, then try again."
             :         errParam === "doctor_not_verified"
@@ -124,7 +124,7 @@ export default function InstagramConnect({ token }: InstagramConnectProps) {
 
   const handleDisconnect = async () => {
     const confirmed = window.confirm(
-      "Disconnect Instagram? Posting from Halo Aid will stop until you connect again."
+      "Disconnect Instagram? Posting from Axolem will stop until you connect again."
     );
     if (!confirmed) return;
     if (!token) {

@@ -2,8 +2,8 @@ import { LegalShell } from "@/components/legal/LegalShell";
 import Link from "next/link";
 
 export const metadata = {
-  title: "Terms of Service | Halo Aid",
-  description: "Terms of Service for Halo Aid",
+  title: "Terms of Service",
+  description: "Terms of Service for Axolem",
 };
 
 export default function TermsPage() {
@@ -20,7 +20,7 @@ export default function TermsPage() {
             1. Who we are, and who these terms are for
           </h2>
           <p>
-            Halo Aid is operated by <strong className="text-foreground">HALO AID
+            Axolem is operated by <strong className="text-foreground">HALO AID
             PRIVATE LIMITED</strong> (CIN U62090PB2026PTC069487), Gali No. 10, Shiv
             Nagar, Batala, Gurdaspur - 143505, Punjab, India.
           </p>
@@ -29,7 +29,7 @@ export default function TermsPage() {
             <strong className="text-foreground">patients</strong> who book, message,
             or attend a consultation. Sections 6 and 7 apply to{" "}
             <strong className="text-foreground">healthcare practices</strong> —
-            doctors, clinics, and their staff — who use Halo Aid to run their
+            doctors, clinics, and their staff — who use Axolem to run their
             practice. Sections 8 onward apply to everyone.
           </p>
           <p>
@@ -46,10 +46,10 @@ export default function TermsPage() {
 
         <section className="space-y-3">
           <h2 className="text-lg font-semibold text-foreground">
-            2. Halo Aid is software, not a doctor
+            2. Axolem is software, not a doctor
           </h2>
           <p>
-            Halo Aid provides software. It does not practise medicine. The
+            Axolem provides software. It does not practise medicine. The
             Registered Medical Practitioner you consult is solely responsible for
             every clinical decision, diagnosis, and prescription. Nothing produced by
             the automated assistant is medical advice. It does not diagnose, and it
@@ -68,7 +68,7 @@ export default function TermsPage() {
             3. Your appointment is with the practice
           </h2>
           <p>
-            When you book through Halo Aid, your appointment and your course of care
+            When you book through Axolem, your appointment and your course of care
             are with the healthcare practice, not with us. The practice sets its own
             availability, fees, and clinical policies. We pass messages, hold the
             booking, and store the records on the practice&apos;s behalf.
@@ -84,7 +84,7 @@ export default function TermsPage() {
         <section className="space-y-3">
           <h2 className="text-lg font-semibold text-foreground">4. Payments</h2>
           <p>
-            You pay the practice, not Halo Aid. We are never the merchant of record
+            You pay the practice, not Axolem. We are never the merchant of record
             for a consultation fee and we never take a cut of what you pay your
             doctor. Where a practice has connected a payment gateway, we may create
             the payment link and, on that practice&apos;s instruction, initiate a
@@ -118,7 +118,7 @@ export default function TermsPage() {
           <h2 className="text-lg font-semibold text-foreground">
             6. For healthcare practices
           </h2>
-          <p>By using Halo Aid to run your practice, you confirm that:</p>
+          <p>By using Axolem to run your practice, you confirm that:</p>
           <ul className="list-disc space-y-1 pl-6">
             <li>
               You are a Registered Medical Practitioner, or you are authorised to act
@@ -186,7 +186,7 @@ export default function TermsPage() {
             For a healthcare practice, our total liability is capped at the fees you
             paid us in the three months before the claim. For a patient, who pays the
             practice rather than us, our liability is limited to any amount you paid
-            Halo Aid directly, if any.
+            Axolem directly, if any.
           </p>
           <p>
             Neither side is liable for indirect or consequential loss. Nothing here

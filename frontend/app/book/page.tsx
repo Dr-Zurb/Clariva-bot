@@ -988,7 +988,7 @@ function BookPageContent({ slug }: { slug?: string }) {
               ) : null}
             </div>
             <p className="text-xs text-gray-500">
-              If you pay online, the money goes to this clinic — not Halo Aid.
+              If you pay online, the money goes to this clinic — not Axolem.
               Doctor cancellations, emergencies, and platform failures are
               refunded in full. A missed visit is not refunded.
             </p>

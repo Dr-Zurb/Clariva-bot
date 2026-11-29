@@ -253,7 +253,7 @@ export default function ModalityUpgradeRequestModal(
       );
       return;
     }
-    const displayName = "Halo Aid";
+    const displayName = "Axolem";
     const description = `Upgrade consult to ${capitalize(targetModality)}`;
     void openCheckout({
       keyId,

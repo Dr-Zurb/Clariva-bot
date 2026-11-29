@@ -962,7 +962,7 @@ export function ChartMedicationCard({
               type="button"
               disabled={busy || aiStatus === "loading" || !row.drug_name.trim()}
               onClick={handleRefine}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-primary/10 hover:text-primary disabled:opacity-40"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-ai/15 hover:text-ai focus-visible:text-ai focus-visible:ring-2 focus-visible:ring-ai disabled:opacity-40"
               aria-label="Read this line with AI"
               title="Read this line with AI"
               data-testid={`${testIdPrefix}-ai-refine`}

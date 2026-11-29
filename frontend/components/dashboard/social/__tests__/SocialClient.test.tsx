@@ -1060,7 +1060,7 @@ describe("Social shell", () => {
     fireEvent.click(screen.getByLabelText("Minute"));
     fireEvent.click(screen.getByRole("option", { name: "00" }));
     const clock = when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-    expect(screen.getByText(new RegExp(`Halo Aid publishes this on .+${clock.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`Axolem publishes this on .+${clock.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`))).toBeInTheDocument();
     listMock.mockResolvedValue([timed]);
     fireEvent.click(screen.getByRole("button", { name: "Schedule" }));
     await waitFor(() => {
@@ -1301,7 +1301,7 @@ describe("Social shell", () => {
     expect(within(place).getByRole("button", { name: "Publish now" })).toBeInTheDocument();
     expect(within(place).queryByLabelText("Reminder message")).not.toBeInTheDocument();
     expect(within(place).getByText(/Skip the date and time above. This card goes out at this minute/)).toBeInTheDocument();
-    expect(within(place).getByText("Halo Aid publishes this to your Instagram at the time you set.")).toBeInTheDocument();
+    expect(within(place).getByText("Axolem publishes this to your Instagram at the time you set.")).toBeInTheDocument();
     const copyList = within(place).getByRole("region", { name: "Copy into Instagram" });
     expect(copyList).toHaveTextContent("Clinic");
     fireEvent.click(within(place).getByRole("button", { name: "I'll publish it" }));
@@ -1310,7 +1310,7 @@ describe("Social shell", () => {
     expect(within(place).getByText(/Mark it once it is on Instagram/)).toBeInTheDocument();
     expect(within(place).getByText("You publish this. The time is a reminder.")).toBeInTheDocument();
     expect(within(place).getByLabelText("Reminder message")).toBeInTheDocument();
-    expect(within(place).queryByText("Halo Aid publishes this to your Instagram at the time you set.")).not.toBeInTheDocument();
+    expect(within(place).queryByText("Axolem publishes this to your Instagram at the time you set.")).not.toBeInTheDocument();
     expect(within(place).getByRole("region", { name: "Copy into Instagram" })).toHaveTextContent("Clinic");
   });
 
@@ -2055,7 +2055,7 @@ describe("Social shell", () => {
     expect(screen.getByRole("heading", { name: "Schedule" })).toBeInTheDocument();
     expect(screen.queryByText("OR")).not.toBeInTheDocument();
     expect(screen.getByText(/Skip the date and time above. This card goes out at this minute/)).toBeInTheDocument();
-    expect(screen.getByText(/Halo Aid publishes this on /)).toBeInTheDocument();
+    expect(screen.getByText(/Axolem publishes this on /)).toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "Card Fees" })).not.toHaveTextContent("Not scheduled");
     expect(screen.getByRole("button", { name: "Publish now" })).toBeInTheDocument();
     expect(screen.queryByText("Already posted?")).not.toBeInTheDocument();
@@ -2154,7 +2154,7 @@ describe("Social shell", () => {
     fireEvent.click(screen.getByRole("button", { name: "Publish now" }));
 
     expect(
-      await screen.findByText("Instagram did not take it. Halo Aid tries again in 15 minutes.", undefined, {
+      await screen.findByText("Instagram did not take it. Axolem tries again in 15 minutes.", undefined, {
         timeout: 4000,
       })
     ).toBeInTheDocument();

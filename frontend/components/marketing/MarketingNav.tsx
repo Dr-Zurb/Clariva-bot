@@ -1,4 +1,3 @@
-import Image from "next/image";
 import Link from "next/link";
 import { Menu } from "lucide-react";
 
@@ -13,7 +12,7 @@ import {
 } from "./constants";
 
 /**
- * Public marketing top bar. Sticky + translucent, with the Halo Aid logo,
+ * Public marketing top bar. Sticky + translucent, with the Axolem logo,
  * in-page anchor links, and Sign in / Get started CTAs. The mobile menu is a
  * JS-free `<details>` disclosure so the whole nav stays a Server Component.
  *
@@ -30,14 +29,13 @@ export function MarketingNav({
         aria-label="Primary"
         className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6"
       >
-        <Link href="/" aria-label="Halo Aid home" className="flex items-center">
-          <Image
-            src="/brand/halo-logo.svg"
-            alt="Halo Aid"
-            width={141}
-            height={32}
-            priority
-            className="h-8 w-auto"
+        <Link href="/" aria-label="Axolem home" className="flex items-center">
+          <img
+            src="/brand/axolem/logo-light-navbar.svg"
+            alt="Axolem"
+            width={249}
+            height={68}
+            className="h-10 w-auto"
           />
         </Link>
 

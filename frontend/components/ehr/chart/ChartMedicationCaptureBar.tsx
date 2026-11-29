@@ -353,7 +353,7 @@ export function ChartMedicationCaptureBar({
           <button
             type="button"
             onClick={handleRefineClick}
-            className="flex shrink-0 items-center gap-1 rounded-md border border-primary/40 px-2 text-xs font-medium text-primary hover:bg-primary/10"
+            className="flex shrink-0 items-center gap-1 rounded-md border border-ai/40 bg-ai/10 px-2 text-xs font-medium text-ai hover:bg-ai/15"
             aria-label="Read this line with AI"
           >
             <Sparkles className="h-3.5 w-3.5" aria-hidden />

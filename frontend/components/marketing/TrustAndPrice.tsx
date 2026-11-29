@@ -18,7 +18,7 @@ const ROWS = [
   {
     icon: Wallet,
     title: "Patients pay into your own account.",
-    body: "Halo Aid is never in the middle and never takes a cut of your fee.",
+    body: "Axolem is never in the middle and never takes a cut of your fee.",
   },
 ] as const;
 

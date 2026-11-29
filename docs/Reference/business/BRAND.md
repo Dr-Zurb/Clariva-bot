@@ -1,6 +1,6 @@
 # Clariva — Brand Reference
 
-> **Last updated:** 2026-09-12  
+> **Last updated:** 2026-11-29  
 > **Owner:** Design / Product (promote to a named person when the team grows).  
 > This is the single source of truth for all visual and copy decisions in the dashboard. All new UI work should reference this doc before picking a colour, font size, or writing system copy.
 
@@ -30,14 +30,16 @@ All values are defined as CSS variables in `frontend/app/globals.css`. The Tailw
 | `--card-foreground` | `222 47% 11%` | Text on cards |
 | `--popover` | `0 0% 100%` | Dropdown / tooltip backgrounds |
 | `--popover-foreground` | `222 47% 11%` | Text in popovers |
-| `--primary` | `188 70% 30%` | Primary brand color — teal-700-ish. Buttons, links, active states. |
-| `--primary-foreground` | `0 0% 100%` | Text on primary surfaces (white) |
+| `--primary` | `223 79% 50%` | Royal blue `#1E56E0`. Buttons, links, the doctor's accept action. Dim: `223 70% 58%`. |
+| `--primary-foreground` | `0 0% 100%` | Text on primary surfaces (white). Dim: `222 47% 7%`. |
 | `--secondary` | `210 40% 96%` | Secondary button / tag background — slate-100 |
 | `--secondary-foreground` | `222 47% 11%` | Text on secondary surfaces |
 | `--muted` | `210 40% 96%` | Muted backgrounds (disabled fields, metadata areas) |
 | `--muted-foreground` | `215 16% 47%` | Muted text — slate-500 |
-| `--accent` | `38 92% 50%` | Amber-500 — "Sent" pill, completion register. Use sparingly. |
-| `--accent-foreground` | `24 10% 10%` | Dark text on accent |
+| `--accent` | `210 40% 96%` | Pale slate, same as `--secondary`. Hover and selected surfaces only. Dim: `217 33% 17%`. |
+| `--accent-foreground` | `222 47% 11%` | Text on accent, same as `--foreground`. Dim: `210 40% 98%`. |
+| `--ai` | `257 85% 55%` | Logo violet `#622BEE`. Means AI, and only AI. Dim: `257 90% 72%`. |
+| `--ai-foreground` | `0 0% 100%` | Text on a solid AI surface. Dim: `222 47% 7%`. |
 | `--destructive` | `0 72% 51%` | Error / destructive actions — rose-600 |
 | `--destructive-foreground` | `0 0% 100%` | White text on destructive |
 | `--success` | `142 71% 38%` | Positive outcome — emerald-600 |
@@ -48,12 +50,30 @@ All values are defined as CSS variables in `frontend/app/globals.css`. The Tailw
 | `--info-foreground` | `0 0% 100%` | White text on info |
 | `--border` | `214 32% 91%` | Default border — slate-200 |
 | `--input` | `214 32% 91%` | Input field border |
-| `--ring` | `188 70% 30%` | Focus ring — matches primary |
+| `--ring` | `223 79% 50%` | Focus ring — matches primary. Dim: `223 70% 58%`. |
 | `--radius` | `0.5rem` | Base border-radius (cascades to `lg / md / sm` via calc) |
 
-**Status colors** (`--success`, `--warning`, `--info`, `--destructive`) are used in chips and banners only. Never as full-page backgrounds.
+**Status colors** (`--success`, `--warning`, `--info`, `--destructive`) are used in chips and banners only. Never as full-page backgrounds. `--warning` stays amber. It is not the hover colour.
 
 **Dark mode:** The `.dark` block in `globals.css` is the dim palette. The profile menu switches light and dim, and the choice is kept in this browser under `clariva.theme`. Do not add per-component dark overrides — the `.dark` class owns the palette.
+
+## AI colour rule
+
+Violet means AI, and only AI.
+
+- Drafts and proposals use a pale AI tint, an AI border, and a text label.
+- Icon triggers in a dense clinical row stay muted until hover or keyboard focus.
+- Persistent AI entry points (the header Halo Sense button, Chart Sense, the medication Refine button) use the AI colour at rest.
+- The doctor's accept, apply, or add action stays primary blue.
+- Colour is never the only marker. A proposal still needs words.
+
+## Marketing colour
+
+The public pages use a separate `.halo` scope in `globals.css`. Do not rename those tokens.
+
+- Decorative gradient: cyan `#03BEF6` → royal blue → violet `#7C4AFB`.
+- Text on a gradient uses the deeper `.halo-gradient-text` (blue → indigo → violet). White body text must stay at or above 4.5:1.
+- Wordmark and marketing headings: navy `#0B1020`.
 
 ---
 
@@ -142,16 +162,15 @@ Write for a doctor who has 10 seconds. Prefer verbs over nouns. Drop filler. Res
 
 ## Brand assets
 
-Located in `frontend/public/brand/`. Referenced from `frontend/app/layout.tsx` metadata.
+Live files are in `frontend/public/brand/axolem/`. The source package is `Axolem/Brand Package/Axolem_Axial_Center_05/`. That package is a design reference, not legal clearance. Confirm the device and word mark with trademark screening before treating it as final.
 
-| File | Use | Status |
-|---|---|---|
-| `logo.svg` | Full horizontal lockup (C-pulse mark + "Clariva" wordmark). Header, marketing pages. | Placeholder — text wordmark in teal, pending final artwork from design. |
-| `logomark.svg` | Square mark only (C-pulse on teal square). Sidebar collapsed, tab favicon source. | Placeholder — same as above. |
-| `og.svg` / `og.png` | 1200×630 social preview image. Referenced in `<meta property="og:image">`. | V1 SVG placeholder. Export to PNG before launch for maximum Twitter/WhatsApp compatibility. |
-| `app/icon.svg` | Browser tab favicon, PWA icon source. Next 14 auto-generates `<link rel="icon">`. | Logomark on teal — V1 placeholder. |
-
-**When final artwork arrives:** replace files at the same paths. No code changes required — metadata and import paths are stable.
+| File | Use |
+|---|---|
+| `logo-light-navbar.svg` / `logo-dark-navbar.svg` | Dashboard, marketing nav, desk, admin, editor. Height only, width auto. |
+| `logo-light.svg` / `logo-dark.svg` | Sign-in and public clinic, where the page stays light. |
+| `symbol-colour.svg` | Compact mark. Same file on light and dark. |
+| `logo-light-1200w.png` | Social preview image. |
+| `favicon.svg`, `favicon-16.png`, `favicon-32.png`, `app-icon-dark-180.png`, `app-icon-dark-192.png`, `app-icon-dark-512.png` | Browser icon, Apple touch icon, manifest, call artwork. |
 
 ---
 
@@ -159,6 +178,7 @@ Located in `frontend/public/brand/`. Referenced from `frontend/app/layout.tsx` m
 
 | Date | Change | By |
 |---|---|---|
+| 2026-11-29 | Primary recorded as royal blue. Accent is the hover slate. AI violet added. Marketing gradient is cyan → blue → violet, with navy `#0B1020`. Assets point at Axial Center. | Agent (AXT-01) |
 | 2026-09-12 | Clinic opener is records / visits / Rx, not receptionist. | Agent (clinics pitch) |
 | 2026-09-12 | `/clinics` noted as the second public pitch. `/` stays creator-first. | Agent (clinic-path P1) |
 | 2026-09-12 | Public line set to "Turn your audience into your practice." Product name on this doc is Halo Aid. | Agent (marketing reposition) |

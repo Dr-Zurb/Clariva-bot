@@ -7,7 +7,7 @@ import { AdminShell } from "@/components/admin/AdminShell";
 import { QueryProvider } from "@/components/providers/QueryProvider";
 import { requireAdminAuth } from "@/lib/auth/server-user";
 
-export const metadata = { title: "Admin · Halo Aid" };
+export const metadata = { title: "Admin" };
 
 export default async function AdminLayout({
   children,

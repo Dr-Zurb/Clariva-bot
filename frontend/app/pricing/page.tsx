@@ -13,7 +13,7 @@ import {
 } from "@/components/marketing/constants";
 
 const TITLE =
-  "Halo Aid pricing — ₹999 a month covers the clinic, ₹49 a teleconsult, never more than ₹12,499";
+  "Axolem pricing — ₹999 a month covers the clinic, ₹49 a teleconsult, never more than ₹12,499";
 const DESCRIPTION =
   "₹999 a month covers every in-clinic visit and your first 20 teleconsults. ₹49 per teleconsult after that. The bill can never exceed ₹12,499.";
 
@@ -24,14 +24,14 @@ export const metadata: Metadata = {
     title: TITLE,
     description: DESCRIPTION,
     type: "website",
-    siteName: "Halo Aid",
-    images: [{ url: "/brand/halo-og.svg", width: 1200, height: 630 }],
+    siteName: "Axolem",
+    images: [{ url: "/brand/axolem/logo-light-1200w.png", width: 1200, height: 465 }],
   },
   twitter: {
     card: "summary_large_image",
     title: TITLE,
     description: DESCRIPTION,
-    images: ["/brand/halo-og.svg"],
+    images: ["/brand/axolem/logo-light-1200w.png"],
   },
 };
 

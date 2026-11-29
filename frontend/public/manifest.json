@@ -1,6 +1,6 @@
 {
-  "name": "Halo Aid",
-  "short_name": "Halo Aid",
+  "name": "Axolem",
+  "short_name": "Axolem",
   "description": "Turn your audience into your practice.",
   "start_url": "/",
   "scope": "/",
@@ -9,9 +9,25 @@
   "theme_color": "#ffffff",
   "icons": [
     {
-      "src": "/icon-halo.svg",
+      "src": "/brand/axolem/favicon.svg",
       "sizes": "any",
-      "type": "image/svg+xml",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/brand/axolem/favicon-32.png",
+      "sizes": "32x32",
+      "type": "image/png"
+    },
+    {
+      "src": "/brand/axolem/app-icon-dark-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/brand/axolem/app-icon-dark-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "any"
     }
   ],
@@ -52,7 +68,7 @@
       "short_name": "New idea",
       "description": "Save a thought for later",
       "url": "/c/idea",
-      "icons": [{ "src": "/icon-halo.svg", "sizes": "any", "type": "image/svg+xml" }]
+      "icons": [{ "src": "/brand/axolem/app-icon-dark-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

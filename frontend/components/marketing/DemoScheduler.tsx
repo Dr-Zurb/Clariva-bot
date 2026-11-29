@@ -19,8 +19,8 @@ export function DemoScheduler() {
       cal("ui", {
         theme: "light",
         cssVarsPerTheme: {
-          light: { "cal-brand": "#1E56E0" },
-          dark: { "cal-brand": "#2E9BFF" },
+          light: { "cal-brand": "#3159ED" },
+          dark: { "cal-brand": "#5678F0" },
         },
         hideEventTypeDetails: true,
       });
@@ -30,7 +30,7 @@ export function DemoScheduler() {
   return (
     <div
       className="min-h-[640px] w-full overflow-hidden rounded-2xl border border-black/5 bg-white shadow-sm"
-      aria-label="Schedule a Halo Aid demo"
+      aria-label="Schedule an Axolem demo"
     >
       <Cal
         namespace="halo-aid-demo"

@@ -1,4 +1,3 @@
-import Image from "next/image";
 import { Check } from "lucide-react";
 
 const ROWS = [
@@ -15,13 +14,12 @@ export function RecordMock() {
     <div className="grid items-start gap-3 sm:grid-cols-[minmax(0,1fr)_9.5rem]">
       <div className="rounded-xl border border-[hsl(var(--halo-navy))]/10 px-4 py-3">
         <div className="flex items-center gap-2">
-          <Image
-            src="/brand/halo-logomark.svg"
+          <img
+            src="/brand/axolem/symbol-colour.svg"
             alt=""
-            aria-hidden
-            width={24}
-            height={24}
-            className="h-6 w-6"
+            width={119}
+            height={119}
+            className="h-6 w-auto"
           />
           <p className="text-[13px] font-semibold text-[hsl(var(--halo-navy))]">
             Your clinic

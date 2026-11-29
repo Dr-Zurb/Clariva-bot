@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -171,21 +170,23 @@ export function DeskShell({
           <div className="flex items-center gap-2">
             <Link
               href={homeHref}
-              className="flex select-none items-center gap-2"
-              aria-label="Halo Aid staff home"
+              className="flex select-none items-center"
+              aria-label="Axolem staff home"
             >
-              <Image
-                src="/brand/halo-logomark.svg"
+              <img
+                src="/brand/axolem/logo-light-navbar.svg"
                 alt=""
-                width={28}
-                height={28}
-                className="h-7 w-7 shrink-0"
-                priority
-                aria-hidden
+                width={249}
+                height={68}
+                className="h-10 w-auto dark:hidden"
               />
-              <span className="hidden text-base font-semibold text-foreground sm:inline">
-                Halo Aid
-              </span>
+              <img
+                src="/brand/axolem/logo-dark-navbar.svg"
+                alt=""
+                width={249}
+                height={68}
+                className="hidden h-10 w-auto dark:block"
+              />
             </Link>
             <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
               Staff

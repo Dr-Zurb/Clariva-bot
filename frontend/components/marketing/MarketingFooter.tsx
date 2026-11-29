@@ -1,4 +1,3 @@
-import Image from "next/image";
 import Link from "next/link";
 
 const LEGAL_LINKS = [
@@ -14,13 +13,12 @@ export function MarketingFooter() {
     <footer className="border-t border-black/5 bg-white">
       <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-10 sm:px-6 md:flex-row md:items-center md:justify-between">
         <div className="flex items-center gap-3">
-          <Image
-            src="/brand/halo-logomark.svg"
+          <img
+            src="/brand/axolem/symbol-colour.svg"
             alt=""
-            width={28}
-            height={28}
-            aria-hidden
-            className="h-7 w-7"
+            width={119}
+            height={119}
+            className="h-7 w-auto"
           />
           <p className="text-sm text-[hsl(var(--halo-ink))]/60">
             Social media assistance for doctors — and the practice behind it.
@@ -61,7 +59,7 @@ export function MarketingFooter() {
               Report a security issue
             </a>
           </address>
-          <p>© 2026 Halo Aid. All rights reserved.</p>
+          <p>© 2026 Axolem. All rights reserved.</p>
         </div>
       </div>
     </footer>

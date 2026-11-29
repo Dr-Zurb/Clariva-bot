@@ -175,7 +175,7 @@ function ShareTargetPageInner() {
       <main className="flex min-h-[100dvh] items-center justify-center bg-gray-50 px-4">
         <StatusCard
           title="No active text consult to share to"
-          body="Open a consult first, then share photos or PDFs from your gallery. On Android, install Halo Aid as an app to see it in the share sheet."
+          body="Open a consult first, then share photos or PDFs from your gallery. On Android, install Axolem as an app to see it in the share sheet."
         >
           <IdeaChoice href={ideaHref} />
         </StatusCard>

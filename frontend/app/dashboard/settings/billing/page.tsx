@@ -49,7 +49,7 @@ export default function BillingSettingsPage() {
     return (
       <SettingsPageShell
         title="Billing"
-        description="Your Halo Aid subscription and this month’s completed consults."
+        description="Your Axolem subscription and this month’s completed consults."
         isLoading
       />
     );
@@ -59,7 +59,7 @@ export default function BillingSettingsPage() {
     return (
       <SettingsPageShell
         title="Billing"
-        description="Your Halo Aid subscription and this month’s completed consults."
+        description="Your Axolem subscription and this month’s completed consults."
         loadError={error ?? "Could not load billing"}
         onRetry={() => void load()}
       />
@@ -72,7 +72,7 @@ export default function BillingSettingsPage() {
   return (
     <SettingsPageShell
       title="Billing"
-      description="Halo Aid bills you on a monthly invoice. This is the count we will use — check it against your own records."
+      description="Axolem bills you on a monthly invoice. This is the count we will use — check it against your own records."
     >
       <div className="mt-6 space-y-6">
         {data.capReachedCopy ? (

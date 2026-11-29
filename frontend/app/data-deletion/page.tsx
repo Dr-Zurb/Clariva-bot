@@ -3,8 +3,8 @@ import { DataDeletionClient } from "./DataDeletionClient";
 import { MetaCallbackStatus } from "./MetaCallbackStatus";
 
 export const metadata = {
-  title: "Data Deletion Request | Halo Aid",
-  description: "How to request deletion of your data from Halo Aid",
+  title: "Data Deletion Request",
+  description: "How to request deletion of your data from Axolem",
 };
 
 /**

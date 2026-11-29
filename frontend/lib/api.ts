@@ -142,7 +142,7 @@ async function request<T>(
       );
     if (isNetworkFailure) {
       throw new Error(
-        "Could not reach the Halo Aid API. Check that the backend is running (npm run dev in backend/) and that NEXT_PUBLIC_API_URL matches your setup."
+        "Could not reach the Axolem API. Check that the backend is running (npm run dev in backend/) and that NEXT_PUBLIC_API_URL matches your setup."
       );
     }
     throw err;
@@ -165,7 +165,7 @@ async function request<T>(
       const trimmed = text.trimStart();
       if (trimmed.startsWith("<") || trimmed.startsWith("<!")) {
         message =
-          "The dashboard could not reach the Halo Aid API (received HTML instead of JSON). Set NEXT_PUBLIC_API_URL in your deployment to your backend origin (e.g. https://your-api.onrender.com), with no trailing slash.";
+          "The dashboard could not reach the Axolem API (received HTML instead of JSON). Set NEXT_PUBLIC_API_URL in your deployment to your backend origin (e.g. https://your-api.onrender.com), with no trailing slash.";
       }
     }
     const err = new Error(message) as Error & {

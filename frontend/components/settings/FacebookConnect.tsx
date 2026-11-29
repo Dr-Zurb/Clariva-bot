@@ -75,7 +75,7 @@ export default function FacebookConnect({ token }: FacebookConnectProps) {
       const errParam = params.get("error");
       const errMsg =
         errParam === "page_already_linked"
-          ? "This Facebook Page is already linked to another Halo Aid account."
+          ? "This Facebook Page is already linked to another Axolem account."
           : errParam === "no_pages"
             ? "Could not find a Facebook Page you manage. Create or select a Page, then try again."
             : errParam === "doctor_not_verified"

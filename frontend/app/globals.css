@@ -10,12 +10,14 @@
  * (`bg-blue-600`, etc.) keep working because we only EXTEND the default
  * Tailwind palette.
  *
- * Default palette (UI-D3 2026-05-05, primary rebranded 2026-07-21 · halo-aid-blue-theme):
- *   - Primary  : Halo Aid royal blue  (HSL 223 79% 50% ≈ #1E56E0)
- *   - Accent   : amber-500 family     (HSL 38 92% 50%) — completion / "Sent"
+ * Default palette (UI-D3 2026-05-05, primary 2026-07-21, Axolem 2026-11-29):
+ *   - Primary  : royal blue           (HSL 223 79% 50% ≈ #1E56E0)
+ *   - Accent   : pale slate            (same as --secondary) — hover / selected
+ *   - AI       : logo violet           (HSL 257 85% 55% ≈ #622BEE) — AI only
  *   - Neutrals : slate ramp
  *   - Status   : emerald (success) / amber (warning) / rose (destructive)
  *                / sky (info)
+ * Marketing gradient: cyan → royal blue → violet. Wordmark navy #0B1020.
  *
  * `.dark` is the dim palette. The profile menu toggles that class.
  * Do not add per-component dark overrides.
@@ -32,10 +34,12 @@
     --popover-foreground: 222 47% 11%;
 
     /* Brand */
-    --primary: 223 79% 50%; /* Halo Aid royal — #1E56E0 */
+    --primary: 223 79% 50%; /* royal blue — #1E56E0 */
     --primary-foreground: 0 0% 100%;
-    --accent: 38 92% 50%; /* amber-500 — completion / "Sent" */
-    --accent-foreground: 24 10% 10%;
+    --accent: 210 40% 96%; /* same pale slate as --secondary — hover / selected */
+    --accent-foreground: 222 47% 11%;
+    --ai: 257 85% 55%; /* logo violet — #622BEE. Means AI, and only AI. */
+    --ai-foreground: 0 0% 100%;
 
     /* Neutrals */
     --secondary: 210 40% 96%; /* slate-100 */
@@ -82,10 +86,12 @@
     --popover: 222 47% 9%;
     --popover-foreground: 210 40% 98%;
 
-    --primary: 223 70% 58%; /* lighter Halo blue for dim surfaces */
+    --primary: 223 70% 58%; /* lighter royal blue for dim surfaces */
     --primary-foreground: 222 47% 7%;
-    --accent: 38 92% 55%;
-    --accent-foreground: 24 10% 10%;
+    --accent: 217 33% 17%; /* same slate as dim --secondary */
+    --accent-foreground: 210 40% 98%;
+    --ai: 257 90% 72%;
+    --ai-foreground: 222 47% 7%;
 
     --secondary: 217 33% 17%;
     --secondary-foreground: 210 40% 98%;
@@ -161,8 +167,10 @@
  * ========================================================================== */
 .halo {
   --halo-blue: 223 79% 50%; /* #1E56E0 royal — primary CTA / links / mark */
-  --halo-sky: 210 100% 59%; /* #2E9BFF sky — gradient end / accent */
-  --halo-navy: 220 76% 24%; /* #0F2E6E navy — headings / wordmark */
+  --halo-sky: 210 100% 59%; /* #2E9BFF sky — kept for existing washes */
+  --halo-cyan: 194 98% 49%; /* #03BEF6 — logo gradient start */
+  --halo-violet: 257 96% 64%; /* #7C4AFB — logo gradient end */
+  --halo-navy: 226 48% 8.4%; /* #0B1020 wordmark navy */
   --halo-ink: 222 47% 11%; /* body text (matches --foreground) */
   --halo-mist: 214 100% 97%; /* very light blue section wash */
   --halo-wash: 214 100% 94%; /* solid pale block behind product windows */
@@ -171,8 +179,19 @@
 .halo-gradient {
   background-image: linear-gradient(
     135deg,
+    hsl(var(--halo-cyan)),
     hsl(var(--halo-blue)),
-    hsl(var(--halo-sky))
+    hsl(var(--halo-violet))
+  );
+}
+
+/* Deeper stops so white text stays readable. The light cyan end does not. */
+.halo-gradient-text {
+  background-image: linear-gradient(
+    135deg,
+    hsl(223 79% 36%),
+    hsl(240 62% 40%),
+    hsl(257 62% 36%)
   );
 }
 
@@ -185,13 +204,18 @@
   bottom: -16rem;
   left: -20rem;
   pointer-events: none;
-  background-image: radial-gradient(
-    50rem 20rem at 50% 62%,
-    hsl(var(--halo-sky) / 0.2) 0%,
-    hsl(var(--halo-sky) / 0.17) 58%,
-    hsl(var(--halo-sky) / 0.07) 74%,
-    transparent 88%
-  );
+  background-image:
+    radial-gradient(
+      50rem 20rem at 42% 62%,
+      hsl(var(--halo-sky) / 0.18) 0%,
+      hsl(var(--halo-sky) / 0.08) 58%,
+      transparent 78%
+    ),
+    radial-gradient(
+      36rem 16rem at 78% 48%,
+      hsl(var(--halo-violet) / 0.1) 0%,
+      transparent 72%
+    );
   filter: blur(16px);
 }
 

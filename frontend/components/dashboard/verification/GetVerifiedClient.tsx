@@ -167,7 +167,7 @@ export function GetVerifiedClient({ token }: GetVerifiedClientProps) {
         </h2>
         <p className="mt-2 text-sm text-muted-foreground">
           Your medical registration has been confirmed. You can go patient-facing
-          on Halo Aid.
+          on Axolem.
         </p>
       </div>
     );
@@ -291,7 +291,7 @@ export function GetVerifiedClient({ token }: GetVerifiedClientProps) {
             onChange={(e) => setCertificate(e.target.files?.[0] ?? null)}
           />
           <p className="text-xs text-muted-foreground">
-            PDF, JPG, or PNG · up to 10 MB. Stored privately — only Halo Aid’s
+            PDF, JPG, or PNG · up to 10 MB. Stored privately — only Axolem’s
             review team can see it.
           </p>
         </div>

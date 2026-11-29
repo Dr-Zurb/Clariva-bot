@@ -2,8 +2,8 @@ import { LegalShell } from "@/components/legal/LegalShell";
 import Link from "next/link";
 
 export const metadata = {
-  title: "Privacy Policy | Halo Aid",
-  description: "Privacy Policy for Halo Aid",
+  title: "Privacy Policy",
+  description: "Privacy Policy for Axolem",
 };
 
 export default function PrivacyPage() {
@@ -18,7 +18,7 @@ export default function PrivacyPage() {
         <section className="space-y-3">
           <h2 className="text-lg font-semibold text-foreground">1. Who we are</h2>
           <p>
-            Halo Aid is operated by <strong className="text-foreground">HALO AID
+            Axolem is operated by <strong className="text-foreground">HALO AID
             PRIVATE LIMITED</strong> (CIN U62090PB2026PTC069487), Gali No. 10, Shiv
             Nagar, Batala, Gurdaspur - 143505, Punjab, India. You can reach us at{" "}
             <a
@@ -39,7 +39,7 @@ export default function PrivacyPage() {
           <p>
             <strong className="text-foreground">Your records belong to your
             practice.</strong> The doctor or clinic you booked with decides what is
-            collected and how long it is kept. Halo Aid processes that information
+            collected and how long it is kept. Axolem processes that information
             on their instructions, in order to provide the service. If you want your
             records changed or removed, your practice can action that directly, and
             you can also ask us using the routes in section 8.

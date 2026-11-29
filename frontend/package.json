@@ -2,7 +2,7 @@
   "name": "clariva-bot-frontend",
   "version": "0.1.0",
   "private": true,
-  "description": "Halo Aid Doctor Dashboard - Next.js frontend",
+  "description": "Axolem Doctor Dashboard - Next.js frontend",
   "scripts": {
     "dev": "next dev",
     "dev:e2e": "node scripts/start-dev-with-env.js",

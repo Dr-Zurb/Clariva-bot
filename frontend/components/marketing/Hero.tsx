@@ -28,7 +28,7 @@ function ClinicsLink() {
         Not on social media yet?
       </span>
       <span className="font-medium text-[hsl(var(--halo-blue))] underline underline-offset-4">
-        Discover Halo Aid for clinics
+        Discover Axolem for clinics
       </span>
     </Link>
   );

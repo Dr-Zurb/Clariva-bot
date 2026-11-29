@@ -23,8 +23,8 @@ export function ChartSenseOpenButton({ className }: { className?: string }): JSX
       aria-label={allowed ? "Halo Sense" : reason}
       onClick={() => requestOpenChartSense()}
       className={cn(
-        "inline-flex h-7 shrink-0 items-center gap-1 rounded border border-primary/40 bg-primary/10 px-2 text-xs font-medium text-foreground",
-        "hover:bg-muted",
+        "inline-flex h-7 shrink-0 items-center gap-1 rounded border border-ai/40 bg-ai/10 px-2 text-xs font-medium text-ai",
+        "hover:bg-ai/15",
         "focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         "disabled:cursor-not-allowed disabled:text-muted-foreground",
         className,

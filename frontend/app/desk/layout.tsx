@@ -8,7 +8,7 @@ import { QueryProvider } from "@/components/providers/QueryProvider";
 import { requireDeskAuth } from "@/lib/auth/server-user";
 import { getDeskClinicContext } from "@/lib/desk/api";
 
-export const metadata = { title: "Staff · Halo Aid" };
+export const metadata = { title: "Staff" };
 
 export default async function DeskLayout({
   children,
