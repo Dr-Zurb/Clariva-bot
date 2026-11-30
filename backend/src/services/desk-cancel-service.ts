@@ -89,7 +89,11 @@ export async function markDeskAppointmentCancelled(
 
   const { data: updated, error } = await admin
     .from('appointments')
-    .update({ status: 'cancelled' })
+    .update({
+      status: 'cancelled',
+      patient_confirmed_at: null,
+      patient_confirmed_channel: null,
+    })
     .eq('id', appointmentId)
     .eq('doctor_id', doctorId)
     .select(DESK_CANCEL_SELECT)

@@ -18,6 +18,7 @@ import { runConsultationCheckinJob } from '../services/consultation-checkin-job'
 import { runAccountDeletionFinalizeJob } from '../workers/account-deletion-cron';
 import { runRecordingArchivalJob } from '../workers/recording-archival-cron';
 import { runDashboardEventsRetentionJob } from '../workers/dashboard-events-retention-cron';
+import { deleteExpiredPatientMessageRecords } from '../services/patient-message-record-service';
 import { runInstagramTokenHealthJob } from '../workers/instagram-token-health-cron';
 import { runSocialCardPublishJob } from '../services/social-card-publish-service';
 import { runOutboundSpikeJob } from '../workers/outbound-spike-cron';
@@ -237,6 +238,32 @@ router.post('/dashboard-events-retention', async (req: Request, res: Response) =
     return res.status(500).json({
       success: false,
       error: { code: 'InternalError', message: 'Dashboard-events retention job failed' },
+    });
+  }
+});
+
+/**
+ * POST /cron/patient-message-retention
+ * Deletes message metadata older than PATIENT_MESSAGE_RECORD_RETENTION_DAYS.
+ */
+router.post('/patient-message-retention', async (req: Request, res: Response) => {
+  if (!verifyCronAuth(req)) {
+    return res.status(401).json({
+      success: false,
+      error: { code: 'Unauthorized', message: 'Invalid or missing cron secret' },
+    });
+  }
+  const correlationId = `cron-patient-message-retention-${Date.now()}`;
+  try {
+    const deleted = await deleteExpiredPatientMessageRecords(env.PATIENT_MESSAGE_RECORD_RETENTION_DAYS);
+    logger.info({ correlationId, deleted }, 'Patient message retention finished');
+    return res.status(200).json({ success: true, data: { deleted } });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.error({ correlationId, error: msg }, 'Patient message retention failed');
+    return res.status(500).json({
+      success: false,
+      error: { code: 'InternalError', message: 'Patient message retention failed' },
     });
   }
 });

@@ -339,6 +339,29 @@ export async function getAppointmentById(
   });
 }
 
+export interface AppointmentMessageRow {
+  id: string;
+  moment: string;
+  channel: "whatsapp" | "email" | "sms";
+  status: "accepted" | "delivered" | "read" | "failed" | "skipped";
+  skipReason: string | null;
+  createdAt: string;
+}
+
+export interface AppointmentMessagesData {
+  whatsappOptInState: "never_asked" | "opted_in" | "opted_out";
+  messages: AppointmentMessageRow[];
+}
+
+export async function getAppointmentMessages(
+  id: string,
+  token: string
+): Promise<ApiSuccess<AppointmentMessagesData>> {
+  return request<AppointmentMessagesData>(`/api/v1/appointments/${id}/messages`, {
+    token,
+  });
+}
+
 /**
  * Fetch list of patients for the current doctor. Requires auth token.
  */
@@ -1677,6 +1700,7 @@ export interface PublicClinicCheckoutApi extends PublicBookingIntakeApi {
   catalogServiceId?: string;
   consultationModality?: ConsultationModalityApi;
   conversationToken?: string;
+  whatsappOptIn?: boolean;
 }
 
 export async function postPublicClinicCheckout(

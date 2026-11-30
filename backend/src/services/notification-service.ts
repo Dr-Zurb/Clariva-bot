@@ -13,11 +13,21 @@ import { getSupabaseAdminClient } from '../config/database';
 import { env } from '../config/env';
 import { sendEmail } from '../config/email';
 import { sendSms } from './twilio-sms-service';
+import {
+  isWhatsappTemplateSendingConfigured,
+  sendWhatsappTemplate,
+  type WhatsappTemplateDocumentHeader,
+} from './meta-whatsapp-template-service';
+import {
+  findMessageByProviderId,
+  listVisitMessages,
+  recordPatientMessage,
+} from './patient-message-record-service';
 import { getInstagramAccessTokenForDoctor } from './instagram-connect-service';
 import { getFacebookPageAccessTokenForDoctor } from './facebook-connect-service';
 import { getDoctorSettings } from './doctor-settings-service';
 import { logAuditEvent } from '../utils/audit-logger';
-import type { ConversationLanguage } from '../utils/conversation-language';
+import { toStaticLocale, type ConversationLanguage } from '../utils/conversation-language';
 import { getConversationLanguage } from './conversation-service';
 import {
   buildAppointmentReminder24hDm,
@@ -576,8 +586,19 @@ export async function sendPrescriptionToPatient(
   const [doctorSettings, patientRow] = await Promise.all([
     getDoctorSettings(appointment.doctor_id),
     appointment.patient_id
-      ? admin.from('patients').select('email').eq('id', appointment.patient_id).single()
-      : Promise.resolve({ data: null as { email?: string | null } | null, error: null }),
+      ? admin
+          .from('patients')
+          .select('email, phone, whatsapp_opt_in_state')
+          .eq('id', appointment.patient_id)
+          .single()
+      : Promise.resolve({
+          data: null as {
+            email?: string | null;
+            phone?: string | null;
+            whatsapp_opt_in_state?: string | null;
+          } | null,
+          error: null,
+        }),
   ]);
   const practiceName = doctorSettings?.practice_name?.trim() || 'your doctor';
 
@@ -685,7 +706,55 @@ export async function sendPrescriptionToPatient(
 
   await sendEmailChannel();
 
-  const anySent = emailSent;
+  let whatsappSent = false;
+  const patientPhone = patientRow.data?.phone?.trim() || null;
+  const optedIn = patientRow.data?.whatsapp_opt_in_state === 'opted_in';
+  const pdfMode =
+    env.WHATSAPP_RX_MODE === 'pdf' && env.WHATSAPP_RX_PDF_COUNSEL_CLEARED === true;
+  if (optedIn && patientPhone && isWhatsappTemplateSendingConfigured() && (publicLink || (pdfMode && pdfSignedUrl))) {
+    const language = toStaticLocale(
+      await resolveLanguageForConversation(appointment.conversation_id, correlationId).catch(() => 'en' as const)
+    );
+    const filename = `prescription-${new Date().toISOString().slice(0, 10)}.pdf`;
+    let wa = pdfMode && pdfSignedUrl
+      ? await sendWhatsappTemplate({
+          to: patientPhone,
+          templateName: 'rx_ready_pdf',
+          language,
+          bodyValues: [practiceName],
+          documentHeader: { link: pdfSignedUrl, filename },
+          correlationId,
+        })
+      : { outcome: 'rejected' as const, errorCode: null, reason: 'use_link' };
+    if (wa.outcome !== 'accepted' && publicLink) {
+      wa = await sendWhatsappTemplate({
+        to: patientPhone,
+        templateName: 'rx_ready_link',
+        language,
+        bodyValues: [practiceName],
+        buttonValue: buttonPath(publicLink),
+        correlationId,
+      });
+    }
+    whatsappSent = wa.outcome === 'accepted';
+    await recordPatientMessage({
+      doctorId: appointment.doctor_id,
+      patientId: appointment.patient_id,
+      appointmentId: appointment.id,
+      prescriptionId,
+      moment: 'prescription_ready',
+      kind: 'visit',
+      channel: 'whatsapp',
+      templateName: pdfMode && whatsappSent && wa.outcome === 'accepted' ? 'rx_ready_pdf' : 'rx_ready_link',
+      templateLanguage: language,
+      status: whatsappSent ? 'accepted' : 'failed',
+      providerErrorCode: wa.outcome === 'rejected' ? wa.errorCode : null,
+      providerMessageId: wa.outcome === 'accepted' ? wa.messageId : null,
+      correlationId,
+    });
+  }
+
+  const anySent = emailSent || whatsappSent;
   if (anySent) {
     await admin
       .from('prescriptions')
@@ -710,7 +779,7 @@ export async function sendPrescriptionToPatient(
     );
   }
 
-  if (!patientEmail) {
+  if (!patientEmail && !whatsappSent) {
     return {
       sent: false,
       reason: 'no_patient_link',
@@ -1004,13 +1073,10 @@ export async function sendInstagramReconnectNudgeToDoctor(
 // helpers stay untouched and continue to serve their existing call sites
 // (booking confirmation + prescription content delivery respectively).
 //
-// Doctrine (master plan, Decision 4 LOCKED): for clinical-urgent moments we
-// fire SMS + email + IG DM **in parallel** via `Promise.allSettled`. SMS
-// failure does not block email; IG rate-limit does not block SMS. Redundancy
-// is the point — patients miss DMs in busy IG inboxes, miss SMS on flight
-// mode, miss email if it lands in promotions. We send to all three at once
-// and report per-channel outcomes via `FanOutResult` so dashboards can
-// catch patterns (e.g. "SMS failing 30% in region X").
+// WA-4 (29 Nov 2026) replaces Decision 4 for patient messages. WhatsApp and
+// email go together. SMS goes when the patient is not opted in, or when
+// WhatsApp is rejected. Instagram and Facebook stay off. See
+// docs/Work/Product plans/whatsapp/v1.md.
 // ============================================================================
 
 /**
@@ -1031,6 +1097,7 @@ interface ResolvedPatientChannels {
   patientId:       string | null;
   doctorId:        string;
   conversationId:  string | null;
+  whatsappOptedIn: boolean;
 }
 
 async function resolveLanguageForConversation(
@@ -1067,16 +1134,19 @@ async function resolvePatientNotificationChannels(
   const igRecipientId = await resolveInstagramRecipientForAppointment(admin, appointment);
   const fbRecipientId = await resolveFacebookRecipientForAppointment(admin, appointment);
 
+  let whatsappOptedIn = false;
   if (appointment.patient_id) {
     const { data: patient } = await admin
       .from('patients')
-      .select('phone, email')
+      .select('phone, email, whatsapp_opt_in_state')
       .eq('id', appointment.patient_id)
       .single();
 
     if (patient) {
       if (!phone && patient.phone?.trim()) phone = patient.phone.trim();
       if (patient.email?.trim()) email = patient.email.trim();
+      whatsappOptedIn =
+        (patient as { whatsapp_opt_in_state?: string }).whatsapp_opt_in_state === 'opted_in';
     }
   }
 
@@ -1103,6 +1173,7 @@ async function resolvePatientNotificationChannels(
     patientId:    appointment.patient_id ?? null,
     doctorId:     appointment.doctor_id,
     conversationId: appointment.conversation_id ?? null,
+    whatsappOptedIn,
   };
 }
 
@@ -1116,30 +1187,57 @@ async function resolvePatientNotificationChannels(
  * independently. Any channel that errors becomes a `'failed'` outcome; the
  * others still ship.
  */
+interface WhatsappFanOutPlan {
+  templateName: string;
+  language: string;
+  bodyValues: string[];
+  buttonValue?: string;
+  documentHeader?: WhatsappTemplateDocumentHeader;
+}
+
 async function dispatchFanOut(params: {
   channels:      ResolvedPatientChannels;
   message:       string;
   emailSubject:  string;
   correlationId: string;
+  moment?:       string;
+  appointmentId?: string;
+  prescriptionId?: string;
+  whatsapp?:     WhatsappFanOutPlan;
 }): Promise<FanOutChannelOutcome[]> {
   const { channels, message, emailSubject, correlationId } = params;
+  const moment = params.moment ?? 'notification';
 
-  const smsTask = (async (): Promise<FanOutChannelOutcome> => {
+  const whatsappTask = (async (): Promise<FanOutChannelOutcome> => {
+    if (!isWhatsappTemplateSendingConfigured()) {
+      return { channel: 'whatsapp', status: 'skipped', reason: 'channel_disabled' };
+    }
+    if (!channels.whatsappOptedIn) {
+      return { channel: 'whatsapp', status: 'skipped', reason: 'patient_opted_out' };
+    }
     if (!channels.phone) {
-      return { channel: 'sms', status: 'skipped', reason: 'no_recipient' };
+      return { channel: 'whatsapp', status: 'skipped', reason: 'no_recipient' };
     }
-    try {
-      const sent = await sendSms(channels.phone, message, correlationId);
-      return sent
-        ? { channel: 'sms', status: 'sent' }
-        : { channel: 'sms', status: 'failed', error: 'sms_send_returned_false' };
-    } catch (err) {
-      return {
-        channel: 'sms',
-        status:  'failed',
-        error:   err instanceof Error ? err.message : String(err),
-      };
+    if (!params.whatsapp) {
+      return { channel: 'whatsapp', status: 'skipped', reason: 'no_template' };
     }
+    const result = await sendWhatsappTemplate({
+      to: channels.phone,
+      templateName: params.whatsapp.templateName,
+      language: params.whatsapp.language,
+      bodyValues: params.whatsapp.bodyValues,
+      buttonValue: params.whatsapp.buttonValue,
+      documentHeader: params.whatsapp.documentHeader,
+      correlationId,
+    });
+    if (result.outcome === 'accepted') {
+      return { channel: 'whatsapp', status: 'sent', providerMessageId: result.messageId };
+    }
+    return {
+      channel: 'whatsapp',
+      status: 'failed',
+      error: result.errorCode ?? result.reason,
+    };
   })();
 
   const emailTask = (async (): Promise<FanOutChannelOutcome> => {
@@ -1180,21 +1278,94 @@ async function dispatchFanOut(params: {
   // task above already swallows its own errors and returns a typed outcome —
   // but we keep it explicit so any future change that lets a task throw
   // doesn't take down the whole fan-out.
-  const settled = await Promise.allSettled([smsTask, emailTask, igTask, fbTask]);
-  const fallbackChannel: FanOutChannelOutcome['channel'][] = [
-    'sms',
-    'email',
-    'instagram_dm',
-    'facebook_dm',
+  const [whatsappOutcome, emailOutcome, igOutcome, fbOutcome] = await Promise.all([
+    whatsappTask,
+    emailTask,
+    igTask,
+    fbTask,
+  ]);
+
+  const smsOutcome = await (async (): Promise<FanOutChannelOutcome> => {
+    if (whatsappOutcome.status === 'sent') {
+      return { channel: 'sms', status: 'skipped', reason: 'whatsapp_accepted' };
+    }
+    if (!channels.phone) {
+      return { channel: 'sms', status: 'skipped', reason: 'no_recipient' };
+    }
+    try {
+      const sent = await sendSms(channels.phone, message, correlationId);
+      return sent
+        ? { channel: 'sms', status: 'sent' }
+        : { channel: 'sms', status: 'failed', error: 'sms_send_returned_false' };
+    } catch (err) {
+      return {
+        channel: 'sms',
+        status: 'failed',
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  })();
+
+  const outcomes: FanOutChannelOutcome[] = [
+    whatsappOutcome,
+    emailOutcome,
+    smsOutcome,
+    igOutcome,
+    fbOutcome,
   ];
-  return settled.map((s, i) => {
-    if (s.status === 'fulfilled') return s.value;
-    return {
-      channel: fallbackChannel[i] ?? 'facebook_dm',
-      status: 'failed' as const,
-      error:  s.reason instanceof Error ? s.reason.message : String(s.reason),
-    };
+  await persistFanOutRecords({
+    outcomes,
+    channels,
+    moment,
+    appointmentId: params.appointmentId,
+    prescriptionId: params.prescriptionId,
+    templateName: params.whatsapp?.templateName,
+    templateLanguage: params.whatsapp?.language,
+    correlationId,
   });
+  return outcomes;
+}
+
+async function persistFanOutRecords(input: {
+  outcomes: FanOutChannelOutcome[];
+  channels: ResolvedPatientChannels;
+  moment: string;
+  appointmentId?: string;
+  prescriptionId?: string;
+  templateName?: string;
+  templateLanguage?: string;
+  correlationId: string;
+}): Promise<void> {
+  if (!input.channels.doctorId) return;
+  for (const outcome of input.outcomes) {
+    if (outcome.channel === 'instagram_dm' || outcome.channel === 'facebook_dm') continue;
+    const channel = outcome.channel === 'whatsapp' || outcome.channel === 'email' || outcome.channel === 'sms'
+      ? outcome.channel
+      : null;
+    if (!channel) continue;
+    const status =
+      outcome.status === 'sent' ? 'accepted' : outcome.status === 'skipped' ? 'skipped' : 'failed';
+    try {
+      await recordPatientMessage({
+        doctorId: input.channels.doctorId,
+        patientId: input.channels.patientId,
+        appointmentId: input.appointmentId ?? null,
+        prescriptionId: input.prescriptionId ?? null,
+        moment: input.moment,
+        kind: 'visit',
+        channel,
+        templateName: channel === 'whatsapp' ? input.templateName ?? null : null,
+        templateLanguage: channel === 'whatsapp' ? input.templateLanguage ?? null : null,
+        status,
+        skipReason: outcome.status === 'skipped' ? outcome.reason : null,
+        providerErrorCode: outcome.status === 'failed' ? outcome.error : null,
+        providerMessageId: outcome.status === 'sent' ? outcome.providerMessageId ?? null : null,
+        correlationId: input.correlationId,
+      });
+    } catch {
+      logger.warn({ correlationId: input.correlationId, channel }, 'Patient message record skipped');
+    }
+  }
 }
 
 function logFanOutResult(
@@ -1432,11 +1603,22 @@ export async function sendConsultationReadyToPatient(input: {
       : session.modality === 'text'
         ? 'chat'
         : 'video';
+  const readyLanguage = toStaticLocale(
+    await resolveLanguageForConversation(channels.conversationId, correlationId)
+  );
   const channelOutcomes = await dispatchFanOut({
     channels,
     message,
     emailSubject: `Join your ${modalityLabel} consult — Halo Aid`,
     correlationId,
+    moment: 'consultation_ready',
+    appointmentId: session.appointment_id,
+    whatsapp: {
+      templateName: 'visit_starting',
+      language: readyLanguage,
+      bodyValues: [channels.practiceName, 'now'],
+      buttonValue: buttonPath(patientJoinUrl),
+    },
   });
 
   const anySent = channelOutcomes.some((c) => c.status === 'sent');
@@ -1491,6 +1673,16 @@ const PREVISIT_STAMP_COLUMN: Record<PrevisitNotifyStage, string> = {
   nudge_5: 'patient_checkin_nudge_5_notified_at',
   starting_now: 'patient_start_notified_at',
 };
+
+function buttonPath(absoluteUrl: string): string | undefined {
+  try {
+    const url = new URL(absoluteUrl);
+    const path = `${url.pathname.replace(/^\//, '')}${url.search}`;
+    return path || undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function buildPatientCheckinJoinUrl(input: {
   appointmentId: string;
@@ -1663,6 +1855,10 @@ export async function sendPrevisitNotifyToPatient(input: {
 
   let message: string;
   let emailSubject: string;
+  const joinUrl = buildPatientCheckinJoinUrl({
+    appointmentId,
+    consultationType: typeof apt.consultation_type === 'string' ? apt.consultation_type : null,
+  });
   try {
     if (stage === 'reminder_24h') {
       message = buildAppointmentReminder24hDm({
@@ -1675,11 +1871,6 @@ export async function sendPrevisitNotifyToPatient(input: {
         ? `Hi ${firstName} — tomorrow at ${whenLabel} — Halo Aid`
         : `Reminder: tomorrow at ${whenLabel} — Halo Aid`;
     } else {
-      const joinUrl = buildPatientCheckinJoinUrl({
-        appointmentId,
-        consultationType:
-          typeof apt.consultation_type === 'string' ? apt.consultation_type : null,
-      });
       if (!joinUrl) {
         logger.warn(
           { correlationId, appointmentId, stage },
@@ -1744,11 +1935,26 @@ export async function sendPrevisitNotifyToPatient(input: {
     return false;
   }
 
+  const templateLanguage = toStaticLocale(language);
+  const templateName =
+    stage === 'reminder_24h'
+      ? 'visit_reminder'
+      : stage === 'starting_now'
+        ? 'visit_starting'
+        : 'visit_checkin';
   const channelOutcomes = await dispatchFanOut({
     channels,
     message,
     emailSubject,
     correlationId,
+    moment: stage,
+    appointmentId,
+    whatsapp: {
+      templateName,
+      language: templateLanguage,
+      bodyValues: [channels.practiceName, whenLabel],
+      buttonValue: joinUrl ? buttonPath(joinUrl) : undefined,
+    },
   });
 
   const anySent = channelOutcomes.some((c) => c.status === 'sent');
@@ -2877,11 +3083,24 @@ export async function sendDeskBookingConfirmationToPatient(
       appointmentDateDisplay: formatAppointmentDate(appointmentIso, timezone),
     });
 
+    const whenLabel = formatAppointmentDate(appointmentIso, timezone);
+    const visitUrl = buildPatientCheckinJoinUrl({
+      appointmentId,
+      consultationType: null,
+    });
     const outcomes = await dispatchFanOut({
       channels,
       message,
       emailSubject: 'Your appointment is confirmed',
       correlationId,
+      moment: 'booking_confirmed',
+      appointmentId,
+      whatsapp: {
+        templateName: 'visit_booked',
+        language: toStaticLocale(language),
+        bodyValues: [channels.practiceName, whenLabel],
+        buttonValue: visitUrl ? buttonPath(visitUrl) : undefined,
+      },
     });
     const anySent = outcomes.some((o) => o.status === 'sent');
     if (anySent) {
@@ -2914,6 +3133,46 @@ export async function sendDeskBookingConfirmationToPatient(
     );
     return false;
   }
+}
+
+/**
+ * One SMS after a later WhatsApp failure. Built from the visit, not from stored text.
+ * A second failure for the same provider message does nothing.
+ */
+export async function deliverWhatsappFailureSms(
+  providerMessageId: string,
+  correlationId: string
+): Promise<void> {
+  const row = await findMessageByProviderId(providerMessageId);
+  if (!row || row.channel !== 'whatsapp' || !row.appointmentId || !row.moment) return;
+  const existing = await listVisitMessages(row.doctorId, row.appointmentId);
+  const already = existing.some(
+    (m) =>
+      m.channel === 'sms' &&
+      m.moment === row.moment &&
+      (m.status === 'accepted' || m.status === 'delivered' || m.status === 'read')
+  );
+  if (already) return;
+  const admin = getSupabaseAdminClient();
+  if (!admin) return;
+  const channels = await resolvePatientNotificationChannels(admin, row.appointmentId, correlationId);
+  if (!channels?.phone) return;
+  const sent = await sendSms(
+    channels.phone,
+    `Your visit with ${channels.practiceName} could not be sent on WhatsApp. Open Halo Aid for the latest.`,
+    correlationId
+  );
+  await recordPatientMessage({
+    doctorId: row.doctorId,
+    patientId: row.patientId,
+    appointmentId: row.appointmentId,
+    prescriptionId: row.prescriptionId,
+    moment: row.moment,
+    kind: row.kind,
+    channel: 'sms',
+    status: sent ? 'accepted' : 'failed',
+    correlationId,
+  });
 }
 
 // ============================================================================

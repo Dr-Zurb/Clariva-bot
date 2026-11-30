@@ -230,5 +230,13 @@ export function verifyWhatsAppSignature(
   rawBody: Buffer,
   correlationId: string
 ): boolean {
-  return verifyInstagramSignature(signature, rawBody, correlationId);
+  const secret =
+    getFacebookWebhookAppSecret() ||
+    (env.META_APP_SECRET?.trim() ? env.META_APP_SECRET.trim() : null) ||
+    getInstagramWebhookAppSecret();
+  if (!secret) {
+    logger.error({ correlationId }, 'WhatsApp webhook app secret is not configured');
+    throw new InternalError('WhatsApp webhook signature verification not configured');
+  }
+  return verifyHmacSha256Signature(signature, rawBody, secret, correlationId, 'whatsapp');
 }

@@ -7,6 +7,11 @@ import {
 } from '../controllers/webhook-controller';
 import { handleTwilioRoomStatusWebhook } from '../controllers/twilio-webhook-controller';
 import { handleTwilioCompositionStatusWebhook } from '../controllers/twilio-composition-webhook-controller';
+import {
+  handleWhatsappWebhook,
+  requireWhatsappSignature,
+  verifyWhatsappWebhook,
+} from '../controllers/whatsapp-webhook-controller';
 import { webhookLimiter } from '../middleware/rate-limiters';
 
 const router = Router();
@@ -34,6 +39,9 @@ const router = Router();
 // Instagram webhook routes
 router.get('/instagram', verifyInstagramWebhook);
 router.post('/instagram', webhookLimiter, handleInstagramWebhook);
+
+router.get('/whatsapp', verifyWhatsappWebhook);
+router.post('/whatsapp', requireWhatsappSignature, webhookLimiter, handleWhatsappWebhook);
 
 // Payment webhook routes (e-task-4)
 router.post('/razorpay', webhookLimiter, handleRazorpayWebhook);

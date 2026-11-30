@@ -233,15 +233,50 @@ const envSchema = z.object({
     .transform((v) => v === 'true' || v === '1'),
 
   /**
+   * Patient WhatsApp template sends (wam-04). Default off.
+   * Off: every caller is "not configured" and falls back to today's path
+   * (email, and SMS when Twilio is configured). Independent of
+   * WHATSAPP_ENABLED, which only registers the inbound receptionist adapter
+   * and stays off.
+   */
+  WHATSAPP_SENDING_ENABLED: z
+    .string()
+    .optional()
+    .transform((v) => v === 'true' || v === '1'),
+  /**
+   * Meta Graph version for WhatsApp Cloud API sends. Defaults to the version
+   * the login-code sender already used.
+   */
+  WHATSAPP_GRAPH_API_VERSION: z
+    .string()
+    .default('v21.0')
+    .refine((value) => /^v\d+\.\d+$/.test(value), {
+      message: 'WHATSAPP_GRAPH_API_VERSION must look like v21.0',
+    }),
+
+  /**
    * Video-replay OTP via Meta Cloud API authentication template.
    * Independent of WHATSAPP_ENABLED (inbound receptionist adapter).
-   * All three must be set or send falls back to Twilio SMS.
+   * Sending also requires WHATSAPP_SENDING_ENABLED. Phone id, token, and
+   * template name must be set or the replay code falls back to Twilio SMS.
    * Do not route this through Twilio's WhatsApp sender.
    */
   WHATSAPP_CLOUD_PHONE_NUMBER_ID: z.string().optional(),
   WHATSAPP_CLOUD_ACCESS_TOKEN: z.string().optional(),
   WHATSAPP_OTP_TEMPLATE_NAME: z.string().optional(),
   WHATSAPP_OTP_TEMPLATE_LANGUAGE: z.string().default('en'),
+  /** Webhook handshake for /webhooks/whatsapp. Not a send token. */
+  WHATSAPP_WEBHOOK_VERIFY_TOKEN: z.string().optional(),
+  /** HMAC pepper for the 24-hour auto-reply window. Never a phone number. */
+  WHATSAPP_PHONE_HASH_PEPPER: z.string().optional(),
+  /** Prescription WhatsApp mode. pdf is ignored unless counsel clearance is set. */
+  WHATSAPP_RX_MODE: z.enum(['link', 'pdf']).default('link'),
+  WHATSAPP_RX_PDF_COUNSEL_CLEARED: z
+    .string()
+    .optional()
+    .transform((v) => v === 'true' || v === '1'),
+  /** Days to keep patient message records. About 13 months. Owner can change it. */
+  PATIENT_MESSAGE_RECORD_RETENTION_DAYS: z.string().default('395').transform(Number),
 
   /**
    * rcp-20: Load returning-patient profile on DM turns (doctor-scoped visit memory).
@@ -955,7 +990,7 @@ const envSchema = z.object({
     }),
 
   /**
-   * Halo Sense, the doctor's in-app assistant. Off unless this is exactly
+   * AxoAid, the doctor's in-app assistant. Off unless this is exactly
    * "true" or "1". Production stays off until the gate is accepted.
    */
   LIORA_ENABLED: z
@@ -972,18 +1007,18 @@ const envSchema = z.object({
     .default('false')
     .transform((v) => v === 'true' || v === '1'),
 
-  /** Halo Sense model. Not the reply-tier OPENAI_MODEL. Default stays until an environment sets it. */
+  /** AxoAid model. Not the reply-tier OPENAI_MODEL. Default stays until an environment sets it. */
   OPENAI_LIORA_MODEL: z.string().default('gpt-4o-mini'),
 
   /**
-   * Reasoning effort for a GPT-5 or GPT-6 Halo Sense model.
+   * Reasoning effort for a GPT-5 or GPT-6 AxoAid model.
    * Ignored for older models. gpt-6.2-sol rejects "none".
    */
   OPENAI_LIORA_REASONING_EFFORT: z
     .enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh'])
     .default('low'),
 
-  /** Max completion tokens for one Halo Sense reply. */
+  /** Max completion tokens for one AxoAid reply. */
   OPENAI_LIORA_MAX_TOKENS: z
     .string()
     .default('400')
@@ -992,7 +1027,7 @@ const envSchema = z.object({
       return Math.max(1, Number.isNaN(n) ? 400 : n);
     }),
 
-  /** Asks per practice day for Today's Halo Sense. Provisional. */
+  /** Asks per practice day for Today's AxoAid. Provisional. */
   LIORA_DAILY_ASKS: z
     .string()
     .default('50')

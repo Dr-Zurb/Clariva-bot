@@ -18,6 +18,7 @@ import {
 } from '../utils/errors';
 import { handleSupabaseError } from '../utils/db-helpers';
 import { logConsentEvent, logDataAccess, logDataModification, logAuditEvent } from '../utils/audit-logger';
+import { applyWhatsappChoiceIfPresent } from './whatsapp-opt-in-service';
 import { findPossiblePatientMatches, type PossiblePatientMatch } from './patient-matching-service';
 import {
   ageYearsFromIsoDate,
@@ -1559,6 +1560,7 @@ export async function createPatientForFrontDesk(
     altPhone?: string;
     address?: string;
     confirmNew?: boolean;
+    whatsappOptIn?: boolean;
   },
   correlationId: string,
   actorId?: string
@@ -1641,6 +1643,14 @@ export async function createPatientForFrontDesk(
     ...(created as Patient),
     medical_record_number: mrn ?? (created as Patient).medical_record_number,
   };
+
+  await applyWhatsappChoiceIfPresent({
+    patientId,
+    choice: data.whatsappOptIn,
+    method: 'desk',
+    actor: actorId ?? doctorId,
+    correlationId,
+  });
 
   const onBehalf = actorId && actorId !== doctorId ? doctorId : undefined;
   await logDataModification(

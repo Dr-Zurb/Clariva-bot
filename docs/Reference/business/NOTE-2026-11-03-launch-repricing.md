@@ -39,6 +39,7 @@ This AI was not measured for this note. It is parse calls on a small model, not 
 ### Do not sell yet
 
 - **Message replies.** Refused 22 Oct.
+- **WhatsApp reminders and prescriptions.** Planned 29 Nov 2026. Do not put them on the pricing page until go-live (`wam-16`, WA-16).
 - **Auto-posting, and Instagram view counts.** Waiting on the review submitted 29 Oct. Meta's window ends 18 Nov. Last time the gap landed around 12 Nov.
 - **AI visit notes written from the transcript.** Waiting on the health-data sitting (track L9).
 - **Recording and transcripts as a promise.** The recording-consent policy is still a draft.
@@ -83,7 +84,23 @@ Track G3: watch one consult, then turn off the compose hook. Composition then ru
 | ₹6.55 | LiveKit + no compose + R2 + Luna | No. LiveKit Ship has no agreement for health data. The compliant tier is $500 a month, which does not pay for itself until roughly 1,600 consults a month. Not the launch plan. |
 | **~₹19, then ~₹14** | Twilio, hook still on, then hook off. Groq and Deepgram already the transcription path. | **Yes, until a real invoice says otherwise.** |
 
-The August doc also put ~₹0.46 of WhatsApp templates and ₹1.16 of Razorpay (2.36% of our own ₹49) on every consult. WhatsApp is not a product. The collection fee applies only if our invoice is collected on a rail that charges it. It is taken off in the margin section below, not baked into the ₹19.
+The August doc also put ~₹0.46 of WhatsApp templates and ₹1.16 of Razorpay (2.36% of our own ₹49) on every consult. WhatsApp was not a product on 3 Nov. It is planned from 29 Nov 2026; see *WhatsApp visit messages* below. The collection fee applies only if our invoice is collected on a rail that charges it. It is taken off in the margin section below, not baked into the ₹19.
+
+### WhatsApp visit messages (added 29 Nov 2026)
+
+The owner decided on 29 Nov 2026 that visit messages on WhatsApp are included in every plan, with no meter. That covers booking confirmation, the 24h reminder, check-in, "starting now", and the prescription. The fair-use ceiling is about 3,000 a month per doctor. Packs (₹500 for 1,000) pay only for extra messaging and for visit messages above the ceiling. Full rules: WA-8 and WA-16 in [`whatsapp/v1.md`](../../Work/Product%20plans/whatsapp/v1.md).
+
+This is a cost **per doctor per month**, not per teleconsult. It grows with booked in-clinic visits, which never meter (rule 10 in [`PRICING_MODEL_DECISIONS.md`](./PRICING_MODEL_DECISIONS.md)). Meta's India utility rate is about ₹0.115 plus GST, about ₹0.14 a message. A booked visit uses about 4 messages. A walk-in gets the prescription only.
+
+| Doctor | Booked visits a month | WhatsApp messages | Our cost a month |
+|---|---|---|---|
+| Light (10 a day) | ~260 | ~1,000 | ~₹140 |
+| Average (20 a day) | ~520 | ~2,100 | ~₹290 |
+| Busy (40 a day) | ~1,040 | ~4,200 (ceiling at ~3,000) | ~₹410 included, the rest from packs |
+
+**Budget ₹150–400 per doctor a month.** Whatever base price this note settles on must cover it. On a ₹999 base, a busy in-clinic doctor's WhatsApp alone is about 40% of the fee. Check these numbers against real counts from the message record at the `wam-16` gate.
+
+Competitors charge for it separately. Eka Care gives 100 credits a month and then ₹1 a message. HealthPlix reportedly includes credits on its top plan only. Doctors complain about it in reviews. Including it is a selling point, and it has a price.
 
 ---
 

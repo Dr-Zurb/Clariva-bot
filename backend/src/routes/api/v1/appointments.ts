@@ -31,6 +31,7 @@ import { authenticateToken } from '../../../middleware/auth';
 import { staffCapability } from '../../../middleware/allow-staff';
 import { STAFF_CAPABILITIES } from '../../../auth/staff-capabilities';
 import { resolveActingDoctor } from '../../../middleware/resolve-acting-doctor';
+import { getAppointmentMessagesHandler } from '../../../controllers/appointment-messages-controller';
 import {
   getAvailableSlotsHandler,
   bookAppointmentHandler,
@@ -97,6 +98,13 @@ router.get(
   authenticateToken,
   resolveActingDoctor,
   listPendingLabAppointmentsHandler
+);
+router.get(
+  '/:id/messages',
+  staffCapability('front_desk'),
+  authenticateToken,
+  resolveActingDoctor,
+  getAppointmentMessagesHandler
 );
 router.get('/:id', authenticateToken, getAppointmentByIdHandler);
 router.patch('/:id', authenticateToken, patchAppointmentByIdHandler);

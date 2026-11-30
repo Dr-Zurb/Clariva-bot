@@ -19,7 +19,7 @@
  * New channels must be added here AND wired into channel-resolution +
  * `dispatchFanOut`. Facebook Messenger is crc-16 / CRC4-D5.
  */
-export type FanOutChannel = 'sms' | 'email' | 'instagram_dm' | 'facebook_dm';
+export type FanOutChannel = 'sms' | 'email' | 'instagram_dm' | 'facebook_dm' | 'whatsapp';
 
 /**
  * Per-channel outcome shape. Discriminated on `status` so consumers can
@@ -43,7 +43,13 @@ export type FanOutChannelOutcome =
   | {
       channel: FanOutChannel;
       status:  'skipped';
-      reason:  'no_recipient' | 'channel_disabled' | 'patient_opted_out' | 'messaging_window_closed';
+      reason:
+        | 'no_recipient'
+        | 'channel_disabled'
+        | 'patient_opted_out'
+        | 'messaging_window_closed'
+        | 'no_template'
+        | 'whatsapp_accepted';
     }
   | { channel: FanOutChannel; status: 'failed';  error: string };
 

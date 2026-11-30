@@ -48,6 +48,7 @@ Your information is shared with the healthcare practice you booked with, and wit
 - Transcription — Deepgram, which converts consultation audio to text
 - AI assistant — OpenAI and Anthropic, which draft summaries (see section 5)
 - Messaging — Meta, where you contact a practice through Instagram or Facebook
+- WhatsApp — Meta, for visit updates and prescription-ready notices only when you opt in. Reply STOP to that number to stop them.
 - Payments — Razorpay and PayPal, which process the transaction
 - Email — Resend, which delivers confirmations and notifications
 

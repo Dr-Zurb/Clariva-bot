@@ -196,7 +196,11 @@ export async function rescheduleAppointmentForDesk(
     await deleteQueueEntryByAppointmentId(appointmentId, correlationId);
   }
 
-  const patch: Record<string, unknown> = { appointment_date: newSlotStart.toISOString() };
+  const patch: Record<string, unknown> = {
+    appointment_date: newSlotStart.toISOString(),
+    patient_confirmed_at: null,
+    patient_confirmed_channel: null,
+  };
   if (nextOrigin !== row.booking_origin) {
     patch.booking_origin = nextOrigin;
   }

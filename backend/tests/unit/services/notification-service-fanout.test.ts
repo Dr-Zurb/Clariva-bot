@@ -346,7 +346,7 @@ describe('Notification fan-out helpers (Plan 01 · Task 16)', () => {
 
       expect(result.anySent).toBe(true);
       expect(result.sessionOrPrescriptionId).toBe(sessionId);
-      expect(result.channels).toHaveLength(4);
+      expect(result.channels).toHaveLength(5);
 
       const channelMap = Object.fromEntries(result.channels.map((c) => [c.channel, c]));
       expect(channelMap.sms.status).toBe('sent');
@@ -657,7 +657,7 @@ describe('Notification fan-out helpers (Plan 01 · Task 16)', () => {
 
       const result = await sendConsultationReadyToPatient({ sessionId, correlationId });
 
-      expect(result.channels).toHaveLength(4);
+      expect(result.channels).toHaveLength(5);
       const map = Object.fromEntries(result.channels.map((c) => [c.channel, c]));
       expect(map.sms.status).toBe('sent');
       expect(map.email.status).toBe('sent');
@@ -697,7 +697,7 @@ describe('Notification fan-out helpers (Plan 01 · Task 16)', () => {
 
       expect(result.anySent).toBe(true);
       expect(result.sessionOrPrescriptionId).toBe(prescriptionId);
-      expect(result.channels).toHaveLength(4);
+      expect(result.channels).toHaveLength(5);
       const map = Object.fromEntries(result.channels.map((c) => [c.channel, c]));
       expect(map.sms.status).toBe('sent');
       expect(map.email.status).toBe('sent');

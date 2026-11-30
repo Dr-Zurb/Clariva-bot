@@ -160,6 +160,7 @@ export function DeskIntakeClient({ token: initialToken }: { token: string }) {
 
   const [query, setQuery] = useState("");
   const [phone, setPhone] = useState("");
+  const [whatsappOptIn, setWhatsappOptIn] = useState(false);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [matches, setMatches] = useState<DeskPatientCard[] | null>(null);
@@ -522,6 +523,7 @@ export function DeskIntakeClient({ token: initialToken }: { token: string }) {
       ...(altDigits.length === 10 ? { altPhone: altDigits } : {}),
       ...(addressTrimmed ? { address: addressTrimmed } : {}),
       ...(confirmNew ? { confirmNew: true } : {}),
+      ...(formMode === "register" ? { whatsappOptIn } : {}),
     };
     return body;
   }
@@ -1375,6 +1377,19 @@ export function DeskIntakeClient({ token: initialToken }: { token: string }) {
               <p role="alert" className="text-xs text-destructive">
                 {phoneError}
               </p>
+            ) : null}
+            {formMode === "register" && digitsLast10(phone).length > 0 ? (
+              <label className="flex items-start gap-2 text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={whatsappOptIn}
+                  onChange={(event) => setWhatsappOptIn(event.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>
+                  Patient agreed to WhatsApp updates. Ask before ticking.
+                </span>
+              </label>
             ) : null}
           </div>
           <div className={fieldColClass}>

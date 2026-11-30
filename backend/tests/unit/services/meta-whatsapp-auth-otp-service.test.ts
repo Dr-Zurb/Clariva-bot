@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 
 jest.mock('../../../src/config/env', () => ({
   env: {
+    WHATSAPP_SENDING_ENABLED: false,
+    WHATSAPP_GRAPH_API_VERSION: 'v21.0',
     WHATSAPP_CLOUD_PHONE_NUMBER_ID: undefined as string | undefined,
     WHATSAPP_CLOUD_ACCESS_TOKEN: undefined as string | undefined,
     WHATSAPP_OTP_TEMPLATE_NAME: undefined as string | undefined,
@@ -26,6 +28,8 @@ import {
 } from '../../../src/services/meta-whatsapp-auth-otp-service';
 
 const mockedEnv = env as {
+  WHATSAPP_SENDING_ENABLED: boolean;
+  WHATSAPP_GRAPH_API_VERSION: string;
   WHATSAPP_CLOUD_PHONE_NUMBER_ID?: string;
   WHATSAPP_CLOUD_ACCESS_TOKEN?: string;
   WHATSAPP_OTP_TEMPLATE_NAME?: string;
@@ -33,6 +37,8 @@ const mockedEnv = env as {
 };
 
 function configureWhatsapp(): void {
+  mockedEnv.WHATSAPP_SENDING_ENABLED = true;
+  mockedEnv.WHATSAPP_GRAPH_API_VERSION = 'v21.0';
   mockedEnv.WHATSAPP_CLOUD_PHONE_NUMBER_ID = '1234567890';
   mockedEnv.WHATSAPP_CLOUD_ACCESS_TOKEN = 'test-token';
   mockedEnv.WHATSAPP_OTP_TEMPLATE_NAME = 'halo_aid_otp';
@@ -56,6 +62,7 @@ describe('toWhatsappRecipient', () => {
 
 describe('isWhatsappAuthOtpConfigured', () => {
   afterEach(() => {
+    mockedEnv.WHATSAPP_SENDING_ENABLED = false;
     mockedEnv.WHATSAPP_CLOUD_PHONE_NUMBER_ID = undefined;
     mockedEnv.WHATSAPP_CLOUD_ACCESS_TOKEN = undefined;
     mockedEnv.WHATSAPP_OTP_TEMPLATE_NAME = undefined;
@@ -63,12 +70,19 @@ describe('isWhatsappAuthOtpConfigured', () => {
 
   it('is false when any required field is missing', () => {
     expect(isWhatsappAuthOtpConfigured()).toBe(false);
+    mockedEnv.WHATSAPP_SENDING_ENABLED = true;
     mockedEnv.WHATSAPP_CLOUD_PHONE_NUMBER_ID = '1';
     mockedEnv.WHATSAPP_CLOUD_ACCESS_TOKEN = 'tok';
     expect(isWhatsappAuthOtpConfigured()).toBe(false);
   });
 
-  it('is true when phone id, token, and template name are set', () => {
+  it('is false when the kill switch is off', () => {
+    configureWhatsapp();
+    mockedEnv.WHATSAPP_SENDING_ENABLED = false;
+    expect(isWhatsappAuthOtpConfigured()).toBe(false);
+  });
+
+  it('is true when sending is on and phone id, token, and template name are set', () => {
     configureWhatsapp();
     expect(isWhatsappAuthOtpConfigured()).toBe(true);
   });
@@ -87,6 +101,7 @@ describe('sendWhatsappAuthOtp', () => {
 
   afterEach(() => {
     global.fetch = originalFetch;
+    mockedEnv.WHATSAPP_SENDING_ENABLED = false;
     mockedEnv.WHATSAPP_CLOUD_PHONE_NUMBER_ID = undefined;
     mockedEnv.WHATSAPP_CLOUD_ACCESS_TOKEN = undefined;
     mockedEnv.WHATSAPP_OTP_TEMPLATE_NAME = undefined;

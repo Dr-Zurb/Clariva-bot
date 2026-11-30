@@ -160,6 +160,7 @@ function BookPageContent({ slug }: { slug?: string }) {
   const [patientSex, setPatientSex] = useState("");
   const [reasonForVisit, setReasonForVisit] = useState("");
   const [consentGranted, setConsentGranted] = useState(false);
+  const [whatsappOptIn, setWhatsappOptIn] = useState(false);
   const [scheduledVisitAccepted, setScheduledVisitAccepted] = useState(false);
   const [intakeFieldError, setIntakeFieldError] = useState<{
     field: PublicBookingIntakeField;
@@ -459,6 +460,7 @@ function BookPageContent({ slug }: { slug?: string }) {
           patientSex: clinicIntake.value.patientSex,
           reasonForVisit: clinicIntake.value.reasonForVisit,
           consentGranted: true,
+          ...(patientPhone.trim() ? { whatsappOptIn } : {}),
           ...catalogPayload,
           ...(conversationToken ? { conversationToken } : {}),
         });
@@ -1026,6 +1028,23 @@ function BookPageContent({ slug }: { slug?: string }) {
                 </Link>
               </label>
             </div>
+            {patientPhone.trim() ? (
+              <div className="flex items-start gap-2">
+                <input
+                  id="book-whatsapp"
+                  type="checkbox"
+                  checked={whatsappOptIn}
+                  onChange={(e) => setWhatsappOptIn(e.target.checked)}
+                  className="mt-1 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-2 focus:ring-blue-500"
+                />
+                <label htmlFor="book-whatsapp" className="text-xs text-gray-700">
+                  Send my visit updates and prescription on WhatsApp to this number.
+                  <span className="mt-1 block text-gray-500">
+                    From Halo Aid&apos;s WhatsApp number for this clinic. Reply STOP anytime.
+                  </span>
+                </label>
+              </div>
+            ) : null}
             <p id="book-consent-help" className="sr-only">
               Consent is required before you can continue.
             </p>

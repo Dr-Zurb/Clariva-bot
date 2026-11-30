@@ -52,6 +52,7 @@ export type PublicClinicCheckoutInput = {
   consultationModality?: 'text' | 'voice' | 'video';
   /** Optional booking token from `?c=`. Ignored when it does not match this practice. */
   conversationToken?: string;
+  whatsappOptIn?: boolean;
 };
 
 export type PublicClinicCheckoutResult = {
@@ -257,6 +258,7 @@ export async function processPublicClinicCheckout(
         ? { catalogServiceId: quotePreview.catalogServiceId }
         : {}),
       ...(quotePreview.episodeId ? { episodeId: quotePreview.episodeId } : {}),
+      ...(input.whatsappOptIn !== undefined ? { whatsappOptIn: input.whatsappOptIn } : {}),
     },
     correlationId
   );

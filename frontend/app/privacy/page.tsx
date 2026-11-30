@@ -120,6 +120,11 @@ export default function PrivacyPage() {
               you contact a practice through Instagram or Facebook
             </li>
             <li>
+              <strong className="text-foreground">WhatsApp</strong> — Meta, for
+              visit updates and prescription-ready notices only when you opt in.
+              Reply STOP to that number to stop them.
+            </li>
+            <li>
               <strong className="text-foreground">Payments</strong> — Razorpay and
               PayPal, which process the transaction
             </li>

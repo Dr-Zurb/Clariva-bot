@@ -427,6 +427,8 @@ export const bookAppointmentSchema = z.object({
   bookingOrigin: z
     .enum(['booked', 'walk_in', 'overflow', 'return_after_completed', 'rebooked'])
     .optional(),
+  /** Missing means leave WhatsApp opt-in unchanged. */
+  whatsappOptIn: z.boolean().optional(),
 });
 
 export type BookAppointmentInput = z.infer<typeof bookAppointmentSchema>;
@@ -1121,6 +1123,7 @@ export const publicClinicCheckoutBodySchema = z.object({
     .max(REASON_MAX_LEN, `Reason for visit must be at most ${REASON_MAX_LEN} characters`),
   consentGranted: z.literal(true, { message: 'Consent is required' }),
   conversationToken: z.string().trim().min(1).max(2000).optional(),
+  whatsappOptIn: z.boolean().optional(),
 });
 
 export type PublicClinicCheckoutBody = z.infer<typeof publicClinicCheckoutBodySchema>;
@@ -1448,6 +1451,7 @@ export const createFrontDeskPatientBodySchema = z
     address: optionalPatientAddressSchema,
     /** RQ5: proceed even when possible matches exist. Never auto-merge. */
     confirmNew: z.boolean().optional(),
+    whatsappOptIn: z.boolean().optional(),
   })
   .superRefine((data, ctx) => {
     if (data.dateOfBirth) {

@@ -15,6 +15,7 @@ import {
   Sex,
 } from '../types';
 import { BookAppointmentInput, WrapUpBody } from '../utils/validation';
+import { applyWhatsappChoiceIfPresent } from './whatsapp-opt-in-service';
 import {
   mapConsultationTypeToModality,
   recordBillableConsult,
@@ -575,6 +576,14 @@ export async function bookAppointment(
   }
 
   recordOpdBookingTotal(opdMode, correlationId);
+
+  await applyWhatsappChoiceIfPresent({
+    patientId: data.patientId,
+    choice: data.whatsappOptIn,
+    method: userId ? 'desk' : 'booking_page',
+    actor: userId ?? 'patient',
+    correlationId,
+  });
 
   const created = enrichRowWithDemographics(row);
   if (queueToken != null) {
@@ -1330,7 +1339,11 @@ export async function cancelAppointmentForPatient(
 
   const { data: updated, error } = await admin
     .from('appointments')
-    .update({ status: 'cancelled' })
+    .update({
+      status: 'cancelled',
+      patient_confirmed_at: null,
+      patient_confirmed_channel: null,
+    })
     .eq('id', appointmentId)
     .select(APPOINTMENT_SELECT_WITH_DEMOGRAPHICS)
     .single();

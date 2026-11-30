@@ -1365,7 +1365,7 @@ export function buildAppointmentReminder24hDm(input: AppointmentReminder24hDmInp
         : `Just a reminder — your visit with **${practice}** is tomorrow (${when}).`,
       '',
       "We'll send a waiting-room link closer to your appointment.",
-      'Reply in this thread if you need to reschedule.',
+      'To change this visit, use the link in the next message or contact the clinic.',
     ],
     hi: [
       timeLeft
@@ -1373,7 +1373,7 @@ export function buildAppointmentReminder24hDm(input: AppointmentReminder24hDmInp
         : `रिमाइंडर: **${practice}** के साथ आपकी विज़िट कल है (${when})।`,
       '',
       'अपॉइंटमेंट के करीब हम वेटिंग-रूम लिंक भेजेंगे।',
-      'रिशेड्यूल के लिए इस थ्रेड में जवाब दें।',
+      'विज़िट बदलने के लिए अगले संदेश का लिंक इस्तेमाल करें या क्लिनिक से संपर्क करें।',
     ],
     pa: [
       timeLeft
@@ -1381,7 +1381,7 @@ export function buildAppointmentReminder24hDm(input: AppointmentReminder24hDmInp
         : `Reminder: **${practice}** naal tuhadi visit kal hai (${when}).`,
       '',
       'Appointment de kareeb asi waiting-room link bhejange.',
-      'Reschedule laee is thread vich reply karo.',
+      'Visit badaln laee agle message da link varo jaa clinic naal sampark karo.',
     ],
   };
 

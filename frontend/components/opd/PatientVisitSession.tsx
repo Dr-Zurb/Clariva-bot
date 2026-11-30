@@ -240,6 +240,9 @@ export default function PatientVisitSession({
         <OpdAppointmentCard mode={snapshot.opdMode}>
           <div className="space-y-4">
             <p className="text-sm text-gray-600">
+              To change this visit, contact the clinic.
+            </p>
+            <p className="text-sm text-gray-600">
               Status:{" "}
               <span className="font-medium capitalize text-gray-900">
                 {snapshot.status}

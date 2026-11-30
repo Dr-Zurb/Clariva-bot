@@ -134,6 +134,7 @@ export type CreateDeskPatientBody = {
   altPhone?: string;
   address?: string;
   confirmNew?: boolean;
+  whatsappOptIn?: boolean;
 };
 
 export type DeskError = Error & {
