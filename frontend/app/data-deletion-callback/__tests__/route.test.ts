@@ -1,10 +1,12 @@
+// @vitest-environment node
 import { createHmac } from "crypto";
 import { NextRequest } from "next/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../route";
 import { GET } from "../status/route";
 
 const APP_SECRET = "test-app-secret";
+const BACKEND_CODE = "del-1780000000000-abcdef123456";
 
 function b64url(buf: Buffer): string {
   return buf
@@ -20,8 +22,25 @@ function makeSignedRequest(payloadObj: unknown, secret: string): string {
   return `${sig}.${payload}`;
 }
 
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+let fetchMock: ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  vi.stubEnv("API_URL", "https://backend.test");
+  // Default: backend unreachable. Tests that need it up override this.
+  fetchMock = vi.fn().mockRejectedValue(new Error("backend down"));
+  vi.stubGlobal("fetch", fetchMock);
+});
+
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 describe("POST /data-deletion-callback", () => {
@@ -33,10 +52,11 @@ describe("POST /data-deletion-callback", () => {
     });
     const res = await POST(req);
     expect(res.status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("keeps an axolem.com status link when Meta posts to the new host", async () => {
-    vi.stubEnv("META_APP_SECRET", APP_SECRET);
+  it("forwards the request to the backend and returns the backend's code", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ confirmation_code: BACKEND_CODE }));
     const signed = makeSignedRequest({ user_id: "fb-user-9" }, APP_SECRET);
     const req = new NextRequest("https://axolem.com/data-deletion-callback", {
       method: "POST",
@@ -48,29 +68,54 @@ describe("POST /data-deletion-callback", () => {
       body: new URLSearchParams({ signed_request: signed }).toString(),
     });
     const res = await POST(req);
-    const body = (await res.json()) as { url: string };
+    const body = (await res.json()) as { url: string; confirmation_code: string };
+
     expect(res.status).toBe(200);
-    expect(body.url).toMatch(/^https:\/\/axolem\.com\/data-deletion\?code=/);
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      "https://backend.test/data-deletion-callback",
+    );
+    expect(body.confirmation_code).toBe(BACKEND_CODE);
+    expect(body.url).toBe(`https://axolem.com/data-deletion?code=${BACKEND_CODE}`);
   });
 
-  it("returns the Meta shape for a validly-signed request", async () => {
+  it("keeps the host Meta posted to in the status link", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ confirmation_code: BACKEND_CODE }));
+    const req = new NextRequest("https://haloaid.com/data-deletion-callback", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ signed_request: "sig.payload" }),
+    });
+    const res = await POST(req);
+    const body = (await res.json()) as { url: string };
+    expect(body.url).toBe(`https://haloaid.com/data-deletion?code=${BACKEND_CODE}`);
+  });
+
+  it("issues a manual code for a verified request when the backend is down", async () => {
     vi.stubEnv("META_APP_SECRET", APP_SECRET);
     const signed = makeSignedRequest({ user_id: "fb-user-9" }, APP_SECRET);
-    const req = new NextRequest("https://haloaid.com/data-deletion-callback", {
+    const req = new NextRequest("https://axolem.com/data-deletion-callback", {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ signed_request: signed }).toString(),
     });
     const res = await POST(req);
-    const body = (await res.json()) as {
-      url: string;
-      confirmation_code: string;
-    };
+    const body = (await res.json()) as { confirmation_code: string };
     expect(res.status).toBe(200);
-    expect(body.confirmation_code).toMatch(/^del-\d+-([a-f0-9]{12})$/);
-    expect(body.url).toBe(
-      `https://haloaid.com/data-deletion?code=${body.confirmation_code}`,
-    );
+    expect(body.confirmation_code).toMatch(/^del-\d+-manual$/);
+  });
+
+  it("issues an invalid code for a bad signature when the backend is down", async () => {
+    vi.stubEnv("META_APP_SECRET", APP_SECRET);
+    const signed = makeSignedRequest({ user_id: "fb-user-9" }, "wrong-secret");
+    const req = new NextRequest("https://haloaid.com/data-deletion-callback", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ signed_request: signed }),
+    });
+    const res = await POST(req);
+    const body = (await res.json()) as { confirmation_code: string };
+    expect(res.status).toBe(200);
+    expect(body.confirmation_code).toContain("invalid");
   });
 
   it("does not leak Render's internal origin into the status URL", async () => {
@@ -84,20 +129,6 @@ describe("POST /data-deletion-callback", () => {
     expect(res.status).toBe(200);
     expect(body.url).toMatch(/^https:\/\/axolem\.com\/data-deletion\?code=/);
   });
-
-  it("does not require a user_id match for a bad signature, but still returns the shape", async () => {
-    vi.stubEnv("META_APP_SECRET", APP_SECRET);
-    const signed = makeSignedRequest({ user_id: "fb-user-9" }, "wrong-secret");
-    const req = new NextRequest("https://haloaid.com/data-deletion-callback", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ signed_request: signed }),
-    });
-    const res = await POST(req);
-    const body = (await res.json()) as { confirmation_code: string };
-    expect(res.status).toBe(200);
-    expect(body.confirmation_code).toContain("invalid");
-  });
 });
 
 describe("GET /data-deletion-callback/status", () => {
@@ -107,15 +138,33 @@ describe("GET /data-deletion-callback/status", () => {
     expect(res.status).toBe(400);
   });
 
-  it("returns received for an issued-looking code", async () => {
+  it("returns the status the backend recorded", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ code: BACKEND_CODE, status: "completed" }));
     const req = new NextRequest(
-      "https://haloaid.com/data-deletion-callback/status?code=del-1780000000000-abcdef123456",
+      `https://axolem.com/data-deletion-callback/status?code=${BACKEND_CODE}`,
     );
     const res = await GET(req);
     expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ code: BACKEND_CODE, status: "completed" });
+  });
+
+  it("answers a manual code without the backend", async () => {
+    const req = new NextRequest(
+      "https://axolem.com/data-deletion-callback/status?code=del-1780000000000-manual",
+    );
+    const res = await GET(req);
     expect(await res.json()).toEqual({
-      code: "del-1780000000000-abcdef123456",
-      status: "received",
+      code: "del-1780000000000-manual",
+      status: "manual",
     });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("returns 502 when the backend cannot answer", async () => {
+    const req = new NextRequest(
+      `https://axolem.com/data-deletion-callback/status?code=${BACKEND_CODE}`,
+    );
+    const res = await GET(req);
+    expect(res.status).toBe(502);
   });
 });

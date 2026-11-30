@@ -80,7 +80,7 @@ Roles: **Data Principal** (patient) · **Data Fiduciary** · **Data Processor** 
 |---|---|---|
 | Notice + consent (purpose-limited, withdrawable) | Plain-language notice at collection; itemised purposes | Consent object + revocation exist (`consent_status`, `handleRevocation`); **verify the *notice* copy exists** |
 | Data-principal rights (access, correction, erasure, grievance, nomination) | A request workflow + a named **Grievance Officer** | Export/erasure are "future tasks" in `COMPLIANCE.md` — **build before launch** |
-| Children's data | Verifiable parental consent; no behavioural tracking | Relevant if pediatrics — **gap** |
+| Children's data | Verifiable parental consent; no behavioural tracking | `/privacy` section 11 (30 Nov 2026): a parent or guardian books and consents; no tracking or ads. Booking does not check age yet |
 | Security safeguards | Encryption, access control, audit | Strong: RLS, `audit-logger.ts`, `validateNoPHI` |
 | **Breach notification** to the Data Protection Board + affected principals | A written, tested incident-response runbook with the DPDP timeline | `COMPLIANCE.md §J` has the rules; **the runbook itself is a gap** |
 | Retention limits | Region-configurable retention | `regulatory-retention-service.ts` + [`DATA_RETENTION.md`](../engineering/compliance/DATA_RETENTION.md) |

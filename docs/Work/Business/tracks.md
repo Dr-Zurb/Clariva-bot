@@ -136,7 +136,9 @@ Live URLs (frontend on Render, 29 Aug 2026):
 - Terms: https://haloaid.com/terms
 - Data deletion: https://haloaid.com/data-deletion
 
-Still open for a later counsel pass: named Grievance Officer, consent language at collection, breach-notification plan. Not a product launch — backend is not hosted.
+Still open for a later counsel pass: consent language at collection, breach-notification plan. Not a product launch — backend is not hosted.
+
+**30 Nov 2026:** Grievance Officer named on `/privacy`: Abhishek Sahil, `founder@axolem.com`. Live URLs are now `https://axolem.com/privacy`, `/terms`, `/data-deletion` (the `www` host redirects). The page change ships on the next deploy of `main`.
 
 Add to the same counsel sitting (30 Aug): **in-clinic ambient audio recording of a walk-in consult.** Today's recording attestation covers Twilio teleconsult audio as a disclosed mandate; a microphone in a physical consulting room captures a patient who never agreed to those terms and creates PHI outside the existing retention/erasure machinery. Blocks Phase 3 of [`plan-visit-narrative.md`](../Product%20plans/plan-visit-narrative.md). Related: Chrome's `SpeechRecognition` API sends audio to Google — fine for the doctor dictating, a third-party processor the moment a patient is in the room.
 
@@ -166,11 +168,11 @@ We need contract language before a clinic with a large Instagram following goes 
 5. Liability for platform actions (including account restriction) should be capped.
 6. Meta's Platform Terms treat Halo Aid as a "Tech Provider" and require us to contractually prohibit the clinic from processing Instagram-derived data in a way that violates Meta's terms (Platform Terms §5.b.ii.4.a). The agreement needs that clause.
 7. Separate question, please advise in writing: Meta's Developer Policies §5 say messaging must not be used "to facilitate direct conversations between people and healthcare providers or to send or collect any patient data obtained from healthcare providers." How does that read against (a) an appointment/FAQ receptionist bot on a clinic account, and (b) appointment reminders / prescription-ready notices sent in DMs? (Full text + our audit: `docs/Reference/engineering/compliance/meta-terms/2026-09-15/`.) **22 Oct 2026:** Meta answered (a). They rejected `instagram_business_manage_messages` under Developer Policy 5.7.5 using that sentence. Do not ask counsel whether a clinic receptionist bot will pass App Review. Messaging Advanced Access stays closed.
-8. WhatsApp (29 Nov 2026, not sent): Halo Aid may send visit-time and prescription-ready notices on WhatsApp only after the patient opts in, with clinic name, time, and a button, and no diagnosis, medicine, test, or patient name. Reply STOP stops it. Please advise whether that utility-template pattern, and a later PDF-on-WhatsApp option that stays off until you clear it, is acceptable. Do not start a second Meta app or ask again for `instagram_business_manage_messages`.
+8. WhatsApp. **Answered by the owner on 30 Nov 2026.** No outside attorney. Visit messages may go out after the patient opts in, with the clinic name, the time, and a button, and with no diagnosis, medicine, test, or patient name. STOP stops them. The prescription PDF may go in the chat after Meta approves `rx_ready_pdf`. The message text stays plain. Email still attaches the PDF. If Meta rejects the file, use a link. The clinic is responsible for the care and the prescription. Axolem is responsible for the messaging product. Meta delivers the message and is named in the privacy notice, with the opt-in and STOP. One Axolem number sends for every clinic, with the clinic name in each message. A STOP on that number stops WhatsApp for that phone at every clinic. **30 Nov 2026, later:** the owner changed the number model. Each doctor will connect a clinic number through Tech Provider so patients see that doctor's brand. The Axolem number remains until that doctor connects. The application is not submitted yet. Real patients still wait for the owner's go-live. The PDF send flag stays off until Meta approves the template. Do not start a second Meta app or ask again for `instagram_business_manage_messages`. **Promise the build must keep:** `/privacy` section 3 (30 Nov 2026) says a clinic can disconnect WhatsApp in Axolem, and that on disconnect Axolem stops sending from that number and deletes the access token. The clinic-connection build needs a disconnect control that does both.
 
 Please put this in the pilot / customer agreement.
 
-**Next action:** send that draft to ⟨attorney⟩. Do not invent the wording here.
+**Next action:** send points 1–7 to ⟨attorney⟩. Point 8 was answered by the owner on 30 Nov 2026. Do not invent the wording here.
 
 **Terms audit done 15 Sep 2026:** every current Meta/Instagram terms document snapshotted and read line-by-line → [`meta-terms/2026-09-15/AUDIT.md`](../../Reference/engineering/compliance/meta-terms/2026-09-15/AUDIT.md). Biggest find is the §5 Healthcare clause (point 7 above). Engineering program: [`plan-meta-channel-align.md`](../Product%20plans/plan-meta-channel-align.md) — P1, P2, and P3 implemented 2026-09-16. This L10 sitting is still a counsel send, not a start gate.
 
@@ -183,7 +185,7 @@ The long pole. Meta's review clock runs in **weeks**, so everything here should 
 ### M1 · Data deletion callback — `ACTIVE`
 Meta requires a working data-deletion callback endpoint before granting the messaging permissions.
 
-Public callback (frontend on Render; acks Meta and serves a status page). Real Instagram disconnect still lives on the Express backend and will take over when that host is live.
+Public callback (frontend on Render; acks Meta and serves a status page). **30 Nov 2026:** the website callback now hands each request to the backend, which removes the doctor's Instagram connection and records a status. The status page shows that status. If the backend cannot be reached, the person gets a `manual` code and is asked to email `founder@axolem.com`; nothing is recorded in that case. Live on the next deploy of `main`.
 
 - Callback URL: https://haloaid.com/data-deletion-callback
 - Status page: https://haloaid.com/data-deletion?code=…

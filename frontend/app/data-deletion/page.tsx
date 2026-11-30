@@ -85,18 +85,18 @@ export default function DataDeletionPage({
             <li>
               <strong className="text-foreground">Via Facebook/Instagram:</strong>{" "}
               If you connected our app through Facebook or Instagram, go to
-              Settings &amp; Privacy → Settings → Apps and Websites, find Halo
-              Aid, and click &quot;Remove&quot; or &quot;Send Request&quot; to
+              Settings &amp; Privacy → Settings → Apps and Websites, find
+              Axolem, and click &quot;Remove&quot; or &quot;Send Request&quot; to
               trigger a data deletion request. We will receive the request and
               process it.
             </li>
             <li>
               <strong className="text-foreground">Via email:</strong> Write to{" "}
               <a
-                href="mailto:founder@haloaid.com"
+                href="mailto:founder@axolem.com"
                 className="font-medium text-primary underline-offset-4 hover:underline"
               >
-                founder@haloaid.com
+                founder@axolem.com
               </a>{" "}
               with the subject &quot;Data Deletion Request&quot;. Include the
               identifiers you used — name, phone number, and/or the Instagram

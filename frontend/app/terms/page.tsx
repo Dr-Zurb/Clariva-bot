@@ -218,10 +218,10 @@ export default function TermsPage() {
           <p>
             Questions about these terms go to{" "}
             <a
-              href="mailto:founder@haloaid.com"
+              href="mailto:founder@axolem.com"
               className="font-medium text-primary underline-offset-4 hover:underline"
             >
-              founder@haloaid.com
+              founder@axolem.com
             </a>
             . For anything about your care or your appointment, contact your
             healthcare practice directly.

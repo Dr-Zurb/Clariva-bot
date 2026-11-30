@@ -1,12 +1,14 @@
 /**
  * GET /data-deletion-callback/status?code=...
  *
+ * Returns the status the backend recorded for a Meta confirmation code.
  * Unknown codes return `unknown` (no existence leak of other records).
+ * Answers 502 when the backend cannot be reached.
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { deletionStatusForCode } from "@/lib/meta/data-deletion-callback";
+import { lookupDeletionStatus } from "@/lib/meta/data-deletion-callback";
 
 export const runtime = "nodejs";
 
@@ -19,5 +21,10 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   }
 
   const code = parsed.data;
-  return NextResponse.json({ code, status: deletionStatusForCode(code) });
+  try {
+    const status = await lookupDeletionStatus(code);
+    return NextResponse.json({ code, status });
+  } catch {
+    return NextResponse.json({ error: "Status unavailable" }, { status: 502 });
+  }
 }

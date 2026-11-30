@@ -46,14 +46,14 @@ export function MarketingFooter() {
             Gali No. 10, Shiv Nagar, Batala, Gurdaspur - 143505, Punjab, India
             {" · "}
             <a
-              href="mailto:founder@haloaid.com"
+              href="mailto:founder@axolem.com"
               className="underline-offset-4 hover:text-[hsl(var(--halo-navy))] hover:underline"
             >
-              founder@haloaid.com
+              founder@axolem.com
             </a>
             {" · "}
             <a
-              href="mailto:founder@haloaid.com?subject=Security%20issue"
+              href="mailto:founder@axolem.com?subject=Security%20issue"
               className="underline-offset-4 hover:text-[hsl(var(--halo-navy))] hover:underline"
             >
               Report a security issue

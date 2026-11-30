@@ -17,7 +17,7 @@ const CONFIRM_WORDS = new Set(['confirm', 'confirmed']);
 const STOP_REPLY = 'WhatsApp updates are stopped. Reply START to turn them back on.';
 const START_REPLY = 'WhatsApp updates are on again. Reply STOP to stop them.';
 const AUTO_REPLY =
-  'This number sends visit updates for clinics that use Halo Aid. Messages here are not read. To change a visit, use the button in your last message or contact your clinic. Reply STOP to stop these messages.';
+  'This number sends visit updates for clinics that use Axolem. Messages here are not read. To change a visit, use the button in your last message or contact your clinic. Reply STOP to stop these messages.';
 const CONFIRM_CHANGED = 'This visit has changed. Use View visit for the latest.';
 
 export type ConfirmTapResult =

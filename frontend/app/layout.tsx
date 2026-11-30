@@ -20,9 +20,9 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  metadataBase: process.env.NEXT_PUBLIC_APP_URL
-    ? new URL(process.env.NEXT_PUBLIC_APP_URL)
-    : undefined,
+  // Without a base, Next uses the listen address (localhost:10000 on Render)
+  // for link-preview images.
+  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "https://axolem.com"),
   title: {
     default: "Axolem",
     template: "%s · Axolem",

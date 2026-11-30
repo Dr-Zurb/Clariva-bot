@@ -12,7 +12,7 @@ export default function PrivacyPage() {
       <h1 className="text-3xl font-bold tracking-tight text-foreground">
         Privacy Policy
       </h1>
-      <p className="mt-2 text-sm text-muted-foreground">Last updated: November 2026</p>
+      <p className="mt-2 text-sm text-muted-foreground">Last updated: 30 November 2026</p>
 
       <div className="mt-8 space-y-8 text-foreground/80">
         <section className="space-y-3">
@@ -22,10 +22,10 @@ export default function PrivacyPage() {
             PRIVATE LIMITED</strong> (CIN U62090PB2026PTC069487), Gali No. 10, Shiv
             Nagar, Batala, Gurdaspur - 143505, Punjab, India. You can reach us at{" "}
             <a
-              href="mailto:founder@haloaid.com"
+              href="mailto:founder@axolem.com"
               className="font-medium text-primary underline-offset-4 hover:underline"
             >
-              founder@haloaid.com
+              founder@axolem.com
             </a>
             .
           </p>
@@ -33,8 +33,8 @@ export default function PrivacyPage() {
             We provide software that healthcare practices use to organize their
             posts, book appointments, run consultations, and record clinical
             notes. This policy explains how information is handled when you
-            interact with the service through Instagram, Facebook, our booking
-            pages, a consultation link, or a practice&apos;s front desk.
+            interact with the service through Instagram, Facebook, WhatsApp, our
+            booking pages, a consultation link, or a practice&apos;s front desk.
           </p>
           <p>
             <strong className="text-foreground">Your records belong to your
@@ -42,7 +42,7 @@ export default function PrivacyPage() {
             collected and how long it is kept. Axolem processes that information
             on their instructions, in order to provide the service. If you want your
             records changed or removed, your practice can action that directly, and
-            you can also ask us using the routes in section 8.
+            you can also ask us using the routes in section 9.
           </p>
         </section>
 
@@ -78,7 +78,35 @@ export default function PrivacyPage() {
 
         <section className="space-y-3">
           <h2 className="text-lg font-semibold text-foreground">
-            3. How we use your information
+            3. Doctors and clinics
+          </h2>
+          <p>
+            When you sign up, we keep your name, email, phone, clinic details, and
+            billing records.
+          </p>
+          <p>
+            When you connect an Instagram or Facebook page, we receive the messages
+            and comments people send to that page, and an access token so we can
+            reply for you.
+          </p>
+          <p>
+            When you connect your WhatsApp Business account through Meta, Meta
+            gives us your WhatsApp account ID, phone number ID, display name,
+            business ID, and an access token. We use these only to send your
+            patients&apos; visit messages from your number, manage your message
+            templates, and receive delivery updates and patient replies.
+          </p>
+          <p>
+            We do not sell this data, use it for advertising, or share it beyond
+            the providers in section 5. You can disconnect in Axolem or in Meta
+            Business Settings. When you disconnect, we stop sending from your
+            number and delete the access token.
+          </p>
+        </section>
+
+        <section className="space-y-3">
+          <h2 className="text-lg font-semibold text-foreground">
+            4. How we use your information
           </h2>
           <p>
             We use it to schedule and confirm appointments, send reminders, run the
@@ -91,7 +119,7 @@ export default function PrivacyPage() {
 
         <section className="space-y-3">
           <h2 className="text-lg font-semibold text-foreground">
-            4. Who we share it with
+            5. Who we share it with
           </h2>
           <p>
             Your information is shared with the healthcare practice you booked with,
@@ -104,16 +132,21 @@ export default function PrivacyPage() {
               Supabase, which stores your records
             </li>
             <li>
-              <strong className="text-foreground">Video and voice consultations</strong>{" "}
-              — Twilio, which carries the call and stores any recording
+              <strong className="text-foreground">Website and servers</strong> —
+              Render, which runs our website and backend
             </li>
             <li>
-              <strong className="text-foreground">Transcription</strong> — Deepgram,
-              which converts consultation audio to text
+              <strong className="text-foreground">Calls and text messages</strong>{" "}
+              — Twilio, which carries video and voice consultations, sends SMS, and
+              stores any recording
             </li>
             <li>
-              <strong className="text-foreground">AI assistant</strong> — OpenAI and
-              Anthropic, which draft summaries (see section 5)
+              <strong className="text-foreground">Transcription</strong> — Deepgram
+              and Groq, which convert consultation audio to text
+            </li>
+            <li>
+              <strong className="text-foreground">AI assistant</strong> — OpenAI,
+              which drafts summaries (see section 6)
             </li>
             <li>
               <strong className="text-foreground">Messaging</strong> — Meta, where
@@ -121,8 +154,9 @@ export default function PrivacyPage() {
             </li>
             <li>
               <strong className="text-foreground">WhatsApp</strong> — Meta, for
-              visit updates and prescription-ready notices only when you opt in.
-              Reply STOP to that number to stop them.
+              visit updates and your prescription, only when you opt in. We act
+              only on STOP, START, and Confirm. Other messages to that number are
+              not read. Reply STOP to stop them.
             </li>
             <li>
               <strong className="text-foreground">Payments</strong> — Razorpay and
@@ -141,7 +175,7 @@ export default function PrivacyPage() {
 
         <section className="space-y-3">
           <h2 className="text-lg font-semibold text-foreground">
-            5. AI and your data
+            6. AI and your data
           </h2>
           <p>
             Where an assistant drafts a summary, or clinical AI writes what the
@@ -158,26 +192,26 @@ export default function PrivacyPage() {
 
         <section className="space-y-3">
           <h2 className="text-lg font-semibold text-foreground">
-            6. Where your data is stored
+            7. Where your data is stored
           </h2>
           <p>
             Your data is encrypted in transit and at rest. Some of the service
-            providers listed in section 4 process or store data outside India in
+            providers listed in section 5 process or store data outside India in
             order to deliver their part of the service — video consultations are one
             example. If you want to know where a specific category of your data is
             held, ask us at{" "}
             <a
-              href="mailto:founder@haloaid.com"
+              href="mailto:founder@axolem.com"
               className="font-medium text-primary underline-offset-4 hover:underline"
             >
-              founder@haloaid.com
+              founder@axolem.com
             </a>
             .
           </p>
         </section>
 
         <section className="space-y-3">
-          <h2 className="text-lg font-semibold text-foreground">7. Retention</h2>
+          <h2 className="text-lg font-semibold text-foreground">8. Retention</h2>
           <p>
             We keep information for as long as your practice needs it to care for you
             and to meet their record-keeping and tax obligations, then delete or
@@ -188,7 +222,7 @@ export default function PrivacyPage() {
 
         <section className="space-y-3">
           <h2 className="text-lg font-semibold text-foreground">
-            8. Your rights and data deletion
+            9. Your rights and data deletion
           </h2>
           <p>
             You can ask to access, correct, or delete your personal data, and you can
@@ -208,10 +242,10 @@ export default function PrivacyPage() {
             <li>
               Email{" "}
               <a
-                href="mailto:founder@haloaid.com"
+                href="mailto:founder@axolem.com"
                 className="font-medium text-primary underline-offset-4 hover:underline"
               >
-                founder@haloaid.com
+                founder@axolem.com
               </a>
               , or
             </li>
@@ -234,7 +268,7 @@ export default function PrivacyPage() {
         </section>
 
         <section className="space-y-3">
-          <h2 className="text-lg font-semibold text-foreground">9. Security</h2>
+          <h2 className="text-lg font-semibold text-foreground">10. Security</h2>
           <p>
             We use encryption, access controls, database-level separation between
             practices, and audit logging to protect your data. Our practices are
@@ -243,17 +277,28 @@ export default function PrivacyPage() {
         </section>
 
         <section className="space-y-3">
+          <h2 className="text-lg font-semibold text-foreground">11. Children</h2>
+          <p>
+            A patient under 18 should be booked by a parent or guardian, who
+            gives consent for them. The practice can record the guardian&apos;s
+            name and relation. The practice uses a child&apos;s data only to
+            provide care. We do not use children&apos;s data for tracking,
+            behavioural monitoring, or advertising.
+          </p>
+        </section>
+
+        <section className="space-y-3">
           <h2 className="text-lg font-semibold text-foreground">
-            10. Grievances and contact
+            12. Grievances and contact
           </h2>
           <p>
             If you have a privacy question or complaint, write to our Grievance
-            Officer at{" "}
+            Officer, Abhishek Sahil, at{" "}
             <a
-              href="mailto:founder@haloaid.com"
+              href="mailto:founder@axolem.com"
               className="font-medium text-primary underline-offset-4 hover:underline"
             >
-              founder@haloaid.com
+              founder@axolem.com
             </a>
             . We will acknowledge your complaint and respond within 30 days.
           </p>
@@ -261,7 +306,7 @@ export default function PrivacyPage() {
 
         <section className="space-y-3">
           <h2 className="text-lg font-semibold text-foreground">
-            11. Changes to this policy
+            13. Changes to this policy
           </h2>
           <p>
             We may update this policy as the product changes. The date at the top

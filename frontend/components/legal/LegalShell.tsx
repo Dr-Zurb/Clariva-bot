@@ -69,14 +69,14 @@ export function LegalShell({ children, activeHref }: LegalShellProps) {
             Gali No. 10, Shiv Nagar, Batala, Gurdaspur - 143505, Punjab, India
             {" · "}
             <a
-              href="mailto:founder@haloaid.com"
+              href="mailto:founder@axolem.com"
               className="text-primary underline-offset-4 hover:underline"
             >
-              founder@haloaid.com
+              founder@axolem.com
             </a>
             {" · "}
             <a
-              href="mailto:founder@haloaid.com?subject=Security%20issue"
+              href="mailto:founder@axolem.com?subject=Security%20issue"
               className="text-primary underline-offset-4 hover:underline"
             >
               Report a security issue

@@ -7,8 +7,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import {
-  generateConfirmationCode,
+  forwardDeletionToBackend,
   generateInvalidConfirmationCode,
+  generateManualConfirmationCode,
   getMetaAppSecret,
   parseSignedRequest,
 } from "@/lib/meta/data-deletion-callback";
@@ -74,11 +75,17 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: "Missing signed_request" }, { status: 400 });
   }
 
-  const data = parseSignedRequest(signedRequest, getMetaAppSecret());
-  const userId = data?.user_id;
-  if (!userId) {
-    return metaOk(req, generateInvalidConfirmationCode());
+  // The backend verifies the signature and removes the Instagram connection.
+  const backendCode = await forwardDeletionToBackend(signedRequest);
+  if (backendCode) {
+    return metaOk(req, backendCode);
   }
 
-  return metaOk(req, generateConfirmationCode());
+  // Backend unreachable: nothing was recorded. A verified request gets a
+  // `manual` code, and the status page asks the person to email us with it.
+  const data = parseSignedRequest(signedRequest, getMetaAppSecret());
+  if (!data?.user_id) {
+    return metaOk(req, generateInvalidConfirmationCode());
+  }
+  return metaOk(req, generateManualConfirmationCode());
 }

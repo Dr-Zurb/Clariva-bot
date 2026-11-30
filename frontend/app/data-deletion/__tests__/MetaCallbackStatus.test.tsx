@@ -26,4 +26,39 @@ describe("MetaCallbackStatus", () => {
       expect(screen.getByText(/Request received/i)).toBeInTheDocument();
     });
   });
+
+  it("says the connection is removed when the backend completed it", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ status: "completed" }),
+      }),
+    );
+
+    render(<MetaCallbackStatus code="del-1780000000000-abcdef123456" />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/access token is deleted/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/backend is live/i)).not.toBeInTheDocument();
+  });
+
+  it("asks the person to email us when the request could not be finished", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ status: "manual" }),
+      }),
+    );
+
+    render(<MetaCallbackStatus code="del-1780000000000-manual" />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/could not finish it automatically/i),
+      ).toBeInTheDocument();
+    });
+  });
 });

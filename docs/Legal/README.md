@@ -16,7 +16,7 @@ A lawyer has not reviewed this folder.
 | Clinical AI notice | Patient, English and Hindi | Approved by you, 28 Nov 2026. Version `2026-11-26` | [shown/clinical-ai-patient-notice.md](./shown/clinical-ai-patient-notice.md) |
 | Halo Sense agreement | Doctor, before the social assistant | Approved by you, 25 Nov 2026. Version `2026-11-25` | [shown/halo-sense-agreement.md](./shown/halo-sense-agreement.md) |
 | Terms of Service | Everyone, `/terms` | On the site. Last updated October 2026 | [shown/terms-of-service.md](./shown/terms-of-service.md) |
-| Privacy Policy | Everyone, `/privacy` | On the site. Last updated November 2026. Same AI retention sentence as the clinical notice | [shown/privacy-policy.md](./shown/privacy-policy.md) |
+| Privacy Policy | Everyone, `/privacy` | Updated 30 Nov 2026 for Meta Tech Provider review, ships on next deploy. Same AI retention sentence as the clinical notice | [shown/privacy-policy.md](./shown/privacy-policy.md) |
 | Data deletion | Everyone, `/data-deletion` | On the site | [shown/data-deletion.md](./shown/data-deletion.md) |
 | Booking consent, audio disclosure, video consent, recording attestation | Patient or doctor, in the product | Mixed. Recording attestation is still a draft | [shown/booking-and-recording.md](./shown/booking-and-recording.md) |
 

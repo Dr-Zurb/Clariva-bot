@@ -1,6 +1,6 @@
 # Data deletion
 
-Copied from the live page on 28 Nov 2026.
+Matches the page source on 30 Nov 2026. App name and email changed that day; live on the next deploy of `main`.
 
 - Who sees it: anyone at `/data-deletion`
 - App source: `frontend/app/data-deletion/page.tsx`
@@ -18,6 +18,6 @@ The clinical portions of your medical record (appointments, prescriptions, consu
 
 ## Other ways to request deletion
 
-- Via Facebook/Instagram: If you connected our app through Facebook or Instagram, go to Settings & Privacy → Settings → Apps and Websites, find Halo Aid, and click "Remove" or "Send Request" to trigger a data deletion request. We will receive the request and process it.
-- Via email: Write to founder@haloaid.com with the subject "Data Deletion Request". Include the identifiers you used — name, phone number, and/or the Instagram handle — so we can find your records.
+- Via Facebook/Instagram: If you connected our app through Facebook or Instagram, go to Settings & Privacy → Settings → Apps and Websites, find Axolem, and click "Remove" or "Send Request" to trigger a data deletion request. We will receive the request and process it.
+- Via email: Write to founder@axolem.com with the subject "Data Deletion Request". Include the identifiers you used — name, phone number, and/or the Instagram handle — so we can find your records.
 - Via your practice: Contact the healthcare practice you booked with and ask them to action or forward your deletion request.
