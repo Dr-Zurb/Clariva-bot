@@ -22,7 +22,7 @@
  * capability differently is still caught.
  */
 
-import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
 import { InternalError } from '../../../src/utils/errors';
 
 // ---------------------------------------------------------------------------
@@ -92,7 +92,7 @@ jest.mock('twilio', () => {
 });
 
 jest.mock('../../../src/config/env', () => ({
-  env: {
+  env: { RECORDING_MODE: 'twilio',
     TWILIO_ACCOUNT_SID: 'ACtest123',
     TWILIO_AUTH_TOKEN: 'test-auth-token',
     TWILIO_API_KEY_SID: 'SKtest456',
@@ -110,6 +110,7 @@ jest.mock('../../../src/config/logger', () => ({
 }));
 
 // Imported after the mocks are registered.
+import { env } from '../../../src/config/env';
 import {
   applyAudioOnlyRecordingRules,
   voiceSessionTwilioAdapter,
@@ -204,6 +205,34 @@ describe('voiceSessionTwilioAdapter', () => {
       ).rejects.toThrow(InternalError);
 
       expect(mockRecordingRulesUpdate).not.toHaveBeenCalled();
+    });
+
+    // browser-recording bvr-04: recording off is the default.
+    describe('with RECORDING_MODE=off', () => {
+      const mutableEnv = env as unknown as { RECORDING_MODE: string };
+      beforeEach(() => {
+        mutableEnv.RECORDING_MODE = 'off';
+      });
+      afterEach(() => {
+        mutableEnv.RECORDING_MODE = 'twilio';
+      });
+
+      it('starts the room and applies no recording rule', async () => {
+        const result = await voiceSessionTwilioAdapter.createSession(
+          baseCreateInput,
+          correlationId
+        );
+        expect(mockVideoCreateSession).toHaveBeenCalledTimes(1);
+        expect(mockRecordingRulesUpdate).not.toHaveBeenCalled();
+        expect(result).toEqual({ providerSessionId: 'RM_voice_abc' });
+      });
+
+      it('cannot fail because of recording (Twilio rules API down)', async () => {
+        mockRecordingRulesUpdate.mockRejectedValue(new Error('Twilio down'));
+        await expect(
+          voiceSessionTwilioAdapter.createSession(baseCreateInput, correlationId)
+        ).resolves.toEqual({ providerSessionId: 'RM_voice_abc' });
+      });
     });
   });
 

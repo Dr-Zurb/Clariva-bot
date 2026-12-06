@@ -29,6 +29,7 @@ import { env } from '../config/env';
 import { logger } from '../config/logger';
 import { InternalError, ValidationError } from '../utils/errors';
 import { emitPartyJoined } from './consultation-message-service';
+import { isTwilioRecordingOn } from './recording-mode';
 import type {
   AdapterCreateResult,
   AdapterGetJoinTokenInput,
@@ -122,6 +123,12 @@ export async function createTwilioRoom(
       // account default is us1 (Virginia), which puts ~250 ms of transit
       // on each leg of an India↔India consult. Pin it (default in1).
       mediaRegion: env.TWILIO_VIDEO_MEDIA_REGION,
+      // browser-recording bvr-04 (BO-2). With recording off, say so
+      // explicitly: an explicit `false` wins over the Console's
+      // "record by default" room setting, and the room then starts with
+      // no recording rules, so Twilio records nothing. With `twilio`,
+      // leave it unset as before (rules are applied after create).
+      ...(!isTwilioRecordingOn() && { recordParticipantsOnConnect: false }),
       ...(statusCallback && {
         statusCallback,
         statusCallbackMethod: 'POST' as const,

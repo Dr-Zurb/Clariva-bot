@@ -65,6 +65,7 @@ import {
 import { findSessionById, findSessionByProviderSessionId } from './consultation-session-service';
 import { emitSystemMessage, formatTimeInDoctorTz } from './consultation-message-service';
 import { verifyScopedConsultationJwt } from './supabase-jwt-mint';
+import { assertAnyRecordingOn, getRecordingMode, type RecordingMode } from './recording-mode';
 import {
   isRecordingPauseReasonCode,
   PAUSE_REASON_NOT_RECORDED,
@@ -141,6 +142,11 @@ export interface ExtendRecordingPauseResult {
 export interface RecordingState {
   sessionId: string;
   paused: boolean;
+  /**
+   * browser-recording bvr-04 (additive). `off`: consults are not
+   * recorded, and the screens show nothing about recording.
+   */
+  recordingMode?: RecordingMode;
   pausedAt?: Date;
   /** Actor id of who issued the pause (for the banner). */
   pausedBy?: string;
@@ -229,6 +235,8 @@ interface AuditRow {
   pause_closed_as?: RecordingPauseClosedAs | null;
   metadata: {
     twilio_sid?: string;
+    /** bvr-12: set instead of `twilio_sid` when the doctor's browser captures. */
+    capture?: 'browser';
     kind: RecordingRuleKind;
     paused_kinds?: RecordingRuleKind[];
     restored_kinds?: RecordingRuleKind[];
@@ -600,6 +608,11 @@ export async function pauseRecording(input: PauseRecordingInput): Promise<void> 
   if (!sessionId) {
     throw new ValidationError('sessionId is required');
   }
+  // browser-recording bvr-04: nothing to pause when recording is off.
+  // Refused before any Twilio call or ledger row. bvr-12: browser mode
+  // pauses too, with the same ledger rows and no Twilio call.
+  assertAnyRecordingOn();
+  const browser = getRecordingMode() === 'browser';
 
   const caller = await resolveCallerFromInput(sessionId, input);
   const reasonCode: RecordingPauseReasonCode =
@@ -618,8 +631,8 @@ export async function pauseRecording(input: PauseRecordingInput): Promise<void> 
     throw new ConflictError(`Cannot pause recording when session status is '${session.status}'`);
   }
 
-  const twilioSid = session.providerSessionId?.trim();
-  if (!twilioSid) {
+  const twilioSid = session.providerSessionId?.trim() ?? '';
+  if (!twilioSid && !browser) {
     // The rules API is scoped to a room SID — without one we can't
     // toggle anything. This should only happen for a session whose
     // adapter hasn't minted a provider id yet (e.g. Plan 04 text).
@@ -633,6 +646,12 @@ export async function pauseRecording(input: PauseRecordingInput): Promise<void> 
       { correlationId, sessionId, skipped: true, reason: 'already_paused' },
       'recording-pause-service: pause skipped — already paused'
     );
+    return;
+  }
+
+  // bvr-12: the browser captures voice only, and its pause is the ledger row.
+  if (browser) {
+    await pauseBrowserCapture({ sessionId, caller, reasonCode, correlationId });
     return;
   }
 
@@ -740,6 +759,59 @@ export async function pauseRecording(input: PauseRecordingInput): Promise<void> 
   }
 }
 
+/**
+ * bvr-12: a pause in browser mode. The same attempted and completed ledger
+ * rows and chat message as the Twilio path, with `capture: 'browser'` in
+ * place of the room SID. The doctor's recorder reads the open pause from
+ * `GET /recording/state`; the voice-capture service refuses pieces that
+ * could hold paused speech, so the ledger and the file agree (§2.4).
+ */
+async function pauseBrowserCapture(input: {
+  sessionId: string;
+  caller: { actorId: string; role: RecordingCallerRole };
+  reasonCode: RecordingPauseReasonCode;
+  correlationId: string;
+}): Promise<void> {
+  const { sessionId, caller, reasonCode, correlationId } = input;
+  const base = {
+    session_id: sessionId,
+    action: 'recording_paused' as const,
+    action_by: caller.actorId,
+    action_by_role: caller.role,
+    reason: reasonCode,
+    pause_reason_code: reasonCode,
+    correlation_id: correlationId,
+  };
+  await insertAuditRow({
+    ...base,
+    metadata: { capture: 'browser', kind: 'audio', paused_kinds: ['audio'], status: 'attempted' },
+  });
+  await insertAuditRow({
+    ...base,
+    auto_resume_at: nextAutoResumeAt(),
+    auto_resume_extensions_used: 0,
+    pause_closed_as: null,
+    metadata: { capture: 'browser', kind: 'audio', paused_kinds: ['audio'], status: 'completed' },
+  });
+  try {
+    const timeLabel = formatTimeInDoctorTz(new Date(), (await loadDoctorTzForSession(sessionId)) ?? undefined);
+    const actorLabel = caller.role === 'patient' ? 'Patient' : 'Doctor';
+    await emitSystemMessage({
+      sessionId,
+      event: 'recording_paused',
+      body: `${actorLabel} paused recording at ${timeLabel}.`,
+      correlationId: `recording_paused:${correlationId}`,
+      meta: { byRole: caller.role, pausedKinds: ['audio'] },
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    logger.error(
+      { correlationId, sessionId, error: message },
+      'recording-pause-service: emitSystemMessage (paused) failed; pause remains active'
+    );
+  }
+}
+
 async function writePauseFailedPair(input: {
   sessionId: string;
   actorId: string;
@@ -830,6 +902,7 @@ export async function resumeRecording(input: ResumeRecordingInput): Promise<void
   if (!sessionId) {
     throw new ValidationError('sessionId is required');
   }
+  assertAnyRecordingOn(); // bvr-04; bvr-12 adds browser mode
 
   const caller = await resolveCallerFromInput(sessionId, input);
 
@@ -906,8 +979,10 @@ async function executeResume(input: {
     throw new ConflictError(`Cannot resume recording when session status is '${session.status}'`);
   }
 
-  const twilioSid = session.providerSessionId?.trim();
-  if (!twilioSid) {
+  // bvr-12: in browser mode the resume is the ledger row; no Twilio call.
+  const browser = getRecordingMode() === 'browser';
+  const twilioSid = session.providerSessionId?.trim() ?? '';
+  if (!twilioSid && !browser) {
     throw new ConflictError('Recording resume not available for this session (no Twilio room)');
   }
 
@@ -922,8 +997,13 @@ async function executeResume(input: {
   }
 
   const pausedKinds = latest!.pausedKinds;
-  const restore = await resolveKindsToRestore(sessionId, pausedKinds);
+  const restore = browser
+    ? { restoredKinds: ['audio'] as RecordingRuleKind[], videoRestore: 'not_applicable' as VideoRestoreDecision }
+    : await resolveKindsToRestore(sessionId, pausedKinds);
   const kind = primaryKind(restore.restoredKinds);
+  const where: { capture?: 'browser'; twilio_sid?: string } = browser
+    ? { capture: 'browser' }
+    : { twilio_sid: twilioSid };
 
   await insertAuditRow({
     session_id: sessionId,
@@ -932,7 +1012,7 @@ async function executeResume(input: {
     action_by_role: actorRole,
     reason: null,
     metadata: {
-      twilio_sid: twilioSid,
+      ...where,
       kind,
       paused_kinds: pausedKinds,
       restored_kinds: restore.restoredKinds,
@@ -943,8 +1023,10 @@ async function executeResume(input: {
   });
 
   try {
-    for (const restoreKind of restore.restoredKinds) {
-      await includeAllParticipantsInRecording(twilioSid, restoreKind, correlationId);
+    if (!browser) {
+      for (const restoreKind of restore.restoredKinds) {
+        await includeAllParticipantsInRecording(twilioSid, restoreKind, correlationId);
+      }
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -961,7 +1043,7 @@ async function executeResume(input: {
       action_by_role: actorRole,
       reason: null,
       metadata: {
-        twilio_sid: twilioSid,
+        ...where,
         kind,
         paused_kinds: pausedKinds,
         restored_kinds: restore.restoredKinds,
@@ -990,7 +1072,7 @@ async function executeResume(input: {
     action_by_role: actorRole,
     reason: null,
     metadata: {
-      twilio_sid: twilioSid,
+      ...where,
       kind,
       paused_kinds: pausedKinds,
       restored_kinds: restore.restoredKinds,
@@ -1067,6 +1149,7 @@ export async function extendRecordingPause(
   if (!sessionId) {
     throw new ValidationError('sessionId is required');
   }
+  assertAnyRecordingOn(); // bvr-04; bvr-12 adds browser mode
   if (!doctorId) {
     throw new ValidationError('doctorId is required');
   }
@@ -1346,6 +1429,18 @@ export async function getCurrentRecordingState(sessionId: string): Promise<Recor
   if (!trimmed) {
     throw new ValidationError('sessionId is required');
   }
+  // browser-recording bvr-04: the screens read `recordingMode` to decide
+  // whether to show anything about recording at all.
+  const recordingMode = getRecordingMode();
+  // Pause state lives in the ledger for both Twilio and browser mode
+  // (bvr-12); reading it calls no provider. Off reports "not paused".
+  if (recordingMode === 'off') {
+    return { sessionId: trimmed, paused: false, recordingMode };
+  }
+  return { ...(await readTwilioRecordingState(trimmed)), recordingMode };
+}
+
+async function readTwilioRecordingState(trimmed: string): Promise<RecordingState> {
 
   const latest = await fetchLatestPauseResumeRow(trimmed);
   if (!latest) {

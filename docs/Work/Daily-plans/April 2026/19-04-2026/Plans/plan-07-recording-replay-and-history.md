@@ -7,6 +7,8 @@
 > **Sequencing index:** [plan-00-multi-modality-implementation-index.md](./plan-00-multi-modality-implementation-index.md). Hard depends on Plans 02 + 04 + 05 (needs both consent doctrine and actual artifacts to replay).
 >
 > **Updated by recording-governance-v2:** pause kind-scoping (REC-D13), gap rendering (REC-D17), doctor consult timeline (REC-D23). Task 30 already built both notification directions; rec-30 hardened routing and skip observability — it did not replace the helpers. See [charter §Reversals](../../../August%202026/17-08-2026/recording-governance-v2/plan-recording-governance-v2-charter.md#reversals--what-this-charter-overturns).
+>
+> **6 Dec 2026 — updated by the [browser-recording plan](../../../../Product%20plans/browser-recording/v1.md):** transcripts and the transcript PDF are off for new consults (BR-2). Replay of kept browser voice reuses this read surface, play only, with no download (BR-9). Built and off until launch.
 
 ---
 

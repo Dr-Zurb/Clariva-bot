@@ -29,6 +29,7 @@ import {
   type RecordingPauseReasonCode,
 } from '../types/consultation-recording-audit';
 import { getRecordingArtifactsForSession, type ArtifactRef } from './recording-track-service';
+import { getRecordingMode } from './recording-mode';
 
 export const RECORDING_GAPS_SCHEMA_VERSION = 1 as const;
 
@@ -292,6 +293,15 @@ async function fetchCompletedPauseResumeRows(sessionId: string): Promise<GapLedg
 async function loadArtifactBounds(
   sessionId: string
 ): Promise<{ audio: ArtifactBounds | null; video: ArtifactBounds | null }> {
+  // browser-recording bvr-12 §1.3: the voice file is the doctor's browser
+  // capture. Its bounds are on the capture record; no Twilio call. No video
+  // is saved (BR-1). bvr-16 §3.4: a consult with a capture record is
+  // browser voice whatever the mode is now, so a kept recording replayed
+  // after the mode changes still gets its own gaps.
+  const capture = await loadBrowserCaptureBounds(sessionId);
+  if (capture.found || getRecordingMode() === 'browser') {
+    return { audio: capture.bounds, video: null };
+  }
   try {
     const listed = await getRecordingArtifactsForSession({ sessionId });
     return {
@@ -306,6 +316,33 @@ async function loadArtifactBounds(
     );
     return { audio: null, video: null };
   }
+}
+
+/** `found` is true when the consult has a capture record (bvr-16). */
+async function loadBrowserCaptureBounds(
+  sessionId: string,
+): Promise<{ found: boolean; bounds: ArtifactBounds | null }> {
+  const admin = getSupabaseAdminClient();
+  if (!admin) return { found: false, bounds: null };
+  const { data, error } = await admin
+    .from('consult_voice_captures')
+    .select('capture_started_at, capture_ended_at')
+    .eq('session_id', sessionId)
+    .maybeSingle();
+  if (error) {
+    logger.warn({ sessionId, error: error.message }, 'recording-gap-service: capture lookup failed; gaps listed without positions');
+    return { found: false, bounds: null };
+  }
+  const row = data as { capture_started_at: string | null; capture_ended_at: string | null } | null;
+  if (!row) return { found: false, bounds: null };
+  if (!row.capture_started_at) return { found: true, bounds: null };
+  return {
+    found: true,
+    bounds: {
+      startedAt: new Date(row.capture_started_at),
+      endedAt: row.capture_ended_at ? new Date(row.capture_ended_at) : null,
+    },
+  };
 }
 
 /**

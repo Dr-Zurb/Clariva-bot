@@ -2,6 +2,8 @@
 
 ## 17 Aug 2026 — Batch [p2-mandatory-audio](../plan-p2-recording-governance-v2-mandatory-audio-batch.md) — Wave 5 — **S, ~2h**
 
+> **6 Dec 2026 — retired.** Do not continue. The REC-D2 sign-off on mandatory audio is withdrawn; `bvr-01` asks the new questions ([browser-recording plan](../../../../../../Product%20plans/browser-recording/v1.md), "What this replaces").
+
 ---
 
 ## Task overview

@@ -38,7 +38,8 @@ export function RecordingAttestationClient({
     );
   }
 
-  const { accepted, policyVersion, acceptedAt, clauses } = query.data;
+  const { accepted, policyVersion, acceptedAt, clauses, recordingMode } =
+    query.data;
 
   const handleAccept = async () => {
     setError(null);
@@ -56,6 +57,17 @@ export function RecordingAttestationClient({
       setAccepting(false);
     }
   };
+
+  // browser-recording bvr-06: with recording off the clauses describe
+  // something that is not happening, so show only the plain fact.
+  if (recordingMode === "off") {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Consults are not recorded right now. You do not need to accept
+        anything here to start voice or video consults.
+      </p>
+    );
+  }
 
   return (
     <div className="space-y-6">

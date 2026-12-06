@@ -21,6 +21,29 @@ describe("useRecordingState · rec-15 transport", () => {
     });
   });
 
+  // browser-recording bvr-06: the screens read the mode from here.
+  it("carries recordingMode from the server and keeps it across a pause event", async () => {
+    mockedGet.mockResolvedValue({
+      success: true,
+      data: { sessionId: "sess-1", paused: false, recordingMode: "off" },
+      meta: META,
+    });
+    const { result } = renderHook(() =>
+      useRecordingState({ sessionId: "sess-1", token: "tok-1" }),
+    );
+    expect(result.current.state.recordingMode).toBeUndefined();
+    await waitFor(() => {
+      expect(result.current.state.recordingMode).toBe("off");
+    });
+    act(() => {
+      result.current.applyIncomingMessage({
+        senderRole: "system",
+        systemEvent: "recording_resumed",
+      });
+    });
+    expect(result.current.state.recordingMode).toBe("off");
+  });
+
   it("refreshes GET /recording/state after a recording_paused event", async () => {
     mockedGet
       .mockResolvedValueOnce({
@@ -104,5 +127,47 @@ describe("useRecordingState · rec-15 transport", () => {
       );
     });
     expect(result.current.state.paused).toBe(true);
+  });
+
+  // browser-recording bvr-12 §2.2: the pause reaches the recorder without the chat.
+  it("in browser mode, re-reads the pause state on its own, with no chat event", async () => {
+    mockedGet.mockResolvedValue({
+      success: true,
+      data: { sessionId: "sess-1", paused: false, recordingMode: "browser" },
+      meta: META,
+    });
+    const { result } = renderHook(() =>
+      useRecordingState({ sessionId: "sess-1", token: "tok-1", pollMs: 20 }),
+    );
+    await waitFor(() => {
+      expect(result.current.state.recordingMode).toBe("browser");
+    });
+    mockedGet.mockResolvedValue({
+      success: true,
+      data: { sessionId: "sess-1", paused: true, recordingMode: "browser" },
+      meta: META,
+    });
+    await waitFor(() => {
+      expect(result.current.state.paused).toBe(true);
+    });
+    expect(result.current.state.loading).toBe(false);
+  });
+
+  it("in Twilio mode, does not poll (the chat event drives it)", async () => {
+    mockedGet.mockResolvedValue({
+      success: true,
+      data: { sessionId: "sess-1", paused: false, recordingMode: "twilio" },
+      meta: META,
+    });
+    const { result } = renderHook(() =>
+      useRecordingState({ sessionId: "sess-1", token: "tok-1", pollMs: 10 }),
+    );
+    await waitFor(() => {
+      expect(result.current.state.recordingMode).toBe("twilio");
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(mockedGet).toHaveBeenCalledTimes(1);
   });
 });

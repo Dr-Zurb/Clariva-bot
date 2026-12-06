@@ -60,7 +60,15 @@ import { findSessionById } from './consultation-session-service';
 import { notifyDoctorOfPatientReplay, notifyPatientOfDoctorReplay } from './notification-service';
 import { ensureCompositionForSession } from './recording-compose-on-demand-service';
 import { getRecordingArtifactsForSession } from './recording-track-service';
-import { resolveRetentionPolicy } from './regulatory-retention-service';
+import {
+  getVoiceReplayStore,
+  voiceObjectPathFor,
+  voiceSessionPrefix,
+  type VoiceReplayArtifact,
+  type VoiceReplaySource,
+} from './consult-voice/replay-store';
+import { isChoiceLockedAt } from './consult-voice/keep-status';
+import { isPatientReplayWindowOpen, resolvePatientReplayWindow } from './recording-replay-window';
 import {
   fetchCompositionMetadata,
   getComputedTwilioMediaUrl,
@@ -78,12 +86,28 @@ export type MintReplayErrorCode =
   | 'revoked'
   | 'artifact_not_ready'
   | 'artifact_not_found'
-  | 'no_video_artifact';
+  | 'no_video_artifact'
+  // browser-recording bvr-16: browser voice from our own storage.
+  /** Not kept: the doctor did not tick it, or the patient withdrew. */
+  | 'voice_not_kept'
+  /** Patient only: the doctor's keep choice has not locked yet. */
+  | 'voice_choice_open'
+  /** Doctor only: the tick is off, but it can still be turned on until the lock. */
+  | 'voice_keep_open'
+  /** It was kept and has since been deleted (retention or erasure). */
+  | 'voice_deleted';
+
+/** Extra facts a refusal carries for the player. Ids and times only. */
+export interface MintReplayErrorDetails {
+  /** bvr-16 `voice_keep_open`: when the keep choice locks (ISO-8601). */
+  locksAt?: string;
+}
 
 export class MintReplayError extends Error {
   constructor(
     public readonly code: MintReplayErrorCode,
-    message: string
+    message: string,
+    public readonly details?: MintReplayErrorDetails
   ) {
     super(message);
     this.name = 'MintReplayError';
@@ -145,9 +169,28 @@ export interface ReplayCompositionSummary {
   durationSeconds: number | null;
 }
 
+/** Where the consult's audio lives. bvr-16. */
+export type ReplaySource = 'twilio' | 'consult_voice';
+
+/** Browser voice facts the player needs (bvr-16 §3.3). Ids and numbers only. */
+export interface VoiceReplayInfo {
+  durationSeconds: number | null;
+  hasGaps: boolean;
+  gapSeconds: number | null;
+}
+
 export interface ReplayAvailability {
   available: boolean;
   reason?: MintReplayErrorCode;
+  /**
+   * bvr-16: set to `'consult_voice'` when the consult's voice was
+   * captured in the doctor's browser. Unset means the Twilio path.
+   */
+  source?: ReplaySource;
+  /** bvr-16: set with `source: 'consult_voice'` when the file can be played. */
+  voice?: VoiceReplayInfo;
+  /** bvr-16: set with reason `voice_keep_open` — when the keep choice locks. */
+  keepLocksAt?: Date;
   /** Set when available=true for patient callers. */
   selfServeExpiresAt?: Date;
   /**
@@ -175,7 +218,6 @@ export interface ReplayAvailabilityInput {
 const SIGNED_URL_TTL_SEC = 15 * 60;
 const SUPPORT_ESCALATION_REASON_MIN = 10;
 const SUPPORT_ESCALATION_REASON_MAX = 500;
-const DEFAULT_PATIENT_SELF_SERVE_DAYS = 90;
 
 // ============================================================================
 // Internal: shared session shape
@@ -615,6 +657,10 @@ interface AuditMetadata {
   url_prefix?: string;
   policy_id?: string;
   self_serve_window_ends_at?: string;
+  /** bvr-16: set on browser voice rows only; Twilio rows are unchanged. */
+  artifact_source?: 'consult_voice';
+  /** bvr-16: the capture record's state at the time of the request. */
+  voice_state?: string;
 }
 
 /**
@@ -866,15 +912,15 @@ export async function runReplayPolicyChecks(input: {
         'Consultation has not ended; no recording available yet'
       );
     }
-    const policy = await resolveRetentionPolicy({
-      countryCode: session.doctorCountry,
-      specialty: session.doctorSpecialty,
-      asOf: session.actualEndedAt,
+    // One source of truth for the window (bvr-16 / bvr-18 §4.1).
+    const window = await resolvePatientReplayWindow({
+      consultEndedAt: session.actualEndedAt,
+      doctorCountry: session.doctorCountry,
+      doctorSpecialty: session.doctorSpecialty,
     });
-    policyId = policy.policyId;
-    const days = policy.patientSelfServeDays || DEFAULT_PATIENT_SELF_SERVE_DAYS;
-    selfServeWindowEndsAt = new Date(session.actualEndedAt.getTime() + days * 24 * 60 * 60 * 1000);
-    if (Date.now() > selfServeWindowEndsAt.getTime()) {
+    policyId = window.policyId;
+    selfServeWindowEndsAt = window.endsAt;
+    if (!isPatientReplayWindowOpen(window)) {
       throw new MintReplayError(
         'beyond_self_serve_window',
         'Patient self-serve replay window has expired; contact support to request access'
@@ -925,21 +971,48 @@ export async function mintReplayUrl(input: MintReplayInput): Promise<MintReplayR
     });
   } catch (err) {
     if (err instanceof MintReplayError) {
+      // bvr-16 §3.2: browser voice has no "being prepared" state. A
+      // patient asking before the consult ended is told the choice is
+      // still open instead.
+      const voiceRemap = await remapPolicyDenialForVoice(sessionId, err);
       await writeDenialAudit({
         sessionId,
         artifactRef: '',
         accessedBy: requestingUserId,
         accessedByRole: input.requestingRole,
-        denyReason: err.code,
+        denyReason: voiceRemap.error.code,
         escalationReason,
         correlationId,
         artifactKind,
+        ...(voiceRemap.voice ? { artifactSource: 'consult_voice' as const } : {}),
       });
+      throw voiceRemap.error;
     }
     throw err;
   }
 
   const { policyId, selfServeWindowEndsAt } = policyOutput;
+
+  // bvr-16: a consult with a capture record is browser voice. Its file is
+  // in our storage and is answered from there only — the Twilio steps
+  // below (video code, compose on demand, Twilio readiness) never run.
+  // Same checks, same audit, same notices (BP-1).
+  const voiceSource = await getVoiceReplayStore().loadSource(sessionId);
+  if (voiceSource) {
+    return mintVoiceReplayUrl({
+      sessionId,
+      artifactKind,
+      requestedSid,
+      requestingUserId,
+      requestingRole: input.requestingRole,
+      escalationReason,
+      correlationId,
+      session: policyOutput.session,
+      policyId,
+      selfServeWindowEndsAt,
+      source: voiceSource,
+    });
+  }
 
   // Stage 3.5 â€” video OTP gate (Plan 08 Task 44 Decision 10 LOCKED).
   //
@@ -1215,6 +1288,9 @@ interface DenialAuditInput {
    * `access_type='full_video'`.
    */
   artifactKind?: 'audio' | 'video';
+  /** bvr-16: browser voice denials carry the source and capture state. */
+  artifactSource?: 'consult_voice';
+  voiceState?: string;
 }
 
 async function writeDenialAudit(input: DenialAuditInput): Promise<void> {
@@ -1228,6 +1304,12 @@ async function writeDenialAudit(input: DenialAuditInput): Promise<void> {
     }
     if (input.twilioStatus) {
       meta.twilio_status = input.twilioStatus;
+    }
+    if (input.artifactSource) {
+      meta.artifact_source = input.artifactSource;
+    }
+    if (input.voiceState) {
+      meta.voice_state = input.voiceState;
     }
     const kind = input.artifactKind ?? 'audio';
     await writeAuditRow({
@@ -1287,9 +1369,24 @@ export async function getReplayAvailability(
     });
   } catch (err) {
     if (err instanceof MintReplayError) {
-      return { available: false, reason: err.code };
+      const voiceRemap = await remapPolicyDenialForVoice(sessionId, err);
+      return voiceRemap.voice
+        ? { available: false, reason: voiceRemap.error.code, source: 'consult_voice' }
+        : { available: false, reason: err.code };
     }
     throw err;
+  }
+
+  // bvr-16: browser voice answers from our storage, truthfully (§3.3).
+  const voiceSource = await getVoiceReplayStore().loadSource(sessionId);
+  if (voiceSource) {
+    return voiceReplayAvailability({
+      sessionId,
+      requestingRole: input.requestingRole,
+      session: policyOutput.session,
+      selfServeWindowEndsAt: policyOutput.selfServeWindowEndsAt,
+      source: voiceSource,
+    });
   }
 
   const artifact = await resolveAudioArtifact(sessionId);
@@ -1366,5 +1463,364 @@ export async function getReplayAvailability(
   result.videoCompositions = videoCompositions;
   result.hasVideo = videoCompositions.length > 0;
 
+  return result;
+}
+
+// ============================================================================
+// Browser voice from our own storage (browser-recording bvr-16)
+// ============================================================================
+//
+// A consult whose voice was captured in the doctor's browser has a row in
+// `consult_voice_captures` and its file in the private `consult-voice`
+// bucket. It runs through the same pipeline as Twilio audio — authZ, the
+// patient's window, revocation, readiness, audit before link, link,
+// notice — with our storage as the source. The Twilio-only steps (video
+// code, compose on demand, Twilio readiness) do not apply: there is no
+// saved video (BR-1) and the file is ready or it does not exist.
+
+const VOICE_MESSAGES = {
+  not_a_participant: 'Only the doctor and the patient of this consultation can play its recording',
+  no_video_artifact: 'No video is saved for this consultation',
+  artifact_not_found: 'No voice recording exists for this consultation',
+  voice_not_kept: 'The voice recording of this consultation was not kept',
+  voice_choice_open: 'The voice recording is not available to play yet',
+  voice_keep_open: 'The voice recording is not kept yet; the keep tick can be turned on until the choice locks',
+  voice_deleted: 'The voice recording of this consultation has been deleted',
+  revoked: 'This recording has been revoked and is no longer accessible',
+} as const;
+
+/** Account-deletion revocation prefix convention (account-deletion-worker, 054). */
+function patientRevocationPrefix(patientId: string): string {
+  return `recordings/patient_${patientId}/`;
+}
+
+export type VoiceReplayDecision =
+  | { ok: true; artifact: VoiceReplayArtifact; objectPath: string }
+  /** `locksAt` is set with `voice_keep_open` only. */
+  | { ok: false; code: MintReplayErrorCode; artifactRef: string; locksAt?: string };
+
+/**
+ * Who may play browser voice (bvr-16 §1). Runs after authZ and the
+ * patient's window have passed.
+ *
+ *   doctor   the recording is kept; or, before the clean-up job locks the
+ *            choice, the doctor's tick is on (BP-2). With the tick off
+ *            before the lock time the doctor is told the choice is still
+ *            open (`voice_keep_open`, with `locksAt`), not "not kept".
+ *   patient  the recording is kept: the choice has locked with the tick
+ *            on (BP-3). Before that the patient is told it is not
+ *            available yet, without learning how the tick stands.
+ *   others   never
+ *
+ * Not kept, withdrawn, deleted, never captured: nobody (§1.3). A capture
+ * whose index entry is gone, or names any path other than this consult's
+ * voice file, is refused.
+ */
+export function decideVoiceReplay(
+  source: VoiceReplaySource,
+  role: ReplayCallerRole,
+  sessionId: string,
+  now: Date = new Date(),
+): VoiceReplayDecision {
+  const deny = (code: MintReplayErrorCode): VoiceReplayDecision => ({ ok: false, code, artifactRef: '' });
+  if (role !== 'doctor' && role !== 'patient') return deny('not_a_participant');
+
+  const { capture } = source;
+  switch (capture.state) {
+    case 'kept':
+      break;
+    case 'awaiting_choice':
+      if (role === 'patient') return deny('voice_choice_open');
+      if (capture.patient_answer !== 'yes') return deny('voice_not_kept');
+      if (!capture.keep) {
+        // Same lock rule as the keep tick (bvr-13): before the lock the
+        // doctor can still tick it, so this is not "not kept" yet.
+        const locksAt = capture.choice_locks_at;
+        if (locksAt && !isChoiceLockedAt(locksAt, now)) {
+          return { ok: false, code: 'voice_keep_open', artifactRef: '', locksAt };
+        }
+        return deny('voice_not_kept');
+      }
+      break;
+    case 'capturing':
+      // The consult's file is not joined yet. The patient cannot have a
+      // locked choice; the doctor has nothing to play (§3.2).
+      return deny(role === 'patient' ? 'voice_choice_open' : 'artifact_not_found');
+    case 'pending_deletion':
+      return deny('voice_not_kept');
+    case 'deleted':
+      return deny(
+        capture.deleted_reason === 'not_kept' || capture.deleted_reason === 'patient_withdrew'
+          ? 'voice_not_kept'
+          : 'voice_deleted',
+      );
+    case 'declined':
+    case 'not_captured':
+    default:
+      return deny('artifact_not_found');
+  }
+
+  for (const artifact of source.artifacts) {
+    if (artifact.deleted) continue;
+    const objectPath = voiceObjectPathFor(sessionId, artifact.storageUri);
+    if (objectPath) return { ok: true, artifact, objectPath };
+  }
+  // Kept, but no live entry for this consult's file: it was deleted
+  // (retention or erasure) if an entry was, otherwise it never was there.
+  return deny(source.artifacts.some((a) => a.deleted) ? 'voice_deleted' : 'artifact_not_found');
+}
+
+/**
+ * Revocation for our files (bvr-16 §2.5). Fails closed: if either list
+ * cannot be read, the recording is treated as revoked.
+ *
+ *   - Any caller: a revocation entry covering this file, this consult's
+ *     folder, or naming this consult.
+ *   - The patient: their account is marked for deletion (pending or
+ *     finalized), or the account-deletion prefix for them is listed.
+ *     The doctor keeps access until the erasure request is handled by
+ *     hand (BR-18, BP-8), which deletes the file.
+ */
+async function isVoiceRevoked(input: {
+  sessionId: string;
+  patientId: string | null;
+  role: ReplayCallerRole;
+  artifact: VoiceReplayArtifact;
+  correlationId?: string;
+}): Promise<boolean> {
+  const store = getVoiceReplayStore();
+  try {
+    const patientCaller = input.role === 'patient' && input.patientId !== null;
+    if (patientCaller && (await store.hasOpenAccountDeletion(input.patientId as string))) {
+      return true;
+    }
+    const sessionPrefix = voiceSessionPrefix(input.sessionId);
+    const patientPrefix = patientCaller ? patientRevocationPrefix(input.patientId as string) : null;
+    for (const prefix of await store.listRevocationPrefixes()) {
+      if (
+        input.artifact.storageUri.startsWith(prefix) ||
+        sessionPrefix.startsWith(prefix) ||
+        prefix.startsWith(sessionPrefix) ||
+        prefix.includes(input.sessionId)
+      ) {
+        return true;
+      }
+      if (patientPrefix && (patientPrefix.startsWith(prefix) || prefix.startsWith(patientPrefix))) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    logger.warn(
+      { correlationId: input.correlationId, sessionId: input.sessionId },
+      'recording-access-service: voice revocation lookup failed; treating as revoked (fail-closed)',
+    );
+    return true;
+  }
+}
+
+/**
+ * A patient asking before the consult ended gets `artifact_not_ready`
+ * from the shared window stage. Browser voice has no "being prepared"
+ * state (§3.2), so for a consult with a capture record that becomes
+ * `voice_choice_open`. Every other denial is unchanged. Only called for
+ * a code raised after authZ passed.
+ */
+async function remapPolicyDenialForVoice(
+  sessionId: string,
+  err: MintReplayError,
+): Promise<{ error: MintReplayError; voice: boolean }> {
+  if (err.code !== 'artifact_not_ready') return { error: err, voice: false };
+  try {
+    const source = await getVoiceReplayStore().loadSource(sessionId);
+    if (!source) return { error: err, voice: false };
+    return {
+      error: new MintReplayError('voice_choice_open', VOICE_MESSAGES.voice_choice_open),
+      voice: true,
+    };
+  } catch {
+    return { error: err, voice: false };
+  }
+}
+
+interface VoiceMintInput {
+  sessionId: string;
+  artifactKind: 'audio' | 'video';
+  requestedSid?: string;
+  requestingUserId: string;
+  requestingRole: ReplayCallerRole;
+  escalationReason?: string;
+  correlationId: string;
+  session: SessionContext;
+  policyId?: string;
+  selfServeWindowEndsAt?: Date;
+  source: VoiceReplaySource;
+}
+
+async function mintVoiceReplayUrl(input: VoiceMintInput): Promise<MintReplayResult> {
+  const voiceState = input.source.capture.state;
+  const deny = async (
+    code: keyof typeof VOICE_MESSAGES,
+    artifactRef = '',
+    details?: MintReplayErrorDetails,
+  ): Promise<never> => {
+    await writeDenialAudit({
+      sessionId: input.sessionId,
+      artifactRef,
+      accessedBy: input.requestingUserId,
+      accessedByRole: input.requestingRole,
+      denyReason: code,
+      escalationReason: input.escalationReason,
+      correlationId: input.correlationId,
+      artifactKind: input.artifactKind,
+      artifactSource: 'consult_voice',
+      voiceState,
+    });
+    throw new MintReplayError(code, VOICE_MESSAGES[code], details);
+  };
+
+  if (input.artifactKind === 'video') return deny('no_video_artifact');
+  // A Twilio composition id names nothing in our storage.
+  if (input.requestedSid) return deny('artifact_not_found');
+
+  const decision = decideVoiceReplay(input.source, input.requestingRole, input.sessionId);
+  if (!decision.ok) {
+    return deny(
+      decision.code as keyof typeof VOICE_MESSAGES,
+      decision.artifactRef,
+      decision.locksAt ? { locksAt: decision.locksAt } : undefined,
+    );
+  }
+  const { artifact, objectPath } = decision;
+
+  const revoked = await isVoiceRevoked({
+    sessionId: input.sessionId,
+    patientId: input.session.patientId,
+    role: input.requestingRole,
+    artifact,
+    correlationId: input.correlationId,
+  });
+  if (revoked) return deny('revoked', artifact.id);
+
+  // Ready or absent — never "being prepared" (§3.2). A failed check
+  // throws: no link without an answer.
+  const store = getVoiceReplayStore();
+  if (!(await store.objectExists(objectPath))) return deny('artifact_not_found', artifact.id);
+
+  // Audit before the link (§2.1), so a crash mid-mint still leaves a row.
+  const grantedMetadata: AuditMetadata = {
+    outcome: 'granted',
+    ttl_seconds: SIGNED_URL_TTL_SEC,
+    url_prefix: voiceSessionPrefix(input.sessionId),
+    artifact_source: 'consult_voice',
+    voice_state: voiceState,
+  };
+  if (input.escalationReason) grantedMetadata.escalation_reason = input.escalationReason;
+  if (input.policyId) grantedMetadata.policy_id = input.policyId;
+  if (input.selfServeWindowEndsAt) {
+    grantedMetadata.self_serve_window_ends_at = input.selfServeWindowEndsAt.toISOString();
+  }
+  const recordingAccessAuditId = await writeAuditRow({
+    session_id: input.sessionId,
+    artifact_ref: artifact.id,
+    artifact_kind: 'audio',
+    access_type: 'audio_only',
+    accessed_by: input.requestingUserId,
+    accessed_by_role: input.requestingRole,
+    metadata: grantedMetadata,
+    correlation_id: input.correlationId,
+  });
+
+  // Expiry taken before signing, so the reported time is never later
+  // than the link's real end (§3.1: no longer than 15 minutes).
+  const expiresAt = new Date(Date.now() + SIGNED_URL_TTL_SEC * 1000);
+  const signedUrl = await store.createSignedUrl(objectPath, SIGNED_URL_TTL_SEC);
+
+  // Same notices and de-duplication as the Twilio path (§2.4).
+  void Promise.resolve().then(() =>
+    notifyReplayWatcher({
+      sessionId: input.sessionId,
+      callerRole: input.requestingRole,
+      callerUserId: input.requestingUserId,
+      artifactKind: 'audio',
+      recordingAccessAuditId,
+      ...(input.escalationReason ? { escalationReason: input.escalationReason } : {}),
+      correlationId: input.correlationId,
+    }),
+  );
+
+  logger.info(
+    {
+      correlationId: input.correlationId,
+      sessionId: input.sessionId,
+      artifactId: artifact.id,
+      requestingRole: input.requestingRole,
+      ttlSec: SIGNED_URL_TTL_SEC,
+      artifactSource: 'consult_voice',
+    },
+    'recording-access-service: voice replay URL minted',
+  );
+
+  return { signedUrl, expiresAt, artifactRef: artifact.id };
+}
+
+/**
+ * True when the consult has a browser voice capture record, so its replay
+ * answers come from our storage (bvr-16). Throws if it cannot tell.
+ * For callers that skip replay entirely when nothing was recorded, such
+ * as the post-call summary with Twilio recording off.
+ */
+export async function hasVoiceCaptureRecord(sessionId: string): Promise<boolean> {
+  return (await getVoiceReplayStore().loadSource(sessionId)) !== null;
+}
+
+async function voiceReplayAvailability(input: {
+  sessionId: string;
+  requestingRole: ReplayCallerRole;
+  session: SessionContext;
+  selfServeWindowEndsAt?: Date;
+  source: VoiceReplaySource;
+}): Promise<ReplayAvailability> {
+  const unavailable = (reason: MintReplayErrorCode): ReplayAvailability => ({
+    available: false,
+    reason,
+    source: 'consult_voice',
+  });
+
+  const decision = decideVoiceReplay(input.source, input.requestingRole, input.sessionId);
+  if (!decision.ok) {
+    const out = unavailable(decision.code);
+    if (decision.locksAt) out.keepLocksAt = new Date(decision.locksAt);
+    return out;
+  }
+
+  const revoked = await isVoiceRevoked({
+    sessionId: input.sessionId,
+    patientId: input.session.patientId,
+    role: input.requestingRole,
+    artifact: decision.artifact,
+  });
+  if (revoked) return unavailable('revoked');
+
+  if (!(await getVoiceReplayStore().objectExists(decision.objectPath))) {
+    return unavailable('artifact_not_found');
+  }
+
+  const { capture } = input.source;
+  const result: ReplayAvailability = {
+    available: true,
+    source: 'consult_voice',
+    voice: {
+      durationSeconds: capture.duration_seconds,
+      hasGaps: capture.has_gaps,
+      gapSeconds: capture.gap_seconds,
+    },
+    hasVideo: false,
+    audioCompositions: [],
+    videoCompositions: [],
+  };
+  if (input.requestingRole === 'patient' && input.selfServeWindowEndsAt) {
+    result.selfServeExpiresAt = input.selfServeWindowEndsAt;
+  }
   return result;
 }

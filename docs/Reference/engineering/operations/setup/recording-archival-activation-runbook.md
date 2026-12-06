@@ -19,13 +19,17 @@ When the value is anything other than the string `true`, it is treated as off.
 |---|---|---|
 | Nightly hide phase (`runHidePhase`) | **Always real.** Not gated. | Always real. |
 | Nightly hard-delete phase (`runHardDeletePhase`) | Dry-run: scan + log, **zero** provider/storage deletes | Deletes eligible media |
-| Patient account-deletion finalize (rec-32) | Access severed; **no** media destroy | Eligible media destroyed after grace |
+| Patient account-deletion finalize (rec-32) | Access severed; **no** media destroy | Eligible Twilio-era media destroyed after grace. Browser consult voice is **never** destroyed here; an erasure request is raised instead (§10.4) |
+| Kept browser consult voice at the end of retention (bvr-18) | Dry-run: listed, not deleted | Deleted through `deleteKeptVoice` (§10.2) |
+| Operator erasure of one kept recording (bvr-18) | **Real.** Not gated (§10.3) | Real |
 
 The hide phase is reversible: a support UPDATE can set `recording_artifact_index.patient_self_serve_visible = true` (and clear `patient_self_serve_hidden_at` if you want the row to look unused). Doctor-side access is unaffected by hide.
 
 Hard delete is **not reversible**. There is no undo, no soft-delete tier, and no backup path specified in migrations 055 / 056 / 057. Composition media deleted at Twilio cannot be recovered. Setting the flag back to `false` **does not restore anything already deleted.** That is the most important sentence in this file.
 
 Twilio Composition DELETE removes the composed file only. Source Recordings may remain and stay billable (`_source_recordings=intact` on the audit string). That is a known follow-up, not a reason to flip early.
+
+**Not gated by this flag:** the 24-hour clean-up of browser-recorded consult voice the doctor did not keep (BC-9). That is a different job with a different trigger. See §9. Also not gated: an operator's erasure of one kept recording on the patient's request (BR-18). See §10.3.
 
 ---
 
@@ -140,6 +144,7 @@ Do not flip until each line has a date and a name.
 2. **Two consecutive dry-run reviews** recorded in §3.3. Status as of 2026-08-22: **outstanding** (review #1 not yet run on production).
 3. **rec-31 and rec-32 shipped** — provider delete exists; erasure consumes it. Coding shipped 2026-08-20 / 2026-08-22. Founder smokes on p1/p3/p4 still open; they do not block the *existence* of the path, but do not flip if the index is still empty of live compositions.
 4. **`recording_artifact_index` populated** — p1 writer + hook in place; historical backfill was 0 rows. Live population is a founder smoke (rec-06). Confirm §3.1 `live_rows` before flip.
+5. **Browser voice (bvr-18).** Migrations `296` and `298` applied. The §10.6 test-server check passed. The policy table aligned with the owner's rule (3 years for an adult, until 21 for a child, no rule by speciality) after the lawyer confirms. Until then a child seen by a doctor whose specialty is not `pediatrics` gets the 3-year `IN/*` row, with no age-21 rule (§10.2). Status as of 2026-12-06: **outstanding** (owner).
 
 ---
 
@@ -182,7 +187,11 @@ Watch logs (IDs and counts only):
 retention_expired_country=<CC>_specialty=<spec>_years=<n>[_untilAge=<n>]_provider=twilio_composition_source_recordings=intact
 retention_expired_country=<CC>_specialty=<spec>_years=<n>[_untilAge=<n>]_provider=supabase_storage
 patient_erasure_country=<CC>_specialty=<spec>_years=<n>[_untilAge=<n>]_provider=…
+consult_voice_not_kept / consult_voice_patient_withdrew            (the 24-hour job, §9)
+consult_voice_patient_erasure_provider=supabase_storage            (an operator, §10.3)
 ```
+
+A kept browser voice file at the end of retention uses the second pattern above (`retention_expired_…_provider=supabase_storage`), with `artifact_kind = consult_voice`.
 
 Anything else → abort and inspect. Do not “fix” a row; the table is append-only.
 
@@ -224,3 +233,207 @@ A second legal question, **not this decision:** charter **REC-D2** (DPDP basis f
 | 2 | | founder | production | | | | preview only | Flip blocked until this matches #1 |
 
 Second review target: **2026-08-29** (7 days after the draft), or 7 days after review #1, whichever is later.
+
+---
+
+## 9. Consult voice 24-hour clean-up (browser-recording bvr-14)
+
+This is **not** retention deletion. It is a separate job with its own route and its own rule, and the flag in §1 does not gate it (BC-9).
+
+| | Retention hard delete (§1–§6) | Consult voice clean-up (this section) |
+|---|---|---|
+| Deletes | Kept records, at the end of their retention years | Browser-recorded consult voice the doctor **did not keep**, or the patient **withdrew** |
+| When | Years after the consult | 24 hours after the consult ends (not kept); the next run (withdrawn) |
+| Gated by | `ARCHIVAL_HARD_DELETE_ENABLED` | Nothing. Locking and deleting run in every `RECORDING_MODE` (owner, 6 Dec 2026); only finishing captures needs `browser`. Never reads the archival flag. |
+| Route | `POST /cron/recording-archival` | `POST /cron/voice-cleanup` |
+| Code | `workers/recording-archival-worker.ts` | `workers/consult-voice-cleanup-worker.ts` |
+
+It is the first job in the product that deletes patient audio for real. A deleted file cannot be recovered.
+
+### 9.1 What one run does
+
+1. **Finishes abandoned captures** (browser mode only). A capture nobody finished, on a consult that ended more than 2 minutes ago, is joined (the same code as `/cron/voice-capture-finish`). The lock is set 24 hours after the consult ended, so the doctor still gets the choice. Steps 2 to 5 run in every mode.
+2. **Locks due choices.** Every capture waiting for the doctor's choice whose 24 hours are up:
+   - kept → state `kept`. Nothing else is touched. The file stays.
+   - not kept (unticked, or never chosen) → state `pending_deletion`.
+
+   Each lock is a conditional update on the state, the tick and the lock time. A tick that lands after the scan wins.
+3. **Deletes.** Every `pending_deletion` capture, in this order:
+   1. Ledger row `voice_deleted_not_kept` or `voice_deleted_patient_withdrew`, status `attempted`.
+   2. Remove the voice file and every piece from bucket `consult-voice` under `<session id>/`.
+   3. Check each object is gone. If any is still there, stop.
+   4. `archival_history` row per index entry, `deletion_reason` `consult_voice_not_kept` or `consult_voice_patient_withdrew`, `policy_id` null (no retention policy applies).
+   5. Stamp `recording_artifact_index.hard_deleted_at`. The index row stays, so the fact of the deletion stays. It holds ids only.
+   6. Capture state `deleted`, with `deleted_at` and `deleted_reason`.
+   7. Ledger row, status `completed`.
+
+   A failure anywhere writes a `failed` ledger row and leaves the capture `pending_deletion`. The next run tries again.
+4. **Sweeps leftover pieces.** Pieces of consults that ended (more than 2 minutes ago, within the last 7 days), and pieces in a folder with no capture record. Pieces of a capture in progress, or of a consult still live, are never touched. The sweep never removes a file, only pieces.
+5. **Reports overdue.** Logs an **error** `consult_voice_deletion_overdue` (session ids and a count) for any not-kept file still held 26 hours after its consult ended (BC-10).
+
+Two runs at once are safe. A kept file is never deleted: only a `pending_deletion` capture is deleted, and the database refuses `pending_deletion` for a kept recording (migration 296 CHECK). The job checks again before it deletes.
+
+### 9.2 Schedule
+
+**Every 15 minutes.** At least hourly. A withdrawn recording goes on the next run, so 15 minutes keeps that short; the 26-hour error allows for a missed run or two.
+
+Set it up like the other jobs, as a Render Cron Job, **after the bvr-14 code is deployed** (before that the route is a 404):
+
+- **Name:** `voice-cleanup`
+- **Schedule:** `*/15 * * * *` (UTC)
+- **Command:** `curl -fsS -X POST "$API_URL/cron/voice-cleanup" -H "Authorization: Bearer $CRON_SECRET"`
+- **Environment:** `API_URL` with no trailing slash; `CRON_SECRET` from the same environment group as the backend. Do not paste the secret into the command.
+- **Check:** with `RECORDING_MODE` not `browser`, the first run returns `{"success":true,"data":{"finishSkipped":true,…}}` with every count 0. A `401` means the secret does not match. A `500` means a whole step failed; read the `consult_voice_cleanup_step_failed` log line.
+
+**If the mode leaves browser** (a rollback to `off` or `twilio`): keep the schedule running. Locking, deleting and the 26-hour error carry on in every mode, so no deletion the patient is owed is frozen (owner, 6 Dec 2026). Only a capture still `capturing` waits: it is not joined until the mode is `browser` again.
+
+### 9.3 What to watch (no PHI in any of these)
+
+| Log line | Level | Meaning |
+|---|---|---|
+| `consult_voice_cleanup_run` | info | One per run: counts locked, deleted, failed, pieces swept, overdue |
+| `consult_voice_deleted` | info | One file deleted: session id, reason, counts |
+| `consult_voice_delete_failed` | error | Retries next run. Repeats mean storage or the database is refusing |
+| `consult_voice_deletion_overdue` | error | A not-kept file 26 hours past its consult. Investigate the same day |
+| `consult_voice_deletion_refused` | error | A capture in `pending_deletion` that is neither withdrawn nor unticked. Should be impossible; stop and look |
+| `consult_voice_cleanup_step_failed` | error | A whole step failed; the route answered 500 |
+
+### 9.4 Test-server check (bvr-14 §4.3)
+
+Production is always 24 hours. To test without waiting, shorten **one dummy record** on the test server, never a setting:
+
+1. With `RECORDING_MODE=browser` on the test server, run a consult between the test doctor and a dummy patient who says yes. Capture a few seconds. End it. Do it twice: one consult to keep, one not.
+2. On the one to keep, set the tick (bvr-13), or on the test database only: `UPDATE consult_voice_captures SET keep = true, choice_by = '<test doctor id>', choice_at = now() WHERE session_id = '<dummy session id>';`
+3. Move both locks into the past, test database only: `UPDATE consult_voice_captures SET choice_locks_at = now() - interval '1 minute' WHERE session_id IN ('<kept id>', '<not kept id>') AND state = 'awaiting_choice';`
+4. Call `POST /cron/voice-cleanup` once.
+5. Check: in bucket `consult-voice`, the not-kept `<session id>/` folder is empty and the kept one still has `voice.m4a`. `consult_voice_captures` shows `deleted` / `not_kept` and `kept`. `archival_history` has one `consult_voice_not_kept` row. The ledger has `voice_deleted_not_kept` attempted and completed.
+
+---
+
+## 10. Kept browser consult voice: retention and erasure (browser-recording bvr-18)
+
+A kept recording (`consult_voice_captures.state = 'kept'`) is part of the medical record (BR-7). It sits in the private bucket `consult-voice` at `<session id>/voice.m4a`, listed in `recording_artifact_index` with kind `consult_voice`. It leaves storage in exactly two ways:
+
+| | End of retention | Patient's erasure request |
+|---|---|---|
+| Who | `POST /cron/recording-archival` (the hard-delete phase) | An operator, by hand |
+| Gated by | `ARCHIVAL_HARD_DELETE_ENABLED` (stays false, BP-6) | Nothing. Not the flag (BR-18) |
+| Capture record | `deleted`, `deleted_reason = retention_expired` | `deleted`, `deleted_reason = patient_erasure` |
+| Ledger action | `voice_deleted_retention` (system) | `voice_erasure_requested`, then `voice_deleted_patient_erasure` (support staff) |
+| `archival_history.deletion_reason` | `retention_expired_country=…_provider=supabase_storage`, with `policy_id` | `consult_voice_patient_erasure_provider=supabase_storage`, `policy_id` null |
+| Doctor's screen and timeline | "Voice deleted at the end of the retention period." | "Voice deleted at the patient's request." |
+
+Code: `backend/src/services/consult-voice/kept-voice.ts`. Migration `298` adds the two reasons, the erasure request, the hold, and five ledger actions. The owner applies `298` after `296`.
+
+**The 24-hour clean-up (§9) is a separate job.** It deletes only `pending_deletion` records: not kept, or withdrawn. Retention and erasure delete only `kept` records. Nothing moves a kept record to `pending_deletion` (296 CHECK), so the two jobs never act on the same file.
+
+### 10.1 What both deletions do, in order
+
+1. Check the record is `kept`, the patient said yes, the tick is on, and no hold is set. Otherwise refuse (`409` for the operator; a skip for retention).
+2. Ledger row, status `attempted`.
+3. Check again, right before the delete. A hold set since step 1 stops it here.
+4. Remove `<session id>/voice.m4a`, every indexed voice file, and any leftover pieces from bucket `consult-voice`. Nothing outside that consult's folder.
+5. Check each object is gone. If any remains, stop.
+6. `archival_history` row per index entry; stamp `recording_artifact_index.hard_deleted_at`. The index row stays.
+7. Capture record `deleted`, with `deleted_at` and the reason. The database refuses this while a hold is set.
+8. Ledger row, status `completed`.
+
+A failure writes a `failed` ledger row and leaves the record `kept`. Running it again is safe. The notes, the prescription, the chat and the rest of the consult are not touched.
+
+### 10.2 End of retention
+
+The hard-delete phase lists a `consult_voice` entry only when its capture record is kept and not held. Not-kept voice belongs to §9. A held recording waits until the hold is cleared. A voice file with no capture record is never deleted; the job logs an error (`archival_delete_phase_voice_no_record`) for a person to look at.
+
+The cutoff is the same rule as every other artifact (`computeRetentionCutoff`): the policy row for the doctor's country and specialty; for a row with an age rule (India `pediatrics`: 21), the later of the end of the consult plus the years, or the patient's date of birth plus the age. **Known gap until §4 item 5:** the age-21 rule is on the `pediatrics` row only. A child seen by any other specialty gets the `IN/*` row (3 years). The owner's rule is until 21 for every child, so the policy table needs a migration after the lawyer confirms. Another gap: account deletion clears the patient's date of birth, so after it a child's recording falls back to the years rule. Account deletion also raises an erasure request (§10.4), so a person handles those recordings anyway.
+
+`GET /api/v1/admin/archival-preview` shows kept voice past its cutoff with `artifactKind: "consult_voice"` and `storageHost: "supabase_storage"`. Dry run logs:
+
+| Log line | Meaning |
+|---|---|
+| `archival_delete_phase_voice_excluded` | Counts of voice files left out: not kept, or held |
+| `archival_delete_phase_voice_no_record` | **error.** A voice file with no capture record. Not deleted. Look the same day |
+| `archival_delete_phase_voice_skipped` | Real run: the record was held or deleted after the scan. Not a failure |
+| `consult_voice_kept_deleted` | One kept file deleted: session id, reason, counts |
+| `consult_voice_kept_delete_failed` | **error.** Retried on the next run |
+| `consult_voice_kept_delete_record_not_marked` | **error.** The file is gone but a hold landed during the delete, so the record still says kept. Settle it by hand: read the ledger rows for that session |
+
+### 10.3 Erasure on the patient's request (BR-18, BP-8)
+
+There is no button for the patient or the doctor. The steps:
+
+1. **The request reaches the Grievance Officer** (email or the grievance channel). Open a ticket. Its reference, for example `GRV-2026-0012`, is the `requestRef`: 3 to 64 letters, digits, `-` or `_`. Never put a name or any patient detail in it. Identify the consult session id from the request, using ids only.
+2. **Ask the doctor** whether there is any complaint or legal claim about that consult. Record the answer in the ticket.
+3. **If there is a complaint or claim:** set the hold, tell the patient the recording is kept while the complaint or claim is open, and stop here.
+
+   ```bash
+   curl -sS -X POST "$API_BASE/api/v1/admin/consult-voice/<session id>/hold" \
+     -H "Authorization: Bearer $CRON_SECRET" -H "Content-Type: application/json" \
+     -d '{"reason":"complaint","requestRef":"GRV-2026-0012"}'
+   ```
+
+   `reason` is `complaint` or `claim`. When it is closed, clear the hold with `POST …/<session id>/hold/clear` and `{"requestRef":"…"}`, then come back to step 2. Both write a ledger row (`voice_erasure_hold_set`, `voice_erasure_hold_cleared`) with who, the reason and the ticket. A hold also stops the retention job.
+4. **If there is none:** delete.
+
+   ```bash
+   curl -sS -X POST "$API_BASE/api/v1/admin/consult-voice/<session id>/erase" \
+     -H "Authorization: Bearer $CRON_SECRET" -H "Content-Type: application/json" \
+     -d '{"requestRef":"GRV-2026-0012","doctorAsked":true}'
+   ```
+
+   `doctorAsked: true` is required; it records that step 2 was done. A `200` answers `{ sessionId, deleted: true, files, pieces }`.
+5. **Tell the patient** it is done: the voice recording of that consult is deleted. The notes and the prescription stay; they are part of the medical record.
+6. Close the ticket with the date.
+
+An admin can also call these routes with an admin login instead of the secret. Then the ledger records the admin's id; with the secret it records `ops`, which names no person, so write who acted in the ticket.
+
+`409` codes, in `details.code`:
+
+| Code | Meaning |
+|---|---|
+| `VOICE_ERASURE_HELD` | A hold is set. Clear it first, only once the complaint or claim is closed |
+| `VOICE_ERASURE_CHOICE_OPEN` | The doctor's 24-hour keep choice is still open. If it is not kept, §9 deletes it. Try again after the lock |
+| `VOICE_ERASURE_NOT_KEPT` | Nothing kept: not kept, withdrawn, or already queued for §9 |
+| `VOICE_ERASURE_ALREADY_DELETED` | Already gone. Read the capture record's `deleted_reason` |
+| `VOICE_HOLD_NOT_KEPT`, `VOICE_HOLD_ALREADY_SET`, `VOICE_HOLD_NOT_SET` | Hold refusals |
+
+`404`: the consult has no voice capture record. A refused erasure also writes a `failed` ledger row.
+
+### 10.4 Account deletion
+
+When a patient's account deletion is finalized (rec-32):
+
+- **Access stops at once.** The worker writes the patient's `recordings/patient_<id>/` revocation entry. bvr-16's voice replay check refuses the patient when that entry exists, and already from the moment deletion is requested. The doctor keeps access until the request is handled. No per-consult `consult-voice/<session id>/` entry is written, because the replay check applies those to every caller, the doctor included.
+- **An erasure request is raised** on each consult with browser voice (`erasure_request_source = account_deletion`, ledger `voice_erasure_requested`). Nothing is deleted, whatever the archival flag: handle each one as in §10.3, from step 2.
+- Open requests: `GET /api/v1/admin/consult-voice/erasure-requests` (same guard) returns `{ items: [{ sessionId, state, source, requestedAt, held, holdReason }] }`. Check it weekly. A request on a record still `awaiting_choice` either becomes kept (then handle it) or is deleted by §9.
+
+### 10.5 What to check after an erasure (ids only)
+
+```sql
+SELECT state, deleted_reason, deleted_at, erasure_request_source, erasure_hold_at
+FROM consult_voice_captures WHERE session_id = '<session id>';
+-- deleted | patient_erasure | <time> | patient_request or account_deletion | null
+
+SELECT action, metadata->>'status' AS status, action_by_role, metadata->>'request_ref' AS ref
+FROM consultation_recording_audit
+WHERE session_id = '<session id>' AND action::text LIKE 'voice\_%'
+ORDER BY created_at;
+
+SELECT deletion_reason, policy_id FROM archival_history WHERE session_id = '<session id>' AND artifact_kind = 'consult_voice';
+SELECT hard_deleted_at FROM recording_artifact_index WHERE session_id = '<session id>' AND artifact_kind = 'consult_voice';
+```
+
+In bucket `consult-voice`, the `<session id>/` folder is empty.
+
+### 10.6 Test-server check (bvr-18 §1.4; owner, not yet run)
+
+**Not run.** There is no separate test database today: local and production share one. Run this only on a server with its own database and its own storage, with `ARCHIVAL_HARD_DELETE_ENABLED=true` set **there only**, and migrations `296` and `298` applied. Dummy data only.
+
+1. With `RECORDING_MODE=browser`, run a consult between the test doctor and a dummy patient who says yes. Capture a few seconds, end it, tick keep. Do it twice: one for retention, one for erasure.
+2. Lock both, test database only: `UPDATE consult_voice_captures SET choice_locks_at = now() - interval '1 minute' WHERE session_id IN ('<a>', '<b>') AND state = 'awaiting_choice';` then `POST /cron/voice-cleanup`. Both are `kept`.
+3. Move consult `<a>` past its cutoff, test database only: `UPDATE consultation_sessions SET actual_ended_at = now() - interval '4 years' WHERE id = '<a>';` (the test doctor's settings must not be `pediatrics`).
+4. `GET /api/v1/admin/archival-preview?days=0` lists `<a>` with `artifactKind: consult_voice`. Then `POST /cron/recording-archival`.
+5. Check `<a>` as in §10.5: the `<a>/` folder is empty; `archival_history` has the `retention_expired_…_provider=supabase_storage` row with a `policy_id`; the index entry has `hard_deleted_at`; the record is `deleted` / `retention_expired`; the ledger has `voice_deleted_retention` attempted and completed.
+6. On `<b>`: set a hold (§10.3 step 3), try the erase and see `409 VOICE_ERASURE_HELD`, clear the hold, erase. Check as in §10.5. The consult's notes and prescription are still there.
+7. Set `ARCHIVAL_HARD_DELETE_ENABLED` back to `false` on the test server. Record the date and the result in bvr-18's Notes.
+
+Production keeps the flag `false` (BP-6). There, step 4 only lists.

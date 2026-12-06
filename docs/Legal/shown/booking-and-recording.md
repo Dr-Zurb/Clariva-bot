@@ -1,5 +1,7 @@
 # Booking, recording, and video
 
+> **6 Dec 2026 (`bvr-19`):** in code, not yet deployed, the audio disclosure below shows only when `RECORDING_MODE=twilio`, and the attestation is not asked while recording is `off` (the default). The consult voice texts and the eight-clause attestation are drafts for launch, not shown. See [bvr-19 drafts](../../Work/Daily-plans/December%202026/06-12-2026/browser-recording/p3-replay/Tasks/bvr-19-drafts-for-owner.md) §A5, §B1 and §B2.
+
 Copied on 28 Nov 2026 from the screens a patient or a doctor sees. Status is on each block.
 
 ## Booking consent

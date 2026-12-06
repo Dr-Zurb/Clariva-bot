@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getRecordingState, type RecordingStateData } from "@/lib/api";
+import { getRecordingState, type RecordingMode, type RecordingStateData } from "@/lib/api";
 
 /**
  * Shared hook that tracks the mid-consult recording pause state for a
@@ -31,7 +31,18 @@ import { getRecordingState, type RecordingStateData } from "@/lib/api";
  * `recording_paused`, the hook flips `paused` immediately and then
  * refreshes `GET /recording/state`, which is the surviving transport
  * for the preset code (or `not_recorded_in_preset_form`).
+ *
+ * ## Browser mode (browser-recording bvr-12)
+ *
+ * The doctor's recorder must obey a pause within seconds whether or not the
+ * companion chat is open (it is mounted only on demand in the voice cockpit,
+ * and may be missing after a rejoin). So when the server says `browser`, the
+ * hook also reads `GET /recording/state` every few seconds while the tab is
+ * visible, quietly (no loading flicker). Twilio mode is unchanged.
  */
+
+/** bvr-12 §2.2: how often browser mode re-reads the pause state. */
+export const BROWSER_PAUSE_POLL_MS = 3_000;
 
 interface UseRecordingStateArgs {
   /** Session UUID. Hook is a no-op when empty / null. */
@@ -44,6 +55,8 @@ interface UseRecordingStateArgs {
   token:        string | null | undefined;
   /** Flip to `false` to disable all activity (used when session ended). */
   enabled?:     boolean;
+  /** Test seam: browser-mode poll interval. */
+  pollMs?:      number;
 }
 
 export interface RecordingStateSnapshot {
@@ -56,6 +69,12 @@ export interface RecordingStateSnapshot {
   autoResumeAt?: Date;
   autoResumeExtensionsUsed?: 0 | 1;
   autoResumeBoundMs?: number;
+  /**
+   * browser-recording bvr-06: what the server says about recording.
+   * `undefined` until the first answer arrives — callers show nothing
+   * about recording until it is `"twilio"`.
+   */
+  recordingMode?: RecordingMode;
   /**
    * `true` during the initial state fetch. Children can show a skeleton
    * until this flips to `false`, or treat loading as "probably not
@@ -107,6 +126,7 @@ function mapDataToSnapshot(data: RecordingStateData): RecordingStateSnapshot {
     autoResumeAt: data.autoResumeAt ? new Date(data.autoResumeAt) : undefined,
     autoResumeExtensionsUsed: data.autoResumeExtensionsUsed,
     autoResumeBoundMs: data.autoResumeBoundMs,
+    recordingMode: data.recordingMode,
     loading:     false,
     error:       null,
   };
@@ -116,6 +136,7 @@ export function useRecordingState({
   sessionId,
   token,
   enabled = true,
+  pollMs = BROWSER_PAUSE_POLL_MS,
 }: UseRecordingStateArgs): UseRecordingStateResult {
   const [state, setState] = useState<RecordingStateSnapshot>(INITIAL);
   const mountedRef = useRef(true);
@@ -150,6 +171,7 @@ export function useRecordingState({
         autoResumeAt: prev.autoResumeAt,
         autoResumeExtensionsUsed: prev.autoResumeExtensionsUsed,
         autoResumeBoundMs: prev.autoResumeBoundMs,
+        recordingMode: prev.recordingMode,
         loading:     false,
         error:       message,
       }));
@@ -161,6 +183,23 @@ export function useRecordingState({
     void refresh();
   }, [enabled, refresh]);
 
+  // bvr-12: in browser mode, do not depend on the chat for pause state.
+  const browserMode = state.recordingMode === "browser";
+  useEffect(() => {
+    if (!enabled || !browserMode || !sessionId || !token) return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      void getRecordingState(token, sessionId)
+        .then((res) => {
+          if (mountedRef.current) setState(mapDataToSnapshot(res.data));
+        })
+        .catch(() => {
+          // Keep the last known state; the next tick tries again.
+        });
+    }, pollMs);
+    return () => window.clearInterval(id);
+  }, [enabled, browserMode, sessionId, token, pollMs]);
+
   const applyIncomingMessage = useCallback(
     (meta: IncomingSystemMeta): void => {
       if (!enabled) return;
@@ -169,22 +208,24 @@ export function useRecordingState({
       if (event !== "recording_paused" && event !== "recording_resumed") return;
       const now = new Date();
       if (event === "recording_paused") {
-        setState({
+        setState((prev) => ({
           paused: true,
           pausedAt: now,
           pauseReason: undefined,
+          recordingMode: prev.recordingMode,
           loading: false,
           error: null,
-        });
+        }));
         void refresh();
         return;
       }
-      setState({
+      setState((prev) => ({
         paused:    false,
         resumedAt: now,
+        recordingMode: prev.recordingMode,
         loading:   false,
         error:     null,
-      });
+      }));
     },
     [enabled, refresh],
   );

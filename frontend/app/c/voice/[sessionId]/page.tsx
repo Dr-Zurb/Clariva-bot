@@ -30,6 +30,7 @@ import {
 } from "@/lib/api";
 import VoiceConsultRoom from "@/components/consultation/VoiceConsultRoom";
 import VoiceConsultPreLobby from "@/components/consultation/VoiceConsultPreLobby";
+import { VoiceConsentQuestion } from "@/components/voice-capture/VoiceConsentQuestion";
 import LobbyWaitContext from "@/components/consultation/LobbyWaitContext";
 import { resolveClinicBranding } from "@/lib/clinic/branding";
 import { lobbyPresenceChannelEnabled } from "@/lib/consultation/lobby-reconnect";
@@ -496,14 +497,18 @@ export default function PatientVoiceConsultPage() {
       <>
         <LobbyReconnectNotice show={reconnecting} />
         <main className="flex min-h-[100dvh] items-center justify-center bg-gray-50 px-4 py-8">
-          <VoiceConsultPreLobby
-            role="patient"
-            branding={branding}
-            scheduledStartAt={precallLobby?.scheduledStartAt}
-            counterpartyLabel="your doctor"
-            onJoin={proceedToCall}
-            onSkip={proceedToCall}
-          />
+          {/* browser-recording bvr-11: the voice question, before joining. Never blocks it. */}
+          <div className="flex w-full max-w-lg flex-col gap-4">
+            <VoiceConsentQuestion sessionId={sessionId || null} consultToken={urlTokenRef.current || null} />
+            <VoiceConsultPreLobby
+              role="patient"
+              branding={branding}
+              scheduledStartAt={precallLobby?.scheduledStartAt}
+              counterpartyLabel="your doctor"
+              onJoin={proceedToCall}
+              onSkip={proceedToCall}
+            />
+          </div>
         </main>
       </>
     );
@@ -517,19 +522,23 @@ export default function PatientVoiceConsultPage() {
       <>
         <LobbyReconnectNotice show={reconnecting} />
         <main className="flex min-h-[100dvh] items-center justify-center bg-gray-50 px-4 py-8">
-          <VoiceConsultPreLobby
-            role="patient"
-            branding={branding}
-            scheduledStartAt={
-              state.voice?.scheduledStartAt ?? precallLobby?.scheduledStartAt
-            }
-            counterpartyLabel="your doctor"
-            holdingMode
-            deviceCheckDone={lobbyCheckDone}
-            contextSlot={<LobbyWaitContext snapshot={lobbySnapshot} />}
-            onJoin={() => setLobbyCheckDone(true)}
-            onSkip={() => setLobbyCheckDone(true)}
-          />
+          {/* browser-recording bvr-11: the voice question, before joining. Never blocks it. */}
+          <div className="flex w-full max-w-lg flex-col gap-4">
+            <VoiceConsentQuestion sessionId={sessionId || null} consultToken={urlTokenRef.current || null} />
+            <VoiceConsultPreLobby
+              role="patient"
+              branding={branding}
+              scheduledStartAt={
+                state.voice?.scheduledStartAt ?? precallLobby?.scheduledStartAt
+              }
+              counterpartyLabel="your doctor"
+              holdingMode
+              deviceCheckDone={lobbyCheckDone}
+              contextSlot={<LobbyWaitContext snapshot={lobbySnapshot} />}
+              onJoin={() => setLobbyCheckDone(true)}
+              onSkip={() => setLobbyCheckDone(true)}
+            />
+          </div>
         </main>
       </>
     );
@@ -544,9 +553,6 @@ export default function PatientVoiceConsultPage() {
           </h1>
           <p className="mt-2 text-sm text-gray-600">
             {endStateMessage(state.voice.sessionStatus)}
-          </p>
-          <p className="mt-3 text-xs text-gray-400">
-            Recording / transcript view coming soon.
           </p>
         </div>
       </main>
@@ -589,6 +595,7 @@ export default function PatientVoiceConsultPage() {
             onDisconnect={handleDisconnect}
             recordingSessionId={recordingToken ? sessionId : undefined}
             recordingToken={recordingToken}
+            voiceConsultToken={urlTokenRef.current || undefined}
             rejoined={rejoinedFromCache}
           />
         </div>
