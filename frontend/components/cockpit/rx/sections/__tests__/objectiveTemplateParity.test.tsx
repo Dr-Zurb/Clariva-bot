@@ -199,8 +199,8 @@ describe("obj-19 · §1 output byte-parity (templates/packs are content-only)", 
 
     expect(appliedKeys).toEqual(handKeys);
     // None of the layout/visibility/template config surfaces reach the payload.
+    // (objectiveCustomSections is a payload field since pad-10, migration 299.)
     for (const leaked of [
-      "objectiveCustomSections",
       "scope",
       "objective",
       "sectionOrder",

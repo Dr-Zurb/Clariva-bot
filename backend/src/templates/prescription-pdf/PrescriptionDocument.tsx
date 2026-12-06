@@ -201,6 +201,9 @@ export const PrescriptionDocument: React.FC<PrescriptionDocumentProps> = ({ data
           accentColor={accentColor}
           textSize={bodyTextSize}
         />
+
+        {/* prescribe-pad pad-10 — custom Objective sections, after Examination. */}
+        {renderCustomSubsections(body.objectiveCustomSections, accentColor, bodyTextSize)}
         <SectionBlock
           label="Social history"
           body={body.socialHistory}

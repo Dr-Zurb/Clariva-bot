@@ -169,7 +169,19 @@ export const SCOPE_PICKER_LABELS: Record<
     title: "Assessment templates",
     hint: "Full assessment tab presets",
   },
+  visit_full: {
+    title: "Rx pad templates",
+    hint: "The whole visit: Subjective, Objective, Assessment and Plan",
+  },
 };
+
+/** prescribe-pad: the four parts a `visit_full` template can carry. */
+const VISIT_FULL_PARTS = [
+  ["Subjective", "subjective_full"],
+  ["Objective", "objective_full"],
+  ["Assessment", "assessment_full"],
+  ["Plan", "plan_full"],
+] as const;
 
 /** obj-23: result rows carried by a template's `objective_json`, by source. */
 function templateResultRowCount(
@@ -291,6 +303,8 @@ export function templateHasScopedContent(
     case "assessment_notes":
     case "assessment_full":
       return templateAssessmentScopeHasContent(template, scope);
+    case "visit_full":
+      return VISIT_FULL_PARTS.some(([, part]) => templateHasScopedContent(template, part));
   }
 }
 
@@ -525,6 +539,14 @@ export function formatTemplateSummary(
       }
       return parts.length > 0 ? parts.join(" · ") : "Empty template";
     }
+    case "visit_full": {
+      const parts: string[] = VISIT_FULL_PARTS.filter(([, part]) =>
+        templateHasScopedContent(template, part),
+      ).map(([label]) => label);
+      const medCount = medicinesNamedCount(template.medicines_json ?? []);
+      if (medCount > 0) parts.push(plural(medCount, "medicine"));
+      return parts.length > 0 ? parts.join(" · ") : "Empty template";
+    }
   }
 }
 
@@ -736,6 +758,8 @@ export function templateMatchesSearch(
         .toLowerCase()
         .includes(q);
     }
+    case "visit_full":
+      return VISIT_FULL_PARTS.some(([, part]) => templateMatchesSearch(template, part, query));
   }
 }
 

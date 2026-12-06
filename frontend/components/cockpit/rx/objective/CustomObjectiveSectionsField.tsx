@@ -167,15 +167,13 @@ export interface ObjectiveCustomSectionsChromeProps {
 }
 
 /**
- * In-page add affordance + per-doctor default autosave for objective custom
- * sections. Renders an empty-state add panel when none exist, otherwise an
- * add-more footer. The doctor default (`objective_custom_sections`) autosaves
- * its title/structure whenever the section structure changes (obj-13 §1.2).
+ * Saves the objective custom sections' titles as the doctor's default whenever
+ * they change (obj-13 §1.2). Used by the tab's add panel and, on the Prescribe
+ * page where that panel is not shown, by `ObjectiveCustomSectionsDefaultAutosave`.
  */
-export function ObjectiveCustomSectionsChrome({
-  disabled = false,
-  onAdd,
-}: ObjectiveCustomSectionsChromeProps) {
+export function useObjectiveCustomSectionsDefaultAutosave(
+  disabled: boolean,
+): "idle" | "saving" | "saved" | "error" {
   const { state, token } = useRxForm();
   const sections = state.fields.objectiveCustomSections;
   const [saveDefaultStatus, setSaveDefaultStatus] = useState<
@@ -213,6 +211,33 @@ export function ObjectiveCustomSectionsChrome({
 
     return () => window.clearTimeout(timer);
   }, [disabled, sections, token]);
+
+  return saveDefaultStatus;
+}
+
+/** The default autosave alone, for a place that shows the sections without the add panel. */
+export function ObjectiveCustomSectionsDefaultAutosave({
+  disabled = false,
+}: {
+  disabled?: boolean;
+}): null {
+  useObjectiveCustomSectionsDefaultAutosave(disabled);
+  return null;
+}
+
+/**
+ * In-page add affordance + per-doctor default autosave for objective custom
+ * sections. Renders an empty-state add panel when none exist, otherwise an
+ * add-more footer. The doctor default (`objective_custom_sections`) autosaves
+ * its title/structure whenever the section structure changes (obj-13 §1.2).
+ */
+export function ObjectiveCustomSectionsChrome({
+  disabled = false,
+  onAdd,
+}: ObjectiveCustomSectionsChromeProps) {
+  const { state } = useRxForm();
+  const sections = state.fields.objectiveCustomSections;
+  const saveDefaultStatus = useObjectiveCustomSectionsDefaultAutosave(disabled);
 
   if (disabled) return null;
 

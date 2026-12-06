@@ -60,6 +60,7 @@ import {
 import RxPane from '@/components/patient-profile/panes/RxPane';
 import SubjectivePane from '@/components/patient-profile/panes/SubjectivePane';
 import ObjectivePane from '@/components/patient-profile/panes/ObjectivePane';
+import PrescribePane from '@/components/cockpit/rx/prescribe/PrescribePane';
 import { ConsultSurfaceSlot } from '@/components/patient-profile/ConsultSurfaceContext';
 import { BodyZone } from '@/components/cockpit/middle/BodyZone';
 import { EndedConsultBody } from '@/components/cockpit/middle/EndedConsultBody';
@@ -297,7 +298,7 @@ export function buildCockpitTabs(
 
   const haloSense: PaneDefinition = {
     id: 'halo-sense',
-    title: 'Halo Sense',
+    title: 'AxoAid',
     icon: Sparkles,
     render: () => (
       <div className="flex h-full min-h-0 flex-col" data-testid="halo-sense-pane">
@@ -309,6 +310,34 @@ export function buildCockpitTabs(
   };
 
   return [body, subjective, objective, assessment, plan, haloSense];
+}
+
+/**
+ * prescribe-pad (pad-04): the Prescribe tab — one page with the PP-3 sections.
+ * Hosts the visit form the Plan tab hosts (same lifted props, PT-5), with its
+ * Plan sections placed on the page. Never offered together with the four SOAP
+ * tabs (PP-2); which set the screen offers is decided by mode in `pad-05`.
+ */
+export const PRESCRIBE_TAB_ID = 'prescribe' as const;
+
+export function buildPrescribeTab(ctx: TelemedVideoContext): PaneDefinition {
+  return {
+    id: PRESCRIBE_TAB_ID,
+    title: 'Rx pad',
+    icon: PANE_ICONS.prescribe,
+    render: () => (
+      <PrescribePane
+        appointment={ctx.appointment as React.ComponentProps<typeof PrescribePane>['appointment']}
+        token={ctx.token}
+        state={ctx.state}
+        onRxSent={ctx.onRxSent}
+        onFinishVisit={ctx.onFinishVisit}
+        onMedicineCountChange={ctx.onMedicineCountChange}
+      />
+    ),
+    naturalSizePct: 60,
+    minSizePx: 520,
+  };
 }
 
 /**
@@ -326,4 +355,27 @@ export function buildWalkInCockpitTabs(
   return WALK_IN_TAB_IDS.map((id) => byId.get(id)).filter(
     (tab): tab is PaneDefinition => Boolean(tab),
   );
+}
+
+/**
+ * prescribe-pad (pad-05): the tabs of Prescribe mode — Consult, Prescribe and
+ * AxoAid (PP-2, PP-6). Consult and AxoAid are the SOAP set's own tabs, so the
+ * Consult slot (and a live call) is the same in both modes.
+ */
+export function buildPrescribeModeTabs(
+  ctx: TelemedVideoContext,
+  templateId: CockpitTemplate = mapStateToTemplate(
+    ctx.state,
+    ctx.appointment.consultation_type ?? null,
+    null,
+  ),
+): PaneDefinition[] {
+  const soapTabs = buildCockpitTabs(ctx, templateId);
+  const body = soapTabs.find((pane) => pane.id === 'body');
+  const haloSense = soapTabs.find((pane) => pane.id === 'halo-sense');
+  const tabs: PaneDefinition[] = [];
+  if (body) tabs.push(body);
+  tabs.push(buildPrescribeTab(ctx));
+  if (haloSense) tabs.push(haloSense);
+  return tabs;
 }

@@ -57,6 +57,12 @@ export function MedicineCaptureBar({
 }: MedicineCaptureBarProps) {
   const [text, setText] = useState("");
   const committingRef = useRef(false);
+  /**
+   * The catalog drug the doctor last picked from the dropdown. Picking only
+   * fills the line, so the commit links this drug (its `drugMasterId` drives
+   * the interaction and allergy checks) when the committed line still names it.
+   */
+  const pickedDrugRef = useRef<DrugMasterRow | null>(null);
   const { combos, clearCombo } = useDoctorMedicineCombos(token);
 
   const focusInput = useCallback(() => {
@@ -70,6 +76,7 @@ export function MedicineCaptureBar({
       const named = medicines.filter((m) => m.medicineName.trim().length > 0);
       if (named.length === 0) return;
       onAddMedicines(named);
+      pickedDrugRef.current = null;
       setText("");
       focusInput();
     },
@@ -170,6 +177,16 @@ export function MedicineCaptureBar({
     if (!parsed?.medicineName) return;
     const fallback = rxMedicineFromParsed(parsed);
 
+    const picked = pickedDrugRef.current;
+    if (
+      picked &&
+      parsed.medicineName.trim().toLowerCase() ===
+        picked.generic_name.trim().toLowerCase()
+    ) {
+      commitMedicines([mergeCatalogDrugIntoRxMedicine(fallback, picked)]);
+      return;
+    }
+
     if (token && nameWorthCatalogLookup(parsed.medicineName)) {
       void commitDeterministic(fallback);
       return;
@@ -193,6 +210,7 @@ export function MedicineCaptureBar({
             value={text}
             onChange={setText}
             onSelect={(drug) => {
+              pickedDrugRef.current = drug;
               setText(formatDrugMasterCaptureLine(drug));
             }}
             extraOptions={extraOptions}

@@ -32,6 +32,7 @@ import { ManageObjectiveSectionsMenu } from "@/components/cockpit/rx/objective/M
 import {
   ObjectiveCustomSectionBlock,
   ObjectiveCustomSectionsChrome,
+  ObjectiveCustomSectionsDefaultAutosave,
 } from "@/components/cockpit/rx/objective/CustomObjectiveSectionsField";
 import {
   RX_FIELD_INPUT_CLASS,
@@ -50,13 +51,25 @@ import { createEmptyCustomSubsection } from "@/lib/cockpit/custom-subsections";
 import {
   buildObjectiveClearAllActions,
   rxFormHasClearableObjectiveContent,
+  objectiveScopeHasContent,
+  buildObjectiveTemplateSavePayload,
+  buildObjectiveTemplateApplyActions,
 } from "@/lib/cockpit/apply-objective-template";
 import { ClearAllConfirmDialog } from "@/components/cockpit/rx/ClearAllConfirmDialog";
 import {
   SoapTabExpandCollapseClearButtons,
   SoapTabLayoutSaveStatus,
 } from "@/components/cockpit/rx/SoapTabChromeActions";
+import { type DoctorRxTemplate } from "@/types/rx-template";
+import {
+  useRegisterPrescribePagePart,
+  useRegisterPrescribePageTemplatePart,
+} from "@/components/cockpit/rx/prescribe/prescribe-page-bulk";
 import { SoapPaneChromePortal } from "@/components/patient-profile/v3/SoapPaneChrome";
+import {
+  PlacedSection,
+  WithPlacedSectionGrip,
+} from "@/components/cockpit/rx/placement/SectionPlacement";
 import { getAppointmentById, getDoctorSettings } from "@/lib/api";
 import {
   DEFAULT_OBJECTIVE_SECTION_ORDER,
@@ -115,9 +128,25 @@ const OBJECTIVE_COLLAPSE_DEFAULTS: Record<StaticObjectiveSectionId, boolean> = {
   test_results: true,
 };
 
+
+/** What Objective's Clear all removes (the tab's dialog and the Rx pad's). */
+const OBJECTIVE_CLEAR_ALL_BULLETS: readonly string[] = [
+  "Vitals",
+  "Structured examination findings",
+  "Reports / test results",
+  "Custom section notes (titles kept)",
+];
+
 export interface ObjectiveSectionProps {
   heading?: string | null;
   disabled?: boolean;
+  /**
+   * pad-02: placed mode. When set, the tab renders only these sections, each
+   * portalled into its `<SectionSlot tab="objective">` (see `SectionPlacement`).
+   * The container owns order and visibility; this tab's hidden list, heading,
+   * tab chrome, and reorder handles are not used. Tab logic still runs once.
+   */
+  placedSectionIds?: readonly ObjectiveSectionId[];
 }
 
 type DropTargetState = {
@@ -183,6 +212,7 @@ function seedObjectiveCollapseOpen(
 export function ObjectiveSection({
   heading = "Objective",
   disabled = false,
+  placedSectionIds,
 }: ObjectiveSectionProps) {
   const { state, setField, token, dispatch, appointmentId } = useRxForm();
   const shell = usePrescriptionFormShell();
@@ -248,6 +278,16 @@ export function ObjectiveSection({
       storedHidden: shell.objectiveDefaults.sectionHidden,
     }).hidden;
   });
+  // The fast path above skips the one-shot hydrate below, which is where the
+  // seeded set is marked as already saved. Mark it here too, once, so the
+  // modality seed (voice / text hide Examination) is never saved as the
+  // doctor's own choice. Before this, opening one voice or text visit hid
+  // Examination on every later visit (found in prescribe-pad pad-15).
+  if (lastPersistedHiddenRef.current === null && shell?.objectiveDefaults != null) {
+    lastPersistedHiddenRef.current = serializeHiddenIds(
+      hiddenOverridesToPersist(hiddenIds, [])
+    );
+  }
   // obj-14 (OBJ-D6): modality/specialty default seed. `undefined` = still
   // resolving (gates the one-shot hydration so the seed lands on first paint);
   // `null` = no seed available → registry default (never blank).
@@ -340,22 +380,22 @@ export function ObjectiveSection({
   const expandAllSections = useCallback(() => {
     setOpenById((prev) => {
       const next = { ...prev };
-      for (const id of visibleSectionOrder) {
+      for (const id of placedSectionIds ?? visibleSectionOrder) {
         next[id] = true;
       }
       return next;
     });
-  }, [visibleSectionOrder]);
+  }, [placedSectionIds, visibleSectionOrder]);
 
   const collapseAllSections = useCallback(() => {
     setOpenById((prev) => {
       const next = { ...prev };
-      for (const id of visibleSectionOrder) {
+      for (const id of placedSectionIds ?? visibleSectionOrder) {
         next[id] = false;
       }
       return next;
     });
-  }, [visibleSectionOrder]);
+  }, [placedSectionIds, visibleSectionOrder]);
 
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const [clearBusy, setClearBusy] = useState(false);
@@ -378,6 +418,30 @@ export function ObjectiveSection({
       setClearBusy(false);
     }
   }, [collapseAllSections, disabled, dispatch, fields, hasClearableObjective]);
+
+  // prescribe-pad: on the Rx pad the page's own Expand all, Collapse all and
+  // Clear all run these (the tab's buttons are not drawn in placed mode).
+  const placedBulkActions = useMemo(
+    () =>
+      placedSectionIds
+        ? {
+            expandAll: expandAllSections,
+            collapseAll: collapseAllSections,
+            hasClearable: !disabled && hasClearableObjective,
+            clearBullets: OBJECTIVE_CLEAR_ALL_BULLETS,
+            clearAll: clearAllObjective,
+          }
+        : null,
+    [
+      placedSectionIds,
+      expandAllSections,
+      collapseAllSections,
+      disabled,
+      hasClearableObjective,
+      clearAllObjective,
+    ],
+  );
+  useRegisterPrescribePagePart("objective", placedBulkActions);
 
   // ---- obj-14: resolve the modality/specialty default seed (view-only) --------
   useEffect(() => {
@@ -832,6 +896,52 @@ export function ObjectiveSection({
     };
   }, [disabled, dispatch, objectiveNotesText]);
 
+  const renderStaticSectionContainer = (
+    sectionId: StaticObjectiveSectionId,
+    leadingActions: ReactNode
+  ) => {
+    const title = resolveObjectiveSectionLabel(sectionId);
+    // obj-23 / rpt-01: Reports templates save/apply all structured rows; legacy
+    // `point_of_care` templates remapped on read in the picker.
+    const sectionActions = disabled ? undefined : sectionId === "vitals" ? (
+      <ObjectiveSectionTemplateButton scope="vitals" />
+    ) : sectionId === "exam" ? (
+      <ObjectiveSectionTemplateButton scope="exam_systemic" />
+    ) : sectionId === "notes" ? (
+      <ObjectiveSectionTemplateButton scope="objective_notes" />
+    ) : sectionId === "test_results" ? (
+      <ObjectiveSectionTemplateButton scope="test_results" />
+    ) : undefined;
+    const sectionIconDef = resolveObjectiveSectionIcon(sectionId);
+    return (
+      <CollapsibleContainer
+        title={title}
+        sectionIcon={
+          sectionIconDef ? sectionHeaderIcon(sectionIconDef) : undefined
+        }
+        toggleLabel={`Toggle ${title}`}
+        testId={`objective-section-${sectionId}`}
+        leadingActions={leadingActions}
+        actions={sectionActions}
+        scrollIntoViewIfNeeded
+        stickyHeader
+        open={collapseControlled ? displayOpenById[sectionId] : undefined}
+        onOpenChange={
+          collapseControlled
+            ? (open) => handleSectionOpenChange(sectionId, open)
+            : undefined
+        }
+        defaultOpen={
+          collapseControlled
+            ? undefined
+            : OBJECTIVE_COLLAPSE_DEFAULTS[sectionId]
+        }
+      >
+        {sectionBody[sectionId]}
+      </CollapsibleContainer>
+    );
+  };
+
   const renderSection = (sectionId: ObjectiveSectionId) => {
     const isStatic = isStaticObjectiveSectionId(sectionId);
     const customBlockId = isStatic
@@ -869,45 +979,7 @@ export function ObjectiveSection({
     ) : undefined;
 
     if (isStatic) {
-      // obj-23 / rpt-01: Reports templates save/apply all structured rows; legacy
-      // `point_of_care` templates remapped on read in the picker.
-      const sectionActions = disabled ? undefined : sectionId === "vitals" ? (
-        <ObjectiveSectionTemplateButton scope="vitals" />
-      ) : sectionId === "exam" ? (
-        <ObjectiveSectionTemplateButton scope="exam_systemic" />
-      ) : sectionId === "notes" ? (
-        <ObjectiveSectionTemplateButton scope="objective_notes" />
-      ) : sectionId === "test_results" ? (
-        <ObjectiveSectionTemplateButton scope="test_results" />
-      ) : undefined;
-      const sectionIconDef = resolveObjectiveSectionIcon(sectionId);
-      inner = (
-        <CollapsibleContainer
-          title={title}
-          sectionIcon={
-            sectionIconDef ? sectionHeaderIcon(sectionIconDef) : undefined
-          }
-          toggleLabel={`Toggle ${title}`}
-          testId={`objective-section-${sectionId}`}
-          leadingActions={leadingActions}
-          actions={sectionActions}
-          scrollIntoViewIfNeeded
-          stickyHeader
-          open={collapseControlled ? displayOpenById[sectionId] : undefined}
-          onOpenChange={
-            collapseControlled
-              ? (open) => handleSectionOpenChange(sectionId, open)
-              : undefined
-          }
-          defaultOpen={
-            collapseControlled
-              ? undefined
-              : OBJECTIVE_COLLAPSE_DEFAULTS[sectionId]
-          }
-        >
-          {sectionBody[sectionId]}
-        </CollapsibleContainer>
-      );
+      inner = renderStaticSectionContainer(sectionId, leadingActions);
     } else {
       inner = (
         <ObjectiveCustomSectionBlock
@@ -958,6 +1030,81 @@ export function ObjectiveSection({
   const showAllHiddenEmptyState =
     layoutHydrated && visibleSectionOrder.length === 0;
   const ObjectiveTabIcon = SOAP_TAB_HEADING_ICON.objective;
+
+  // pad-02 placed mode: only the requested sections, each in its slot. No tab
+  // heading, chrome, empty state, or custom-section chrome (PT-4). The grip is
+  // the page's, shown only when it lets the doctor move sections (pad-08).
+  // prescribe-pad: this part's share of an Rx pad (whole-visit) template,
+  // built and applied as this part's own whole-tab template is.
+  const placedTemplateShare = useMemo(
+    () =>
+      placedSectionIds
+        ? {
+            savePayload: () =>
+              objectiveScopeHasContent("objective_full", fields)
+                ? buildObjectiveTemplateSavePayload("objective_full", fields)
+                : null,
+            apply: (template: DoctorRxTemplate) => {
+              for (const action of buildObjectiveTemplateApplyActions(
+                "objective_full",
+                template,
+                fields,
+              )) {
+                dispatch(action);
+              }
+            },
+          }
+        : null,
+    [placedSectionIds, fields, dispatch],
+  );
+  useRegisterPrescribePageTemplatePart("objective", placedTemplateShare);
+
+  if (placedSectionIds) {
+    return (
+      <SoapTabFamilyProvider family="objective">
+        {/* pad-10: the add panel is not on the page, so its title-default save runs here. */}
+        <ObjectiveCustomSectionsDefaultAutosave disabled={disabled} />
+        {layoutHydrated
+          ? placedSectionIds.map((sectionId) => {
+              // pad-10: a custom section is placed like any other.
+              if (!isStaticObjectiveSectionId(sectionId)) {
+                const customBlockId = customBlockIdFromSectionId(sectionId);
+                const customIndex = objectiveCustomSections.findIndex(
+                  (s) => s.id === customBlockId
+                );
+                if (customIndex === -1) return null;
+                return (
+                  <PlacedSection key={sectionId} tab="objective" sectionId={sectionId}>
+                    <div data-objective-section-id={sectionId}>
+                      <WithPlacedSectionGrip tab="objective" sectionId={sectionId}>
+                        {(grip) => (
+                          <ObjectiveCustomSectionBlock
+                            section={objectiveCustomSections[customIndex]!}
+                            index={customIndex}
+                            disabled={disabled}
+                            focusTitleOnMount={pendingFocusId === customBlockId}
+                            leadingActions={grip}
+                          />
+                        )}
+                      </WithPlacedSectionGrip>
+                    </div>
+                  </PlacedSection>
+                );
+              }
+              return sectionBody[sectionId] ? (
+                <PlacedSection key={sectionId} tab="objective" sectionId={sectionId}>
+                  <div data-objective-section-id={sectionId}>
+                    <WithPlacedSectionGrip tab="objective" sectionId={sectionId}>
+                      {(grip) => renderStaticSectionContainer(sectionId, grip)}
+                    </WithPlacedSectionGrip>
+                  </div>
+                </PlacedSection>
+              ) : null;
+            })
+          : null}
+      </SoapTabFamilyProvider>
+    );
+  }
 
   // Depth tone is opt-in per field section (CollapsibleContainer depthTone), not at this tab wrapper.
 
@@ -1066,12 +1213,7 @@ export function ObjectiveSection({
           }}
           title="Clear all objective content?"
           descriptionLead="This cannot be undone from this screen."
-          bullets={[
-            "Vitals",
-            "Structured examination findings",
-            "Reports / test results",
-            "Custom section notes (titles kept)",
-          ]}
+          bullets={OBJECTIVE_CLEAR_ALL_BULLETS}
           busy={clearBusy}
           testId="objective-clear-all-dialog"
           onConfirm={clearAllObjective}

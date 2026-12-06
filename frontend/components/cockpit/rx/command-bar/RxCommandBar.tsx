@@ -36,6 +36,7 @@ import {
   type SetVitalOption,
 } from "@/lib/cockpit/command-bar-set-vital";
 import { searchRxFields, type RxFieldHit } from "@/lib/search/rx-fields";
+import { usePrescribePageOnScreen } from "@/lib/cockpit/prescribe-page-on-screen";
 import {
   rxCommandBarOpened,
   rxCommandBarSearched,
@@ -109,9 +110,11 @@ export function RxCommandBar() {
   }, []);
 
   const hidden = useRxHiddenTargets();
+  // prescribe-pad PF-2: results name the Prescribe page in that mode.
+  const prescribePage = usePrescribePageOnScreen();
   const hits = useMemo(
-    () => searchRxFields(query, pathname),
-    [query, pathname]
+    () => searchRxFields(query, pathname, { prescribePage }),
+    [query, pathname, prescribePage]
   );
   const showHits = useMemo(
     () => searchShowHits(query, hidden),

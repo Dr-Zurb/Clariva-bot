@@ -753,6 +753,9 @@ export function useRxCommitActions({
       planCustomSections: sanitizeCustomSubsectionsForOutput(
         payload.planCustomSections
       ),
+      objectiveCustomSections: sanitizeCustomSubsectionsForOutput(
+        payload.objectiveCustomSections
+      ),
       medicines: payload.medicines.map((m) => ({
         medicineName: m.medicineName,
         dosage: m.dosage || null,

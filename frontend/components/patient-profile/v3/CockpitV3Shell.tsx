@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ReactNode } from "react";
 import {
   useRxFocusDeepLink,
@@ -17,12 +24,19 @@ import {
   type DefaultLayoutId,
 } from "@/lib/patient-profile/v3/default-layouts";
 import { DestinationFlashProvider } from "@/lib/patient-profile/v3/destination-flash";
+import { TabSetSwapProvider } from "@/lib/patient-profile/v3/tab-set-swap";
 import {
   maxComfortableColumns,
   maxRowsPerColumn,
 } from "@/lib/patient-profile/v3/column-cap";
 import { useCockpitV3Layout } from "@/lib/patient-profile/v3/useCockpitV3Layout";
-import { isFullEightPaneRegistry } from "@/lib/patient-profile/v3/default-layouts";
+import {
+  builtInLayoutsForPanes,
+  isFullEightPaneRegistry,
+} from "@/lib/patient-profile/v3/default-layouts";
+import { PRESCRIBE_TAB_ID } from "@/lib/patient-profile/v3/cockpit-tabs";
+import { isSoapPaneId } from "@/lib/patient-profile/pane-icons";
+import { setPrescribePageOnScreen } from "@/lib/cockpit/prescribe-page-on-screen";
 import { useCockpitLayoutSwitcher } from "@/lib/patient-profile/v3/useCockpitLayoutSwitcher";
 import { useCockpitLayoutPresets } from "@/lib/patient-profile/v3/useCockpitLayoutPresets";
 import { useCockpitLayoutHotkeys } from "@/lib/patient-profile/v3/useCockpitLayoutHotkeys";
@@ -73,12 +87,25 @@ export interface CockpitV3ShellProps {
    * Write (`document`); live tele passes `consult` (Call). Walk-in 2-tab stays blank.
    */
   seedLayoutId?: DefaultLayoutId;
+  /**
+   * prescribe-pad (pad-05): the `Rx pad | SOAP` switch, drawn first on the top
+   * row (a fixed spot: the pane buttons after it differ by mode). The shell is
+   * never keyed by mode: panes and storageKey change in place so the Consult
+   * host (and a live call) stays mounted.
+   */
+  modeSwitch?: ReactNode;
   /** Other PatientProfileShell props are accepted but ignored in Phase 1. */
   [key: string]: unknown;
 }
 
-function RxFocusDeepLinkHost({ layout }: { layout: RxFocusLayoutApi }) {
-  useRxFocusDeepLink(layout);
+function RxFocusDeepLinkHost({
+  layout,
+  prescribePage,
+}: {
+  layout: RxFocusLayoutApi;
+  prescribePage: boolean;
+}) {
+  useRxFocusDeepLink(layout, { prescribePage });
   return null;
 }
 
@@ -101,6 +128,7 @@ export default function CockpitV3Shell({
   token,
   consultSurfaceHost = null,
   seedLayoutId,
+  modeSwitch = null,
 }: CockpitV3ShellProps) {
   void _consultActive;
   const isLg = useMediaQuery("(min-width: 1024px)", true);
@@ -158,6 +186,22 @@ export default function CockpitV3Shell({
     return () => ro.disconnect();
   }, []);
 
+  // prescribe-pad: the `Rx pad | SOAP` switch swaps the tab set in place, and
+  // the storage key changes with it. Fade the canvas in once, so the swap
+  // reads as one change rather than a hard cut.
+  const lastStorageKeyRef = useRef(storageKey);
+  useLayoutEffect(() => {
+    if (lastStorageKeyRef.current === storageKey) return;
+    lastStorageKeyRef.current = storageKey;
+    const el = canvasMeasureRef.current;
+    if (!el || typeof el.animate !== "function") return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    el.animate([{ opacity: 0.55 }, { opacity: 1 }], {
+      duration: 160,
+      easing: "ease-out",
+    });
+  }, [storageKey]);
+
   const layout = useCockpitV3Layout({
     storageKey,
     defaultPaneOrder: defaultFlat.paneOrder,
@@ -168,15 +212,50 @@ export default function CockpitV3Shell({
     maxRowsPerColumn: comfortableRowCap,
   });
 
+  // Saved layouts are SOAP-only (prescribe-pad PP-9); built-in layouts follow
+  // the tab set: four for SOAP, two for Prescribe, none for walk-ins.
   const showFullLayoutRegistry = isFullEightPaneRegistry(panes);
+  const builtInLayouts = useMemo(() => builtInLayoutsForPanes(panes), [panes]);
   const layoutPresets = useCockpitLayoutPresets(token, showFullLayoutRegistry);
   const layoutSwitcher = useCockpitLayoutSwitcher(
     layout,
-    layoutPresets.presets
+    layoutPresets.presets,
+    builtInLayouts
   );
   useCockpitLayoutHotkeys(
-    showFullLayoutRegistry,
-    layoutSwitcher.applyDefaultLayout
+    builtInLayouts.length > 0,
+    layoutSwitcher.applyDefaultLayout,
+    builtInLayouts
+  );
+
+  // prescribe-pad PT-10: in Prescribe mode a request for a SOAP tab opens the
+  // Prescribe page instead of failing (pad-12 lands it on the section).
+  const showPane = useCallback(
+    (paneId: string) => {
+      const target =
+        paneByIdRecord[paneId] != null
+          ? paneId
+          : isSoapPaneId(paneId) && paneByIdRecord[PRESCRIBE_TAB_ID] != null
+            ? PRESCRIBE_TAB_ID
+            : null;
+      if (!target) return;
+      toastOnCapRejection(layout.addPane(target));
+    },
+    [layout, paneByIdRecord]
+  );
+
+  // prescribe-pad pad-12: search, the `/` bar, the jump and the flash follow
+  // the tab set on screen. The Prescribe tab exists only in Prescribe mode.
+  const prescribePageOnScreen =
+    paneByIdRecord[PRESCRIBE_TAB_ID] != null && paneByIdRecord.subjective == null;
+  useEffect(() => {
+    setPrescribePageOnScreen(prescribePageOnScreen);
+  }, [prescribePageOnScreen]);
+  useEffect(() => () => setPrescribePageOnScreen(false), []);
+  const resolveFlashPaneId = useCallback(
+    (paneId: string) =>
+      prescribePageOnScreen && isSoapPaneId(paneId) ? PRESCRIBE_TAB_ID : paneId,
+    [prescribePageOnScreen]
   );
 
   // All panes (including Consult / `body` during live teleconsult) are
@@ -373,12 +452,9 @@ export default function CockpitV3Shell({
       onPinConsultStage={pinConsultStage}
       onRestoreConsultStage={restoreConsultStage}
     >
-      <DestinationFlashProvider>
-      <ChartSenseHost
-        showPane={(paneId) => {
-          toastOnCapRejection(layout.addPane(paneId));
-        }}
-      />
+      <DestinationFlashProvider resolvePaneId={resolveFlashPaneId}>
+      <ChartSenseHost showPane={showPane} />
+      <TabSetSwapProvider swapKey={storageKey}>
       {isLg ? (
         <div
           data-testid="p1-cockpit-v3-shell-desktop"
@@ -395,6 +471,7 @@ export default function CockpitV3Shell({
             layoutSwitcher={layoutSwitcher}
             token={token}
             describeSlot={describeSlot}
+            modeSwitch={modeSwitch}
             className="shrink-0"
           />
           <CockpitDndContext
@@ -426,8 +503,11 @@ export default function CockpitV3Shell({
             panes={panes}
             layout={layout}
             safetyDock={
-              describeSlot || safetyDock ? (
+              describeSlot || safetyDock || modeSwitch ? (
                 <>
+                  {modeSwitch ? (
+                    <div className="flex justify-end px-2 pt-1">{modeSwitch}</div>
+                  ) : null}
                   {describeSlot ? (
                     <div className="px-2 py-1">{describeSlot}</div>
                   ) : null}
@@ -439,11 +519,15 @@ export default function CockpitV3Shell({
           />
         </div>
       )}
+      </TabSetSwapProvider>
       {/* Portaled Consult must stay under this provider (context, not DOM). */}
       {consultSurfaceHost}
       {/* Child is skipped in Vitest so existing v3 suites need no App Router mock. */}
       {process.env.NODE_ENV === "test" ? null : (
-        <RxFocusDeepLinkHost layout={layout} />
+        <RxFocusDeepLinkHost
+          layout={layout}
+          prescribePage={prescribePageOnScreen}
+        />
       )}
       </DestinationFlashProvider>
     </CallStageChromeProvider>

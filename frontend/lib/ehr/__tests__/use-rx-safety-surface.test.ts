@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { computeRxSafetyStripVisible } from "@/lib/ehr/use-rx-safety-surface";
+import {
+  computeRxSafetyStripVisible,
+  withCatalogRows,
+} from "@/lib/ehr/use-rx-safety-surface";
+import type { DrugMasterRow } from "@/types/drug-master";
 import { ackKeyForAllergyMatch } from "@/components/ehr/AllergyClashBanner";
 import { ackKeyForDdi } from "@/components/ehr/InteractionChips";
 
@@ -91,5 +95,33 @@ describe("computeRxSafetyStripVisible", () => {
     });
     expect(result.visible).toBe(false);
     expect(result.deskAllergyCount).toBe(0);
+  });
+});
+
+describe("withCatalogRows", () => {
+  const row = (id: string, name: string): DrugMasterRow => ({
+    id,
+    generic_name: name,
+    brand_names: [],
+    strength: null,
+    form: null,
+    route_default: null,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  });
+  const catalog = [row("w", "Warfarin"), row("a", "Aspirin"), row("p", "Paracetamol")];
+
+  it("adds the catalog rows the index lacks, and only those", () => {
+    const index = new Map([["a", row("a", "Aspirin")]]);
+    const next = withCatalogRows(index, catalog, ["a", "w"]);
+    expect(next).not.toBe(index);
+    expect(next.get("w")?.generic_name).toBe("Warfarin");
+    expect(next.has("p")).toBe(false);
+  });
+
+  it("returns the same map when nothing is missing or found", () => {
+    const index = new Map([["a", row("a", "Aspirin")]]);
+    expect(withCatalogRows(index, catalog, ["a"])).toBe(index);
+    expect(withCatalogRows(index, catalog, ["gone"])).toBe(index);
   });
 });

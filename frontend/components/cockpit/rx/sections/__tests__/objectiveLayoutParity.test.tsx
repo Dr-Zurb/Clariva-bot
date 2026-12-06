@@ -309,7 +309,10 @@ describe("obj-15 · §1 output byte-parity (layout is view-only)", () => {
     await waitFor(() => expect(renderedOrder(container)).not.toContain("test_results"));
     // The section is hidden from the view, but its content is untouched.
     expect(readPayload().testResults).toBe("Hb 12.5 g/dL");
-    expect(readPayload().examinationFindings).toContain("P/V\nNo CMT");
+    // pad-10: custom sections are saved on their own, not inside the exam text.
+    expect(readPayload().objectiveCustomSections).toEqual(
+      expect.arrayContaining([expect.objectContaining({ title: "P/V", body: "No CMT" })]),
+    );
   });
 
   it("1.3 a legacy-only row derives examination_findings byte-identical (P1 gate holds under P3)", () => {
@@ -437,7 +440,10 @@ describe("obj-15 · §2 engine round-trips", () => {
     );
 
     // Derived text carries the custom block (the OBJ-D2 round-trip vehicle).
-    expect(readPayload().examinationFindings).toContain("P/V\nNo CMT");
+    // pad-10: custom sections are saved on their own, not inside the exam text.
+    expect(readPayload().objectiveCustomSections).toEqual(
+      expect.arrayContaining([expect.objectContaining({ title: "P/V", body: "No CMT" })]),
+    );
 
     // The manage menu never offers to hide a custom block (P10-D4: delete, don't hide).
     await openMenu();

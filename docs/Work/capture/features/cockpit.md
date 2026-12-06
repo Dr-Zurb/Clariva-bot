@@ -7,16 +7,32 @@
 
 _Add GO/NO-GO items here during triage._
 
+- [ ] **Prescribe page on a phone: Consult card above the page** — in the stacked phone view the Consult card comes first, so the Prescribe page starts below the first screen. Leave it, or put Prescribe first on phones? Seen in `pad-13`, 6 Dec 2026. Program: [`prescribe-pad`](../../Product%20plans/prescribe-pad/v1.md).
+
 ## Future features
 
 - [ ] **OPD queue header** — no need for “today” in OPD queue header (migrated from stray `improvements` capture, 2026-06-18).
+- [ ] **Prescribe page — new or shorter section titles** — left out of v1 of [`prescribe-pad`](../../Product%20plans/prescribe-pad/v1.md) (its "Not in v1" list).
+- [ ] **Prescribe page — a Prescribe page for walk-in visits** — left out of v1 of [`prescribe-pad`](../../Product%20plans/prescribe-pad/v1.md) (its "Not in v1" list).
+- [ ] **Prescribe page — saving a custom layout in Prescribe mode** — left out of v1 of [`prescribe-pad`](../../Product%20plans/prescribe-pad/v1.md) (its "Not in v1" list).
+- [ ] **Prescribe page — a separate memory for open and closed sections on the Prescribe page** — left out of v1 of [`prescribe-pad`](../../Product%20plans/prescribe-pad/v1.md) (its "Not in v1" list).
+- [x] **Prescribe page — whole-tab "Clear all" and whole-tab templates on the Prescribe page** — built 6 Dec 2026 (owner decision 10 in [`prescribe-pad`](../../Product%20plans/prescribe-pad/v1.md)): page-wide Expand / Collapse / Clear all and whole-visit `visit_full` templates (migration 301, applied 6 Dec 2026).
+- [ ] **Prescribe page — a hint or tour that points at the switch** — left out of v1 of [`prescribe-pad`](../../Product%20plans/prescribe-pad/v1.md) (its "Not in v1" list).
 - [ ] **Cockpit tab Focus p4 — polish** — à la carte after dogfood: `F` hotkey · stub siblings · mobile. Plan: [`../../Daily-plans/July 2026/17-07-2026/cockpit-tab-focus/p4-polish/`](../../Daily-plans/July%202026/17-07-2026/cockpit-tab-focus/p4-polish/) (`ctf-11`…`14`). Pick only pieces product wants — do not start unasked.
 
 ## Debt / hardening
 
+- [ ] **Desk vitals request fails again and again on a confirmed visit** — on a dummy confirmed visit the visit screen asks for desk vitals repeatedly and gets 400 each time, filling the console. Seen in `pad-13`, 6 Dec 2026; not investigated.
+
+- [ ] **Allergy check misses a drug class** — a "Penicillin" allergy does not warn on amoxicillin: matching is by name only. Needs an allergen-class table (T4-v2 in `lib/ehr/match-allergens.ts`). Seen again in `pad-15`, 6 Dec 2026.
+
+- [ ] **A medicine typed in full is not linked to the catalogue** — so no interaction check runs on it, and a brand-name allergy cannot match it. Owner's decision of 6 Dec 2026 (`pad-11`): leave as is for now.
+
 - [ ] **Chart rail perf** — `useChartRailEmptySignals` re-fires all 6 list APIs every vitals keystroke because `draftHasVitals` is in the deps array. Split so persisted-list fetches are independent of draft vitals reads. (Source: inbox `[csl follow-up]`)
 
 ## Promoted / done
+
+- [ ] **Prescribe mode (prescribe-pad)** — built 6 Dec 2026 (`pad-01`…`pad-14`), close gate (`pad-15`) walked 6 Dec 2026, owner said yes; not yet committed or shipped, and the new-doctor default is not yet set on Render. Two ways to write a visit: the four SOAP tabs, or one page called **Rx pad** on screen; an `Rx pad | SOAP` switch saved to the account. Program: [`prescribe-pad`](../../Product%20plans/prescribe-pad/v1.md) · batches [`../../Daily-plans/December 2026/06-12-2026/prescribe-pad/`](../../Daily-plans/December%202026/06-12-2026/prescribe-pad/README.md). Tick when `pad-15` closes.
 
 - [x] **Stable Consult surface (live move = no restart)** — shipped 2026-07-20. Consult (`body`) tab renders `<ConsultSurfaceSlot />`; `PatientProfilePage` mounts `<ConsultSurfaceHost>` once and portals `BodyZone` / `EndedConsultBody` into the active slot (offscreen fallback when Consult is hidden). Moving / retargeting Consult no longer remounts `ConsultationLauncher` / Twilio Room / patient notify. Companion: `ConsultSurfaceContext.tsx`.
 - [x] **Consult drag during live teleconsult** — unlocked 2026-07-20. Supersedes v3-DL-6 `body`-during-`live` rearrange lock; Consult (`body`) is freely draggable / droppable while live. Anchored safety + send docks unchanged. Shell: `CockpitV3Shell` `canDragPane` always true; `consultActive` prop kept for call-site compat only.

@@ -50,6 +50,11 @@ import {
   SoapTabExpandCollapseClearButtons,
   SoapTabLayoutSaveStatus,
 } from "@/components/cockpit/rx/SoapTabChromeActions";
+import { type DoctorRxTemplate } from "@/types/rx-template";
+import {
+  useRegisterPrescribePagePart,
+  useRegisterPrescribePageTemplatePart,
+} from "@/components/cockpit/rx/prescribe/prescribe-page-bulk";
 import { SoapPaneChromePortal } from "@/components/patient-profile/v3/SoapPaneChrome";
 import { SoapTabCustomSectionsAddChrome } from "@/components/cockpit/rx/SoapTabCustomSectionsAddChrome";
 import { parseInvestigationsOrders } from "@/components/cockpit/rx/inputs/investigations-orders-format";
@@ -57,6 +62,10 @@ import MedicineRow from "@/components/consultation/MedicineRow";
 import AllergyClashBanner from "@/components/ehr/AllergyClashBanner";
 import InteractionChips from "@/components/ehr/InteractionChips";
 import { CollapsibleContainer } from "@/components/ui/CollapsibleContainer";
+import {
+  PlacedSection,
+  WithPlacedSectionGrip,
+} from "@/components/cockpit/rx/placement/SectionPlacement";
 import { usePaneKeyboardShortcuts } from "@/hooks/usePaneKeyboardShortcuts";
 import { modShortcutHint } from "@/lib/patient-profile/keyboard-shortcuts";
 import { useRegisterCommand } from "@/lib/patient-profile/command-registry";
@@ -118,6 +127,10 @@ import { coerceRouteCode, defaultDoseUnitForForm } from "@/lib/medicineCodes";
 import {
   buildPlanClearAllActions,
   rxFormHasClearablePlanContent,
+  planScopeHasContent,
+  buildPlanTemplateSavePayload,
+  buildPlanTemplateApplyActions,
+  buildPlanFullMedicinesFromTemplate,
 } from "@/lib/cockpit/apply-plan-template";
 import {
   PLAN_SECTION_DRAG_MIME,
@@ -267,6 +280,13 @@ export interface PlanSectionProps {
   canSend?: boolean;
   /** Cockpit Plan zone — open previous-Rx side sheet (rxss-03). */
   showPreviousRxTrigger?: boolean;
+  /**
+   * Placed mode (pad-03, FRONTEND_RECIPES F8): render only these sections,
+   * each portalled into its `SectionSlot`. No tab heading, chrome, reorder
+   * grip, empty state or custom-section chrome; the tab's hidden list is not
+   * consulted. Shortcuts, the Send dock actions and the checks still run.
+   */
+  placedSectionIds?: readonly PlanSectionId[];
 }
 
 export function PlanSection({
@@ -289,6 +309,7 @@ export function PlanSection({
   onOpenPreview,
   canSend: canSendProp,
   showPreviousRxTrigger = false,
+  placedSectionIds,
 }: PlanSectionProps) {
   const { appointmentId, state, setField, dispatch } = useRxForm();
   const shell = usePrescriptionFormShell();
@@ -425,22 +446,22 @@ export function PlanSection({
   const expandAllSections = useCallback(() => {
     setOpenById((prev) => {
       const next = { ...prev };
-      for (const id of visibleSectionOrder) {
+      for (const id of placedSectionIds ?? visibleSectionOrder) {
         next[id] = true;
       }
       return next;
     });
-  }, [visibleSectionOrder]);
+  }, [placedSectionIds, visibleSectionOrder]);
 
   const collapseAllSections = useCallback(() => {
     setOpenById((prev) => {
       const next = { ...prev };
-      for (const id of visibleSectionOrder) {
+      for (const id of placedSectionIds ?? visibleSectionOrder) {
         next[id] = false;
       }
       return next;
     });
-  }, [visibleSectionOrder]);
+  }, [placedSectionIds, visibleSectionOrder]);
 
   const hasClearablePlan = useMemo(
     () => rxFormHasClearablePlanContent(fields),
@@ -470,6 +491,30 @@ export function PlanSection({
     hasClearablePlan,
     setMedicineInstanceIds,
   ]);
+
+  // prescribe-pad: on the Rx pad the page's own Expand all, Collapse all and
+  // Clear all run these (the tab's buttons are not drawn in placed mode).
+  const placedBulkActions = useMemo(
+    () =>
+      placedSectionIds
+        ? {
+            expandAll: expandAllSections,
+            collapseAll: collapseAllSections,
+            hasClearable: !disabled && hasClearablePlan,
+            clearBullets: PLAN_CLEAR_ALL_BULLETS,
+            clearAll: clearAllPlan,
+          }
+        : null,
+    [
+      placedSectionIds,
+      expandAllSections,
+      collapseAllSections,
+      disabled,
+      hasClearablePlan,
+      clearAllPlan,
+    ],
+  );
+  useRegisterPrescribePagePart("plan", placedBulkActions);
 
   // ---- Hydration: shell prefetch or standalone settings fetch --------------
   useEffect(() => {
@@ -1605,6 +1650,42 @@ export function PlanSection({
     );
   };
 
+  /** One static section card; used by the tab list and by placed mode (pad-03). */
+  const renderStaticSectionContainer = (
+    sectionId: StaticPlanSectionId,
+    leadingActions: ReactNode
+  ) => {
+    const meta = sectionMeta(sectionId);
+    return (
+      <CollapsibleContainer
+        title={meta.title}
+        sectionIcon={sectionHeaderIcon(meta.icon)}
+        toggleLabel={`Toggle ${meta.title.replace(" (private)", "")}`}
+        testId={meta.testId}
+        id={meta.id}
+        count={meta.count}
+        preview={meta.preview}
+        depthTone
+        stickyHeader
+        scrollIntoViewIfNeeded
+        bodyClassName={meta.bodyClassName}
+        leadingActions={leadingActions}
+        actions={meta.actions}
+        open={collapseControlled ? displayOpenById[sectionId] : undefined}
+        onOpenChange={
+          collapseControlled
+            ? (open) => handleSectionOpenChange(sectionId, open)
+            : undefined
+        }
+        defaultOpen={
+          collapseControlled ? undefined : PLAN_COLLAPSE_DEFAULTS[sectionId]
+        }
+      >
+        {sectionBody(sectionId)}
+      </CollapsibleContainer>
+    );
+  };
+
   const renderSection = (sectionId: PlanSectionId) => {
     const index = sectionOrder.indexOf(sectionId);
     const isDropTarget = dropTarget?.index === index;
@@ -1628,35 +1709,7 @@ export function PlanSection({
       inner = renderCustomBlockInner(sectionId, leadingActions);
       if (inner === null) return null;
     } else {
-      const meta = sectionMeta(sectionId);
-      inner = (
-        <CollapsibleContainer
-          title={meta.title}
-          sectionIcon={sectionHeaderIcon(meta.icon)}
-          toggleLabel={`Toggle ${meta.title.replace(" (private)", "")}`}
-          testId={meta.testId}
-          id={meta.id}
-          count={meta.count}
-          preview={meta.preview}
-          depthTone
-          stickyHeader
-          scrollIntoViewIfNeeded
-          bodyClassName={meta.bodyClassName}
-          leadingActions={leadingActions}
-          actions={meta.actions}
-          open={collapseControlled ? displayOpenById[sectionId] : undefined}
-          onOpenChange={
-            collapseControlled
-              ? (open) => handleSectionOpenChange(sectionId, open)
-              : undefined
-          }
-          defaultOpen={
-            collapseControlled ? undefined : PLAN_COLLAPSE_DEFAULTS[sectionId]
-          }
-        >
-          {sectionBody(sectionId)}
-        </CollapsibleContainer>
-      );
+      inner = renderStaticSectionContainer(sectionId, leadingActions);
     }
 
     return (
@@ -1693,6 +1746,52 @@ export function PlanSection({
       </PlanSortableSectionShell>
     );
   };
+
+  // prescribe-pad: this part's share of an Rx pad (whole-visit) template,
+  // built and applied as this part's own whole-tab template is.
+  const placedTemplateShare = useMemo(
+    () =>
+      placedSectionIds
+        ? {
+            savePayload: () =>
+              planScopeHasContent("plan_full", fields)
+                ? buildPlanTemplateSavePayload("plan_full", fields)
+                : null,
+            apply: (template: DoctorRxTemplate) => {
+              for (const action of buildPlanTemplateApplyActions("plan_full", template)) {
+                dispatch(action);
+              }
+              handleMedicinesTemplateApplied(buildPlanFullMedicinesFromTemplate(template));
+            },
+          }
+        : null,
+    [placedSectionIds, fields, dispatch, handleMedicinesTemplateApplied],
+  );
+  useRegisterPrescribePageTemplatePart("plan", placedTemplateShare);
+
+  if (placedSectionIds) {
+    return (
+      <SoapTabFamilyProvider family="plan">
+        {layoutHydrated
+          ? placedSectionIds.map((sectionId) => (
+              <PlacedSection key={sectionId} tab="plan" sectionId={sectionId}>
+                <div data-plan-section-id={sectionId}>
+                  <WithPlacedSectionGrip tab="plan" sectionId={sectionId}>
+                    {(grip) =>
+                      // pad-10: a custom section is placed like any other.
+                      isCustomBlockSectionId(sectionId)
+                        ? renderCustomBlockInner(sectionId, grip)
+                        : renderStaticSectionContainer(sectionId, grip)
+                    }
+                  </WithPlacedSectionGrip>
+                  {sectionId === "medications" ? safetyStrip : null}
+                </div>
+              </PlacedSection>
+            ))
+          : null}
+      </SoapTabFamilyProvider>
+    );
+  }
 
   return (
     <SoapTabFamilyProvider family="plan">

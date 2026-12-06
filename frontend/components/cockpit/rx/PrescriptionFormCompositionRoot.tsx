@@ -9,6 +9,7 @@ import { ObjectiveSection } from "@/components/cockpit/rx/sections/ObjectiveSect
 import { AssessmentSection } from "@/components/cockpit/rx/sections/AssessmentSection";
 import { PlanSection } from "@/components/cockpit/rx/sections/PlanSection";
 import { useRxSectionLock } from "@/components/cockpit/rx/useRxLock";
+import type { PlanSectionId } from "@/lib/cockpit/plan-section-order";
 
 export interface PrescriptionFormCompositionRootProps {
   /** Visual variant. 'flat' = legacy single-column mount (default). */
@@ -22,6 +23,11 @@ export interface PrescriptionFormCompositionRootProps {
   subjectiveLifted?: boolean;
   /** Hide Objective when `<ObjectivePane>` (right column) owns it (ppd-02). */
   objectiveLifted?: boolean;
+  /**
+   * prescribe-pad (pad-04): Plan sections placed on the Prescribe page
+   * (FRONTEND_RECIPES F8). Forwarded to `<PlanSection placedSectionIds>`.
+   */
+  planPlacedSectionIds?: readonly PlanSectionId[];
   token: string;
   medicineInstanceIds: string[];
   setMedicineInstanceIds: React.Dispatch<React.SetStateAction<string[]>>;
@@ -60,6 +66,7 @@ export function PrescriptionFormCompositionRoot({
   dxLifted = false,
   subjectiveLifted = false,
   objectiveLifted = false,
+  planPlacedSectionIds,
   token,
   medicineInstanceIds,
   setMedicineInstanceIds,
@@ -98,6 +105,7 @@ export function PrescriptionFormCompositionRoot({
     onOpenPreview,
     canSend,
     showPreviousRxTrigger,
+    placedSectionIds: planPlacedSectionIds,
   };
 
   const describeLifted = subjectiveLifted && objectiveLifted;

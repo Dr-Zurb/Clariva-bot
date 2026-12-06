@@ -347,6 +347,37 @@ describe("MedicineCaptureBar", () => {
           dosage: expect.stringMatching(/10\s*mg/i),
           frequencyCode: "OD",
           durationValue: 10,
+          // The picked catalog drug is linked, so interaction checks can run.
+          drugMasterId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        }),
+      ]);
+    });
+  });
+
+  it("does not link the picked catalog drug when the line now names another medicine", async () => {
+    mockSearchDrugs.mockResolvedValue({
+      data: {
+        results: [
+          catalogDrug("Prednisolone", { form: "tablet", strength: "10mg" }),
+        ],
+      },
+    });
+
+    renderBar();
+    const input = getCaptureInput();
+    fireEvent.change(input, { target: { value: "predni" } });
+    fireEvent.mouseDown(await screen.findByTestId("medicine-catalog-option"));
+
+    fireEvent.change(input, {
+      target: { value: "Tab Deflazacort 6mg 1 od 10 days" },
+    });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    await waitFor(() => {
+      expect(onAddMedicines).toHaveBeenCalledWith([
+        expect.objectContaining({
+          medicineName: expect.stringMatching(/deflazacort/i),
+          drugMasterId: null,
         }),
       ]);
     });

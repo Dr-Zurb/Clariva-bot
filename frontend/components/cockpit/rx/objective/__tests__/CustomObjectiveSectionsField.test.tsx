@@ -1,7 +1,8 @@
 /**
  * obj-13 — objective custom sections: add/edit/remove, per-doctor default
- * persistence, and OBJ-D2 derived-text mapping into `examination_findings`
- * (legacy/empty rows byte-identical; custom_block ids never persisted to order).
+ * persistence (custom_block ids never persisted to order).
+ * pad-10 — they are saved in their own column (migration 299), no longer added
+ * to `examination_findings`, and come back when a saved draft is reopened.
  */
 
 import type { ReactElement } from "react";
@@ -10,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   RxFormProvider,
   buildRxPayload,
+  rxFormFieldsFromPrescription,
   createEmptyRxFormFields,
   rxFormReducer,
   useRxForm,
@@ -19,6 +21,7 @@ import {
 import { ObjectiveSection } from "@/components/cockpit/rx/sections/ObjectiveSection";
 import { EXAM_DELIMITER } from "@/lib/cockpit/exam-findings";
 import { createEmptyCustomSubsection } from "@/lib/cockpit/custom-subsections";
+import type { Prescription } from "@/types/prescription";
 import type { ObjectiveSectionId } from "@/lib/cockpit/objective-section-order";
 
 // vit-10..12 gave VitalsGrid doctor-scoped trend/demographics queries (needs a
@@ -110,38 +113,33 @@ function renderedSectionOrder(container: HTMLElement): ObjectiveSectionId[] {
 // OBJ-D2 derived-text mapping (pure buildRxPayload)
 // ---------------------------------------------------------------------------
 
-describe("obj-13 · derived examination_findings mapping (OBJ-D2)", () => {
-  it("empty custom sections leave a legacy row byte-identical", () => {
+describe("pad-10 · Objective custom sections are saved on their own", () => {
+  it("leaves a legacy exam text byte-identical", () => {
     const legacy = `Alert, no distress${EXAM_DELIMITER}Chest clear`;
     const fields = createEmptyRxFormFields();
     fields.examinationFindings = legacy;
-    // objectiveCustomSections stays []
-
     expect(buildRxPayload(fields).examinationFindings).toBe(legacy);
+    expect(buildRxPayload(fields).objectiveCustomSections).toEqual([]);
   });
 
   it("empty fields with no custom sections derive null", () => {
     expect(buildRxPayload(createEmptyRxFormFields()).examinationFindings).toBeNull();
   });
 
-  it("custom-only content (no exam) derives just the custom block", () => {
-    const fields = createEmptyRxFormFields();
-    fields.objectiveCustomSections = [
-      { id: "a", title: "P/V", body: "Cervix healthy, no CMT", children: [] },
-    ];
-    expect(buildRxPayload(fields).examinationFindings).toBe("P/V\nCervix healthy, no CMT");
-  });
-
-  it("appends custom content after legacy free-text with a blank-line separator", () => {
+  it("does not add custom content to the exam text, and sends it as its own field", () => {
     const fields = createEmptyRxFormFields();
     fields.examinationFindings = "Alert, oriented";
     fields.objectiveCustomSections = [
       { id: "a", title: "ROM", body: "Knee 0-120", children: [] },
     ];
-    expect(buildRxPayload(fields).examinationFindings).toBe("Alert, oriented\n\nROM\nKnee 0-120");
+    const payload = buildRxPayload(fields);
+    expect(payload.examinationFindings).toBe("Alert, oriented");
+    expect(payload.objectiveCustomSections).toEqual([
+      { id: "a", title: "ROM", body: "Knee 0-120", children: [] },
+    ]);
   });
 
-  it("appends custom content after a structured exam derivation", () => {
+  it("keeps a structured exam's text to the exam alone", () => {
     const fields = createEmptyRxFormFields();
     fields.examFindings = [
       { systemId: "general", status: "normal", findings: [], notes: null },
@@ -149,16 +147,22 @@ describe("obj-13 · derived examination_findings mapping (OBJ-D2)", () => {
     fields.objectiveCustomSections = [
       { id: "a", title: "MSE", body: "Mood euthymic", children: [] },
     ];
-    expect(buildRxPayload(fields).examinationFindings).toBe(
-      "General: Normal\n\nMSE\nMood euthymic",
-    );
+    expect(buildRxPayload(fields).examinationFindings).toBe("General: Normal");
   });
 
-  it("contentless custom sections contribute nothing (no stray delimiters)", () => {
+  it("drops an untitled empty section from the payload, as the other groups do", () => {
     const fields = createEmptyRxFormFields();
-    fields.examinationFindings = "Alert, oriented";
     fields.objectiveCustomSections = [createEmptyCustomSubsection("a")];
-    expect(buildRxPayload(fields).examinationFindings).toBe("Alert, oriented");
+    expect(buildRxPayload(fields).objectiveCustomSections).toEqual([]);
+  });
+
+  it("comes back from the saved row when a draft is reopened", () => {
+    const fields = rxFormFieldsFromPrescription({
+      objective_custom_sections: [{ id: "a", title: "Gait", body: "Dummy gait", children: [] }],
+    } as unknown as Prescription);
+    expect(fields.objectiveCustomSections).toEqual([
+      { id: "a", title: "Gait", body: "Dummy gait", children: [] },
+    ]);
   });
 });
 
@@ -207,7 +211,7 @@ describe("obj-13 · custom objective sections (component)", () => {
     expect(state.fields.objectiveCustomSections).toEqual([]);
   });
 
-  it("derives typed custom content into examination_findings", async () => {
+  it("keeps typed custom content out of examination_findings (pad-10)", async () => {
     const { container } = renderObjective();
     fireEvent.click(screen.getByTestId("objective-custom-sections-add-first"));
 
@@ -225,7 +229,8 @@ describe("obj-13 · custom objective sections (component)", () => {
     fireEvent.change(titleInput, { target: { value: "P/V" } });
     fireEvent.change(bodyInput, { target: { value: "No CMT" } });
 
-    await waitFor(() => expect(readDerived()).toBe("P/V\nNo CMT"));
+    await waitFor(() => expect(bodyInput.value).toBe("No CMT"));
+    expect(readDerived()).toBe("");
   });
 
   it("autosaves the per-doctor default (titles only) but never writes custom_block ids to the order", async () => {
@@ -262,10 +267,9 @@ describe("obj-13 · custom objective sections (component)", () => {
     }
   });
 
-  it("seeds per-visit blocks from the doctor default without dirtying or round-tripping content", () => {
-    // Hydration model proof: a reloaded row carries its derived text in
-    // examination_findings; objectiveCustomSections start empty (scaffold seeds
-    // come from the doctor default, not the saved row — OBJ-D2 "no new column").
+  it("keeps a row saved before migration 299 as it was: its text stays in the exam", () => {
+    // Rows saved before pad-10 carry their custom text inside
+    // examination_findings and nothing in objective_custom_sections.
     const fields = createEmptyRxFormFields();
     fields.examinationFindings = "P/V\nNo CMT";
     expect(fields.objectiveCustomSections).toEqual([]);

@@ -68,7 +68,7 @@ Regression-test those separately.
 
 | Capability | How it works |
 |---|---|
-| **Add / remove panes** | Header **pane palette** (`CockpitPalette`) — toggle each of the eight clinical tabs on/off; blank canvas shows discoverable add affordance. |
+| **Add / remove panes** | Header **pane palette** (`CockpitPalette`) — toggle each of the visit's tabs on/off (six in SOAP mode, three in Prescribe mode — see below); blank canvas shows discoverable add affordance. |
 | **Move / split / tab** | Grab any tab → **Cursor-style** single translucent preview (`CockpitDropOverlay`) → drop on left/right half (column), top/bottom half (row), or tab bar (stack as tab). **No mode toggle.** |
 | **Context menu** | Right-click tab/header → `CockpitLeafMenu` — move/split/extract (keyboard / no-pointer path). |
 | **Resize** | `react-resizable-panels` inside `CockpitGroupView` at every split depth. |
@@ -123,7 +123,9 @@ P (pane ids stay `subjective|objective|assessment|plan`).
 ### Mobile (`<lg`, v3-DL-8)
 
 `CockpitMobileFallback` — flat stacked / pill view of visible panes; **no**
-drag-to-split. Safety strip + finish/send affordance remain reachable.
+drag-to-split. Safety strip + finish/send affordance remain reachable. In
+Prescribe mode the stack is Consult then Rx pad; the `Rx pad | SOAP`
+switch sits above it.
 
 ### Walk-in (no `patient_id`)
 
@@ -132,22 +134,25 @@ chart-rail tabs omitted. Storage key: `WALKIN_LAYOUT_STORAGE_KEY`.
 
 ---
 
-## The eight clinical tabs (flat registry — Phase 5)
+## The visit's tabs (flat registry)
 
-Source of truth: `COCKPIT_TAB_ORDER` in `cockpit-tabs.tsx`. Each tab is a
+Source of truth: `COCKPIT_TAB_ORDER` in `cockpit-tabs.tsx` (six tabs) and
+`buildPrescribeTab` for Prescribe mode. Each tab is a
 **self-contained** `PaneDefinition` (no nested `left-column` / `middle-column`
 wrappers). Bodies are **ported by reference** from the v2 template factories.
 
 | Tab id | Label (live) | Body (by reference) |
 |---|---|---|
-| `snapshot` | Snapshot | `SnapshotPane` + `ChartRailWithEmptyState` |
-| `history` | History | `HistoryPane` |
-| `body` | **Consult** (live) / **Visit summary** (review) | `BodyZone` or `EndedConsultBody` |
-| `assessment` | Assessment | `AssessmentStrip` (`id="diagnosis"`) |
-| `investigations-orders` | Investigations | `InvestigationsPane` |
-| `plan` | Plan | `RxPane` (medicines; lifted props for dedup) |
+| `body` | **Consult** (live) / **Visit summary** (review) | `ConsultSurfaceSlot` (host on `PatientProfilePage`) |
 | `subjective` | Subjective | `SubjectivePane` |
-| `objective` | Objective | `ObjectivePane` |
+| `objective` | Objective | `ObjectivePane` (vitals, examination, reports) |
+| `assessment` | Assessment | `AssessmentSection` (diagnoses) |
+| `plan` | Plan | `RxPane` — investigations / orders, medicines, advice, follow-up, and "Send Rx & finish" |
+| `halo-sense` | AxoAid | `ChartSensePanel` |
+| `prescribe` | Prescribe | `PrescribePane` — Prescribe mode only, in place of the four SOAP tabs |
+
+Ordered investigations live inside the Plan tab (`PlanSection`'s
+`InvestigationsChipRow`); there is no standalone Investigations tab.
 
 **Built-in presets** (`default-layouts.ts`; ids stable, hotkeys `mod+shift+1..4`):
 
@@ -159,6 +164,105 @@ wrappers). Bodies are **ported by reference** from the v2 template factories.
 | `review` | After | Visit summary strip over Plan (vertical 18/82). SOAP hidden. |
 
 **First-open seed:** full 5-pane registry seeds **Write/`document`**. Tele (video/voice/text) passes `seedLayoutId="consult"`. Walk-in 2-tab (`body`+`plan`) stays a blank canvas. Persistence still wins when `localStorage` already has a tree (key prefix `v5-tree-layout`).
+
+**Prescribe mode** (prescribe-pad, `doctor_settings.visit_writing_mode`): a
+visit with a chart offers either the SOAP set above or `body` · `prescribe` ·
+`halo-sense` (Consult, Rx pad, AxoAid) — never both. `PatientProfilePage`
+reads the mode once (`useVisitWritingMode`) and draws neither set until it is
+known; if the account cannot be read it uses the last mode seen in this browser,
+else SOAP. The `Rx pad | SOAP` switch (`VisitWritingModeSwitch`, radio group
+"Write the visit as", no caption) is the **first** item on the palette row, so
+it keeps its place across modes (the pane buttons after it differ) and stays
+apart from the Layouts menu. It saves to the account, and keeps the chosen mode
+with a "Not saved" message and Retry if the save fails. Walk-ins ignore the mode.
+
+**How a switch draws** (fixed 6 Dec 2026; it froze ~150 ms, flashed a
+placeholder and jumped sideways): the highlight is one pill that slides
+(150 ms) on the click, from the switch's own state; the tab swap starts once
+the pill has slid (`VISIT_WRITING_MODE_SLIDE_MS`; at once with reduced motion)
+and renders as a React transition (`useVisitWritingMode`). A click back during
+the slide cancels the swap; a quick switch back lands on the last choice. The
+shell fades its canvas in once (opacity 0.55 → 1, 160 ms, skipped with reduced
+motion) when `storageKey` changes in place, and `TabSetSwapProvider`
+(`lib/patient-profile/v3/tab-set-swap.tsx`) tells panes the tabs are being
+swapped, so `ObjectivePane` draws its content at once instead of its one-frame
+placeholder (kept for a single tab add). Residual: the swap itself is still one
+blocking render (~150–190 ms in development), because `useShellLayout` reads the
+new key's tree in a layout effect after the first render; it now runs after the
+slide, so nothing on screen stalls.
+
+| id | Label | Tree |
+|---|---|---|
+| `prescribe-consult` | Consult + Rx pad | Tele default — Consult ~22% + Rx pad ~78%. AxoAid hidden. `mod+shift+1`. |
+| `prescribe-only` | Rx pad only | In-clinic default — Rx pad 100%. `mod+shift+2`. |
+
+`mod+shift+3` / `4` do nothing in Prescribe mode, and saved layouts (which name
+SOAP tabs) are not offered there. Prescribe keeps its own browser layout under
+`<storageKey>::prescribe` (`prescribeLayoutStorageKey`). The shell is **not**
+keyed by mode: `panes` and `storageKey` change in place so the Consult host and
+a live call stay mounted. On a key change `useShellLayout` flushes a pending
+write to the old key, clears undo/redo, and falls back to the new default when
+nothing is saved under the new key; `useCockpitV3Layout` re-seeds and drops any
+Focus session. In Prescribe mode a request to show a SOAP tab (AxoAid) opens the
+Prescribe tab instead.
+
+### The Prescribe page (prescribe-pad)
+
+**Name on screen:** the doctor sees this page, its tab and its mode as **Rx pad**
+(owner decision, 6 Dec 2026). "Prescribe" is the internal name: the stored
+mode `prescribe`, the tab id, files and this section's title.
+
+One page holds the visit's sections from all four SOAP tabs. Each tab is
+mounted once with `placedSectionIds` and its sections are portalled into the
+page's slots (F8 Section placement in `FRONTEND_RECIPES.md`), so a section's
+fields, autosave and print are the same in both modes. Files:
+`components/cockpit/rx/prescribe/` and `lib/cockpit/prescribe-page.ts`.
+
+- **Default page** (`prescribeDefaultSections`): Vitals, Patient background,
+  Allergies, Chief complaints, Examination, Reports, Diagnoses, Investigations /
+  orders, Medications, Advice & education, Follow-up. Without a chart, Past
+  surgical history takes the place of Patient background and Allergies.
+- **A section that holds something for this visit always shows**, below the
+  rest if it is not on the page, and cannot be hidden while it does.
+- **Manage sections** (`PrescribeSectionsMenu`): every section by title, page
+  first; show, hide, Move up / Move down (the menu stays open), and Reset to
+  default after a confirm. Sections also move by their grip, by drag or by the
+  arrow keys. Saves only `prescribe_section_order` / `prescribe_section_hidden`;
+  the page never writes a SOAP tab's order or hidden list (PA-7).
+- **Folding is shared.** A section's folded or open state is its SOAP tab's
+  own setting, so folding it on the page folds it in that tab too, and the
+  reverse (seen in pad-06; by design, since the page mounts the tab's section).
+- **Custom section** (`PrescribeNewCustomSection`): the doctor picks
+  Subjective (History), Objective (Examination), Assessment (Diagnosis) or Plan
+  (Treatment); the section is created in that tab's custom sections, lands at
+  the bottom of the page with the cursor in its title, also shows in that SOAP
+  tab, and prints with that part of the prescription.
+- **Whole-page tools** (owner, 6 Dec 2026), on the page's chrome row like a SOAP
+  tab's: Expand all, Collapse all, Clear all, Save the whole visit as a
+  template, Rx pad templates, then Manage sections. Each part placed on the page
+  (Subjective, Objective, Assessment, Plan) registers what its own tab's buttons
+  do (`prescribe-page-bulk.tsx`); the page runs them all. Expand / Collapse
+  cover the sections the page shows (folding stays shared with the tabs). Clear
+  all asks once, listing each part's own Clear all bullets, and clears only
+  parts that hold something. Templates are **whole-visit**: scope `visit_full`
+  (migration 301), one row carrying `subjective_json`, `objective_json`,
+  `assessment_json`, `plan_json`, `medicines_json` and `pmh_json`, each built
+  and applied by that part's own whole-tab builder; medicines come from Plan.
+  Applying fills only the parts the template carries. `visit_full` templates
+  list only on the Rx pad. A locked visit keeps Expand / Collapse; Clear and
+  templates are off.
+- **Search and commands land on the page** (pad-12). The shell publishes
+  whether the page is on screen (`lib/cockpit/prescribe-page-on-screen.ts`).
+  Field search results then read "Rx pad" / "Rx pad · Vitals"; a jump
+  (`rxFocus`) activates the Prescribe tab, shows the section through the page's
+  own list if it is off the page, opens it if folded, scrolls and focuses the
+  field. The `/` bar offers off-page sections as "Show …" through the page's
+  source (`registerRxHiddenSource("prescribe-page")`). The describe box flashes
+  the Prescribe tab. SOAP mode is unchanged.
+- **Phones and the keyboard** (pad-13). On a phone the page is one column in
+  the stacked view; the switch, the safety strip and the Done bar stay on
+  screen. Tab follows the page order; each section is a group named by its
+  title for screen readers.
 
 Plan/Rx splitter floor is `minSizePx: 520` so four skinny SOAP columns stay unreachable. Consult can dock to a ~220px thumbnail while the doctor types in a clinical pane (pin in the call header blocks auto-shrink; in-call chat still applies `MIN_CONSULT_WIDTH_FOR_SIDE_CHAT_PX`).
 
@@ -221,12 +325,12 @@ Pane-scoped when focus is inside `data-cockpit-pane-id="plan"`:
 Plan zone → `previous-rx` anchor (480px); filter chips, virtual scroll, Append/Replace apply.
 The sheet is modal (DL-4): a dark overlay, scroll locked, and Esc or a click outside closes it.
 
-### Halo Sense side sheet
+### AxoAid side sheet
 
-On a desktop, Halo Sense opens beside the chart with no dark overlay (AG-16).
-The chart stays visible, scrolls, and takes clicks and typing. Esc closes Halo Sense
+On a desktop, AxoAid opens beside the chart with no dark overlay (AG-16).
+The chart stays visible, scrolls, and takes clicks and typing. Esc closes AxoAid
 only when focus is inside the sheet. Every other sheet, including Previous Rx, keeps
-the overlay. At 640px or less, Halo Sense is full screen and modal, as before.
+the overlay. At 640px or less, AxoAid is full screen and modal, as before.
 
 ### Drug favorites + autocomplete ranking
 
@@ -259,6 +363,9 @@ Unified empty-state when all five chart signals empty; per-pane disclosure chevr
 |---|---|---|
 | Browser | `PaneTreeNode` v5 in `localStorage` | Key: `patient-profile/v5-tree-layout::<storageKey>` |
 | Server presets | `doctor_settings.cockpit_layout_presets` | Migration 112; tree JSONB; max 5 custom presets |
+| Writing mode | `doctor_settings.visit_writing_mode` | Migration 297; `soap` \| `prescribe`; per account. A doctor with no settings row starts in SOAP unless `PRESCRIBE_DEFAULT_FOR_ACCOUNTS_FROM` is set and the account was created at or after it (backend `visit-writing-mode-default.ts`); unset today. |
+| Prescribe page | `doctor_settings.prescribe_section_order`, `prescribe_section_hidden` | Migration 297; tab-qualified names (`plan:medications`); empty order = default page |
+| Prescribe layout (browser) | `PaneTreeNode` under `<storageKey>::prescribe` | Kept apart from the SOAP layout |
 
 v3 reuses the pane-freedom layout model (v3-DL-10). Layouts saved under the
 old shell hydrate in v3 via `validateLayout` / `upgradeV4LeavesToV5`.
@@ -312,7 +419,9 @@ Implementation: `frontend/lib/patient-profile/telemetry.ts`.
 | `v3/CockpitPalette.tsx` | Add/remove panes toolbar |
 | `v3/CockpitDropOverlay.tsx` | Cursor-style drop preview (v3) |
 | `v3/CockpitDndContext.tsx` | Always-on DnD wiring |
-| `lib/patient-profile/v3/cockpit-tabs.tsx` | Flat eight-tab registry |
+| `lib/patient-profile/v3/cockpit-tabs.tsx` | Flat tab registry (six tabs) and the Prescribe tab |
+| `components/cockpit/rx/prescribe/` | Prescribe page, switch, Manage sections, custom section |
+| `lib/cockpit/prescribe-page.ts` | Prescribe page sections, titles, defaults |
 | `lib/patient-profile/v3/useCockpitV3Layout.ts` | Layout state + mutations |
 | `lib/patient-profile/layout-tree-mutations.ts` | Pure tree ops (kept) |
 | `lib/patient-profile/layout-tree.ts` | `PaneTreeNode` schema (kept) |
@@ -330,6 +439,7 @@ Implementation: `frontend/lib/patient-profile/telemetry.ts`.
 | Daily batches | [`docs/Work/Daily-plans/May 2026/30-05-2026/cockpit-v3/`](../../../Work/Daily-plans/May%202026/30-05-2026/cockpit-v3/) |
 | Parity matrix (flat tabs) | [`PARITY-MATRIX-cv3t-03.md`](../../../Work/Daily-plans/May%202026/30-05-2026/cockpit-v3/p5-tab-model/PARITY-MATRIX-cv3t-03.md) |
 | Cutover tasks | [`p4-cutover/Tasks/`](../../../Work/Daily-plans/May%202026/30-05-2026/cockpit-v3/p4-cutover/Tasks/) |
+| Prescribe mode (prescribe-pad) | [`docs/Work/Product plans/prescribe-pad/v1.md`](../../../Work/Product%20plans/prescribe-pad/v1.md) · [batches](../../../Work/Daily-plans/December%202026/06-12-2026/prescribe-pad/README.md) |
 
 **Predecessor programs:** cockpit-v2 (nested tree + modality templates), cockpit
 pane-freedom (tabs + DnD + customize + chrome docks — interaction layer

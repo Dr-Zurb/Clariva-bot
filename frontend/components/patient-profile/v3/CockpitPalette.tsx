@@ -19,10 +19,12 @@ import {
 } from "@/lib/dashboard/cockpit-fullscreen";
 import type { PaneDefinition } from "@/lib/patient-profile/v3/foundation";
 import { assertFlatLeafRegistry } from "@/lib/patient-profile/v3/blankLayout";
-import { isFullEightPaneRegistry } from "@/lib/patient-profile/v3/default-layouts";
+import {
+  builtInLayoutsForPanes,
+  isFullEightPaneRegistry,
+} from "@/lib/patient-profile/v3/default-layouts";
 import type { CockpitV3Layout } from "@/lib/patient-profile/v3/useCockpitV3Layout";
 import type { CockpitLayoutSwitcher } from "@/lib/patient-profile/v3/useCockpitLayoutSwitcher";
-import { LAYOUT_MENU_SECTIONS } from "@/lib/patient-profile/v3/useCockpitLayoutSwitcher";
 import { formatLayoutHotkeyHint } from "@/lib/patient-profile/v3/useCockpitLayoutHotkeys";
 import {
   MAX_SAVED_LAYOUTS,
@@ -77,6 +79,8 @@ export interface CockpitPaletteProps {
   token?: string;
   /** Describe-visit input on this row (ckd-01). */
   describeSlot?: ReactNode;
+  /** prescribe-pad (pad-05): the `Prescribe | SOAP` switch. */
+  modeSwitch?: ReactNode;
   className?: string;
 }
 
@@ -86,12 +90,17 @@ export default function CockpitPalette({
   layoutSwitcher,
   token,
   describeSlot,
+  modeSwitch,
   className,
 }: CockpitPaletteProps) {
+  // Built-in layouts follow the tab set (SOAP four, Prescribe two). Saved
+  // layouts name SOAP tabs, so they stay out of Prescribe mode (PP-9).
+  const builtInEntries = builtInLayoutsForPanes(panes);
   const showLayoutSwitcher =
-    Boolean(layoutSwitcher) && isFullEightPaneRegistry(panes);
+    Boolean(layoutSwitcher) && builtInEntries.length > 0;
+  const showSavedLayouts = showLayoutSwitcher && isFullEightPaneRegistry(panes);
 
-  const layoutPresets = useCockpitLayoutPresets(token, showLayoutSwitcher);
+  const layoutPresets = useCockpitLayoutPresets(token, showSavedLayouts);
 
   const [saveOpen, setSaveOpen] = useState(false);
   const [saveName, setSaveName] = useState("");
@@ -186,7 +195,6 @@ export default function CockpitPalette({
 
   assertFlatLeafRegistry(panes);
 
-  const builtInSection = LAYOUT_MENU_SECTIONS.find((s) => s.id === "built-in");
 
   return (
     <TooltipProvider delayDuration={150}>
@@ -200,6 +208,15 @@ export default function CockpitPalette({
           className,
         )}
       >
+        {/* prescribe-pad: the `Rx pad | SOAP` switch comes first, so it keeps
+            its place when switching (the pane buttons differ by mode) and sits
+            well apart from the Layouts menu. */}
+        {modeSwitch ? (
+          <>
+            {modeSwitch}
+            <div className="mx-1 h-4 w-px shrink-0 bg-border/60" aria-hidden />
+          </>
+        ) : null}
         {describeSlot ? (
           <>
             <div className="min-w-0 flex-1">{describeSlot}</div>
@@ -282,12 +299,12 @@ export default function CockpitPalette({
                 className="w-64"
                 data-testid="cockpit-v3-layouts-menu"
               >
-                {builtInSection ? (
+                {builtInEntries.length > 0 ? (
                   <div>
                     <DropdownMenuLabel className="text-xs text-muted-foreground">
-                      {builtInSection.title}
+                      Built-in layouts
                     </DropdownMenuLabel>
-                    {builtInSection.entries.map((entry) => {
+                    {builtInEntries.map((entry) => {
                       const active =
                         layoutSwitcher.activeLayoutId === entry.id;
                       return (
@@ -321,7 +338,7 @@ export default function CockpitPalette({
                     })}
                   </div>
                 ) : null}
-                {token ? (
+                {token && showSavedLayouts ? (
                   <>
                     <DropdownMenuSeparator />
                     <DropdownMenuLabel className="text-xs text-muted-foreground">
@@ -397,14 +414,14 @@ export default function CockpitPalette({
                       );
                     })}
                   </>
-                ) : (
+                ) : !token && showSavedLayouts ? (
                   <div
                     className="px-2 py-1.5 text-xs text-muted-foreground"
                     data-testid="cockpit-v3-my-layouts-placeholder"
                   >
                     Sign in to save custom layouts
                   </div>
-                )}
+                ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
           </>
