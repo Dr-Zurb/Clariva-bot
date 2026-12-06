@@ -8,6 +8,8 @@
 >
 > **Cross-folder relationship:** the consult-channel roadmaps ([text-consult/](../text-consult/), [voice-consult/](../voice-consult/), [video-consult/](../video-consult/)) own the conversation; this folder owns the clinical artifact. T1's chart panel and T2's templates hang off the doctor surface in all three.
 
+> **6 Dec 2026:** T6's draft from `consultation_transcripts` is off. No consult transcripts are made, and no consult audio goes to an AI provider ([browser-recording plan](../browser-recording/v1.md), BR-2).
+
 ---
 
 ## Goal

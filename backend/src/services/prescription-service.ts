@@ -345,6 +345,7 @@ export async function createPrescription(
     custom_subsections: data.customSubsections ?? [],
     assessment_custom_sections: data.assessmentCustomSections ?? [],
     plan_custom_sections: data.planCustomSections ?? [],
+    objective_custom_sections: data.objectiveCustomSections ?? [],
   };
 
   const { data: prescription, error: rxError } = await admin
@@ -1386,6 +1387,9 @@ export async function updatePrescription(
   }
   if (updates.planCustomSections !== undefined) {
     updateData.plan_custom_sections = updates.planCustomSections;
+  }
+  if (updates.objectiveCustomSections !== undefined) {
+    updateData.objective_custom_sections = updates.objectiveCustomSections;
   }
 
   if (Object.keys(updateData).length > 0) {

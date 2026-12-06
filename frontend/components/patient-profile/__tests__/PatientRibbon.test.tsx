@@ -73,6 +73,10 @@ const { getPrescriptionsForPatientMock } = vi.hoisted(() => ({
 
 vi.mock("@/lib/api", () => ({
   getPrescriptionsForPatient: getPrescriptionsForPatientMock,
+  getAppointmentMessages: vi.fn().mockResolvedValue({
+    success: true,
+    data: { whatsappOptInState: "never_asked", messages: [] },
+  }),
 }));
 
 vi.mock("@/components/cockpit/rx/RxSafetyContext", () => ({

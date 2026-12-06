@@ -108,6 +108,29 @@ describe("Public clinic booking page", () => {
     expect(postPublicClinicCheckout).not.toHaveBeenCalled();
   });
 
+  // browser-recording bvr-06: the recording line follows the server.
+  it("shows no recording line unless the server says consults are recorded", async () => {
+    search = "for=visit";
+    const { unmount } = render(<PublicClinicBookPage slug="city-clinic" />);
+    expect(await screen.findByLabelText("Age")).toBeInTheDocument();
+    expect(screen.queryByText(/audio-recorded/i)).not.toBeInTheDocument();
+    unmount();
+
+    getPublicClinicPageInfo.mockResolvedValue({
+      data: {
+        doctorId: "11111111-1111-4111-8111-111111111111",
+        practiceName: "City Clinic",
+        timezone: "Asia/Kolkata",
+        mode: "book",
+        opdMode: "slot",
+        bookingAllowed: true,
+        recordingMode: "twilio",
+      },
+    });
+    render(<PublicClinicBookPage slug="city-clinic" />);
+    expect(await screen.findByText(/audio-recorded/i)).toBeInTheDocument();
+  });
+
   it("posts slug checkout fields and omits the conversation token when ?c= is absent", async () => {
     search = "for=visit";
     postPublicClinicCheckout.mockResolvedValue({

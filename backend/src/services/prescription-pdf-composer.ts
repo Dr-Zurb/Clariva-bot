@@ -58,6 +58,8 @@ export interface PrescriptionPdfSourceRow {
   assessment_custom_sections?: CustomSubsection[] | null;
   /** assessment-plan-custom-sections: custom Plan sections JSONB (depth-2). */
   plan_custom_sections?: CustomSubsection[] | null;
+  /** prescribe-pad pad-10 (migration 299): custom Objective sections JSONB. */
+  objective_custom_sections?: CustomSubsection[] | null;
 }
 
 export interface PrescriptionPdfBodyExtras {
@@ -122,5 +124,8 @@ export function mapPrescriptionToPdfBody(
     // assessment-plan-custom-sections: same sanitise path as subjective customs.
     assessmentCustomSections: sanitizeCustomSubsectionsForOutput(rx.assessment_custom_sections),
     planCustomSections: sanitizeCustomSubsectionsForOutput(rx.plan_custom_sections),
+    // pad-10: printed after Examination. Rows saved before migration 299 have
+    // none here; their text is already inside `examinationFindings`.
+    objectiveCustomSections: sanitizeCustomSubsectionsForOutput(rx.objective_custom_sections),
   };
 }

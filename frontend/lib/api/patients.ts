@@ -10,6 +10,7 @@
  * @see frontend/types/patient.ts (response / filter shapes from pr-01)
  */
 
+import type { VoiceKeepStatus } from "@/lib/voice-capture/client";
 import type { ApiError, ApiSuccess } from "@/lib/api";
 import { requireApiBaseUrl } from "@/lib/api-base";
 import { normalizePatientsKpis } from "@/lib/patients-v2/normalize-kpis";
@@ -235,6 +236,11 @@ export interface ConsultTimelineEntry {
   artifacts: ConsultTimelineArtifacts;
   /** From consultation_transcripts — the review offer gates on this, not hasTranscript. */
   transcriptStatus: ConsultTranscriptStatus | null;
+  /**
+   * bvr-13: the browser-recorded voice and the doctor's keep choice. Null
+   * when the consult has no voice record; absent on an older server.
+   */
+  voice?: { status: VoiceKeepStatus; locksAt: string | null } | null;
 }
 
 export interface ConsultTimelineData {

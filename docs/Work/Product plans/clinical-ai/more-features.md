@@ -1,7 +1,7 @@
 # Clinical AI — more features (owner review)
 
 > **Status:** For the owner to think through. **Nothing here has tasks.** Parked 26 Nov 2026.
-> **Active now:** the Halo Sense agent in the record, [`p1-agent`](../../Daily-plans/November%202026/26-11-2026/clinical-ai/p1-agent/plan-p1-clinical-ai-agent-batch.md). Launch readiness runs separately and stays active: [`launch-readiness/`](../../Daily-plans/November%202026/26-11-2026/launch-readiness/README.md).
+> **Active now:** the AxoAid agent in the record, [`p1-agent`](../../Daily-plans/November%202026/26-11-2026/clinical-ai/p1-agent/plan-p1-clinical-ai-agent-batch.md). Launch readiness runs separately and stays active: [`launch-readiness/`](../../Daily-plans/November%202026/26-11-2026/launch-readiness/README.md).
 > **Product plan:** [`v1.md`](./v1.md) · **Governing doc:** [`CLINICAL_AI_AND_MEDICAL_DEVICE_REGULATION.md`](../../../Reference/business/CLINICAL_AI_AND_MEDICAL_DEVICE_REGULATION.md)
 > **Old drafts:** [`_parked/`](../../Daily-plans/November%202026/26-11-2026/clinical-ai/_parked/README.md). Written before the agent became phase 1. Use them as notes, not as tasks.
 
@@ -76,6 +76,8 @@ These sit outside medical-device rules (REG doc §4) because they write down, tr
 
 **Think about:** in-clinic recording needs patient consent every time, and doctors may not like a phone on the desk. Teleconsults are the easier start because the audio already exists.
 
+*6 Dec 2026:* no longer true. Teleconsult audio is not sent to any AI provider (`bvr-05`, in code, not yet deployed), and notes from a recording are dropped ([browser-recording plan](../browser-recording/v1.md), BR-2). Saved consult voice is for the record only. A live scribe is parked until after launch.
+
 ---
 
 ## 3. New ideas from planning the agent
@@ -84,7 +86,7 @@ No drafts yet.
 
 | Idea | What it does | Needs first |
 |---|---|---|
-| Voice into the agent | Talk to Halo Sense in the record instead of typing. | `cai-17` and `cai-48`: a speech provider with recorded terms (AG-11). |
+| Voice into the agent | Talk to AxoAid in the record instead of typing. | `cai-17` and `cai-48`: a speech provider with recorded terms (AG-11). |
 | Describe-visit bar on change sets | The bar's AI results use the agent's change-set review, so there is one way to accept AI edits. | `p1-agent` live and stable (AG-10). |
 
 ---

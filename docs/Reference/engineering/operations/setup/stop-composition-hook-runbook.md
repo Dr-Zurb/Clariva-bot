@@ -1,5 +1,14 @@
 # Stop composition hook (cost-cut step 7)
 
+> **6 Dec 2026 — old Twilio recordings only.** This runbook covers the
+> server-side Twilio recording path, which is switched off
+> (`RECORDING_MODE` defaults to `off`, `bvr-04`), and its transcripts,
+> which are off too (`bvr-05`). New consult voice is recorded in the
+> doctor's browser and never reaches Twilio or a composition
+> ([browser-recording plan](../../../../Work/Product%20plans/browser-recording/v1.md),
+> BR-1). Turning the hook off and deleting the old test recordings is
+> `bvr-07` §2 (owner). The text below is the record from 3 Nov.
+
 > **Local proof 3 Nov.** A two-party video consult transcribed off raw
 > tracks (`useRawTracks: true`). Both flags are on in local `.env`. Repo
 > defaults stay off. The hook is still on. Do not disable it until the

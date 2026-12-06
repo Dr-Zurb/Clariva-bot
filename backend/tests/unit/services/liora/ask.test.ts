@@ -52,7 +52,7 @@ function harness() {
   return { store, callModel, audits, deps };
 }
 
-describe('Halo Sense ask', () => {
+describe('AxoAid ask', () => {
   let kit: ReturnType<typeof harness>;
 
   beforeEach(async () => {
@@ -380,7 +380,7 @@ describe('visit allowance', () => {
       await askHaloSense(visit, deps);
     } catch (error) {
       expect((error as Error).message).toBe(
-        'Halo Sense has reached today\'s visit limit. It resets at 2026-11-18T18:30:00.000Z.'
+        'AxoAid has reached today\'s visit limit. It resets at 2026-11-18T18:30:00.000Z.'
       );
     }
     expect(callModel).not.toHaveBeenCalled();

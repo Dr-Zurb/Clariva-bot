@@ -62,6 +62,7 @@ import {
   escalateToFullVideoRecording,
   revertToAudioOnlyRecording,
 } from './recording-track-service';
+import { isTwilioRecordingOn } from './recording-mode';
 
 // ============================================================================
 // Public interface — stable contract between Task 47 (caller) + Task 48 (impl).
@@ -471,6 +472,12 @@ async function executeVoiceToVideo(input: ExecuteTransitionInput): Promise<Execu
     );
   }
 
+  // browser-recording bvr-04: with recording off the camera turns on
+  // and nothing is recorded, so there is no rule to flip.
+  if (!isTwilioRecordingOn()) {
+    return { newProviderSessionId: roomSid, transitionLatencyMs: Date.now() - startedAt };
+  }
+
   const result = await escalateToFullVideoRecording({
     sessionId:             input.session.id,
     roomSid,
@@ -507,13 +514,17 @@ async function executeVideoToVoice(input: ExecuteTransitionInput): Promise<Execu
     );
   }
 
-  await revertToAudioOnlyRecording({
-    sessionId:      input.session.id,
-    roomSid,
-    reason:         revertReasonFromInitiator(input.initiatedBy),
-    initiatedBy:    revertInitiatedBy(input.initiatedBy),
-    correlationId:  input.correlationId,
-  });
+  // browser-recording bvr-04: with recording off there is no video
+  // rule to revert.
+  if (isTwilioRecordingOn()) {
+    await revertToAudioOnlyRecording({
+      sessionId:      input.session.id,
+      roomSid,
+      reason:         revertReasonFromInitiator(input.initiatedBy),
+      initiatedBy:    revertInitiatedBy(input.initiatedBy),
+      correlationId:  input.correlationId,
+    });
+  }
 
   const endedAt = new Date();
   const label = compositionLabel(input.session.id, 'video', endedAt);
@@ -589,13 +600,17 @@ async function executeVideoToText(input: ExecuteTransitionInput): Promise<Execut
     );
   }
 
-  await revertToAudioOnlyRecording({
-    sessionId:      input.session.id,
-    roomSid,
-    reason:         revertReasonFromInitiator(input.initiatedBy),
-    initiatedBy:    revertInitiatedBy(input.initiatedBy),
-    correlationId:  input.correlationId,
-  });
+  // browser-recording bvr-04: with recording off there is no video
+  // rule to revert.
+  if (isTwilioRecordingOn()) {
+    await revertToAudioOnlyRecording({
+      sessionId:      input.session.id,
+      roomSid,
+      reason:         revertReasonFromInitiator(input.initiatedBy),
+      initiatedBy:    revertInitiatedBy(input.initiatedBy),
+      correlationId:  input.correlationId,
+    });
+  }
 
   // Video adapter (not voice) — video→text came from a video session;
   // voice adapter's `endSession` also enqueues a voice-transcription
@@ -672,7 +687,12 @@ const liveExecutor: ModalityTransitionExecutor = {
   async executeTransition(input): Promise<ExecuteTransitionResult> {
     const started = Date.now();
     try {
-      const result = await dispatchTransition(input);
+      const dispatched = await dispatchTransition(input);
+      // browser-recording bvr-04: with recording off no segment exists,
+      // so no recording pointer is written to the modality history.
+      const result: ExecuteTransitionResult = isTwilioRecordingOn()
+        ? dispatched
+        : { ...dispatched, recordingSegmentRef: undefined, recordingArtifactRef: undefined };
       logger.info(
         {
           correlationId:       input.correlationId,

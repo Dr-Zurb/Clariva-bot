@@ -161,6 +161,7 @@ export function letterheadPreviewModelFromRx(
       customSubsections: vm.customSubsections,
       assessmentCustomSections: vm.assessmentCustomSections,
       planCustomSections: vm.planCustomSections,
+      objectiveCustomSections: vm.objectiveCustomSections,
       medicines: (vm.medicines ?? []).map(formatPreviewMedicine),
     },
   };

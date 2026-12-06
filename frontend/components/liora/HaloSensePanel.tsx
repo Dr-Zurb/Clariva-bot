@@ -165,7 +165,7 @@ interface HaloSensePanelProps {
 }
 
 /**
- * Halo Sense beside the page. She suggests. The doctor decides.
+ * AxoAid beside the page. She suggests. The doctor decides.
  * The conversation lives in the shell, not in this view.
  */
 export function HaloSensePanel({
@@ -219,7 +219,7 @@ export function HaloSensePanel({
         if (!cancelled) setStatus(res.data);
       })
       .catch(() => {
-        if (!cancelled) setFailure("Halo Sense is not available right now.");
+        if (!cancelled) setFailure("AxoAid is not available right now.");
       });
     return () => {
       cancelled = true;

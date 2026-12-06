@@ -18,6 +18,7 @@ import {
   User,
   Stethoscope,
   ClipboardList,
+  NotebookPen,
   type LucideIcon,
   type LucideProps,
 } from 'lucide-react';
@@ -103,6 +104,8 @@ export const PANE_ICONS: Record<string, LucideIcon> = {
   plan: Pill,
   subjective: Quote,
   objective: Activity,
+  /** prescribe-pad: the single Prescribe page (pad-04). */
+  prescribe: NotebookPen,
 };
 
 /** Top-level column icons for the toggle bar (layout-ux-01, 2026-05-28). */

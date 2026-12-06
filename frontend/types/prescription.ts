@@ -596,6 +596,11 @@ export interface Prescription {
   assessment_custom_sections?: CustomSubsection[];
   /** assessment-plan-custom-sections / migration 177 — custom Plan sections (depth-2). */
   plan_custom_sections?: CustomSubsection[];
+  /**
+   * prescribe-pad pad-10 / migration 299 — custom Objective sections (depth-2).
+   * Rows saved before 299 hold none here; their text is inside `examination_findings`.
+   */
+  objective_custom_sections?: CustomSubsection[];
 }
 
 /**
@@ -769,6 +774,8 @@ export interface SubjectivePayload {
   assessmentCustomSections?: CustomSubsection[];
   /** assessment-plan-custom-sections — custom Plan sections (depth-2). */
   planCustomSections?: CustomSubsection[];
+  /** prescribe-pad pad-10 — custom Objective sections, stored on their own. */
+  objectiveCustomSections?: CustomSubsection[];
 }
 
 /** cockpit-v2 structured SOAP fields (camelCase API). */

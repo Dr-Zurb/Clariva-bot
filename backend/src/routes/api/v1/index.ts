@@ -30,6 +30,7 @@ import dashboardOnboardingRoutes from './dashboard-onboarding';
 import verificationRoutes from './verification';
 import recordingAttestationRoutes from './recording-attestation';
 import adminVerificationRoutes from './admin-verifications';
+import adminConsultVoiceRoutes from './admin-consult-voice';
 import adminDoctorsRoutes from './admin-doctors';
 import billingRoutes from './billing';
 import doctorBillingRoutes from './doctor-billing';
@@ -177,6 +178,11 @@ router.use('/recording-attestation', recordingAttestationRoutes);
 // above only defines /archival-preview and falls through (next()) for other
 // paths, so this dedicated sub-router is reached.
 router.use('/admin/verifications', adminVerificationRoutes);
+
+// browser-recording bvr-18: the operator's erasure and complaint-or-claim
+// hold for kept consult voice (admin JWT or CRON_SECRET; no doctor or
+// patient button, BP-8).
+router.use('/admin/consult-voice', adminConsultVoiceRoutes);
 
 // admin-console-v3 · acon3-01: doctors directory (GET /admin/doctors).
 // Invite path retired in auth-v2 (self-serve Google + Email OTP).

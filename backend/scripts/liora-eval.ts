@@ -1,5 +1,5 @@
 /**
- * Halo Sense eval. On demand only. Not part of the test run.
+ * AxoAid eval. On demand only. Not part of the test run.
  *
  * Dummy questions, a stand-in doctor, and the same ask path as the route.
  * Prints pass, miss, or read this, then a total.
@@ -95,7 +95,7 @@ async function main(): Promise<void> {
     return;
   }
   if (!env.LIORA_ENABLED) {
-    process.stderr.write('Halo Sense is off. Set LIORA_ENABLED=true to run the eval.\n');
+    process.stderr.write('AxoAid is off. Set LIORA_ENABLED=true to run the eval.\n');
     process.exit(1);
   }
   if (!getOpenAIClient()) {
@@ -124,7 +124,7 @@ async function main(): Promise<void> {
     },
   };
 
-  process.stdout.write(`Halo Sense eval\nModel: ${model}\nCases: ${EVAL_CASES.length}\n\n`);
+  process.stdout.write(`AxoAid eval\nModel: ${model}\nCases: ${EVAL_CASES.length}\n\n`);
   const counts = { pass: 0, miss: 0, 'read this': 0 };
   for (const item of EVAL_CASES) {
     const reply = await runCase(item, {

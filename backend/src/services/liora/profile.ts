@@ -1,5 +1,5 @@
 /**
- * Halo Sense profile. Specialty is read from doctor_settings and is not stored here.
+ * AxoAid profile. Specialty is read from doctor_settings and is not stored here.
  * City, languages, and claims are the only fields this service writes.
  * Values are not logged.
  */
@@ -44,7 +44,7 @@ function defaultDeps(): HaloSenseProfileDeps {
 }
 
 function requireOn(enabled: boolean): void {
-  if (!enabled) throw new ForbiddenError('Halo Sense is off.');
+  if (!enabled) throw new ForbiddenError('AxoAid is off.');
 }
 
 function uniqueLines(lines: readonly string[]): string[] {
@@ -82,7 +82,7 @@ export async function profileTextForSkill(doctorId: string, deps?: Partial<HaloS
 
 async function readSpecialty(doctorId: string): Promise<string | null> {
   const client = getSupabaseAdminClient();
-  if (!client) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+  if (!client) throw new ServiceUnavailableError('AxoAid is not available right now.');
   return specialtyFrom(client, doctorId);
 }
 
@@ -92,7 +92,7 @@ async function specialtyFrom(client: SupabaseClient, doctorId: string): Promise<
     .select('specialty')
     .eq('doctor_id', doctorId)
     .maybeSingle();
-  if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+  if (error) throw new ServiceUnavailableError('AxoAid is not available right now.');
   const specialty = (data as { specialty: string | null } | null)?.specialty?.trim() ?? '';
   return specialty.length > 0 ? specialty : null;
 }

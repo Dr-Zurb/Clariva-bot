@@ -70,6 +70,7 @@ import {
   isDeskPrepRelationError,
   rowHasDeskPrepEmbeds,
 } from './desk-prep-flags';
+import { getRecordingMode, type RecordingMode } from './recording-mode';
 
 const SLOT_INTERVAL_MS = env.SLOT_INTERVAL_MINUTES * 60 * 1000;
 
@@ -2184,6 +2185,11 @@ export type ConsultationTokenResult =
       appointmentId: string;
       scheduledStartAt: string | null;
       consultationType: string | null;
+      /**
+       * browser-recording bvr-11: lets the waiting room ask the voice
+       * question before the consult session exists.
+       */
+      recordingMode: RecordingMode;
     };
 
 export async function getConsultationToken(
@@ -2234,6 +2240,7 @@ export async function getConsultationToken(
         : null,
       consultationType:
         typeof appointment.consultation_type === 'string' ? appointment.consultation_type : null,
+      recordingMode: getRecordingMode(),
     };
   }
 

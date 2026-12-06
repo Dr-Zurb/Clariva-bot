@@ -41,4 +41,22 @@ describe('Halo Sense app guide', () => {
     expect(notes?.note).toMatch(/message bot/i);
     expect(recording?.note).toMatch(/not offered today/i);
   });
+
+  it('tells every page where a visit is written, in both modes (prescribe-pad pad-14)', () => {
+    for (const page of GUIDE) {
+      const slice = guideSlice(page.pageKey);
+      expect(slice).toContain('Rx pad | SOAP');
+      expect(slice).toMatch(/Rx pad is one page/);
+      // The switch is not called a "Layout" switch: the Layouts menu is a different thing.
+      expect(slice).not.toMatch(/Layout switch/);
+      expect(slice).toMatch(/Layouts menu on the same row only arranges the panels/);
+      expect(slice).toMatch(/Medications/);
+      expect(slice).toMatch(/medicines under Plan/);
+      expect(slice).toMatch(/the diagnosis under Assessment/);
+      expect(slice).toMatch(/vitals and examination under Objective/);
+    }
+    const visit = guideSlice('/dashboard/appointments/:id');
+    expect(visit).toContain('Manage sections');
+    expect(visit).toContain('Custom section');
+  });
 });

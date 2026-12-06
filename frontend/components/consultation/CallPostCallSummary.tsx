@@ -288,6 +288,9 @@ export default function CallPostCallSummary({
       </header>
 
       <ul className="divide-y divide-gray-100">
+        {/* browser-recording bvr-06: a consult that was not recorded shows
+            no recording row at all. */}
+        {summary.recording.status !== "not-recorded" ? (
         <li className="px-5 py-3">
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm text-gray-700">Recording</span>
@@ -394,6 +397,7 @@ export default function CallPostCallSummary({
             </div>
           ) : null}
         </li>
+        ) : null}
         <li className="flex items-center justify-between px-5 py-3">
           <span className="text-sm text-gray-700">Attachments</span>
           <span className="text-sm font-medium text-gray-900">
@@ -460,14 +464,8 @@ export default function CallPostCallSummary({
         }`}
       >
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled
-            title="Coming soon — needs Plan 10"
-            className="rounded-md border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm font-medium text-gray-400"
-          >
-            View transcript
-          </button>
+          {/* browser-recording bvr-06: the disabled "View transcript"
+              placeholder is gone; consults are not transcribed. */}
           {showBookFollowUp ? (
             <Link
               href={bookFollowUpHref!}

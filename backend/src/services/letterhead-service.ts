@@ -22,6 +22,7 @@ import { ForbiddenError, InternalError, NotFoundError, ValidationError } from '.
 import { handleSupabaseError } from '../utils/db-helpers';
 import { logDataModification } from '../utils/audit-logger';
 import { getDoctorSettings } from './doctor-settings-service';
+import { defaultVisitWritingModeForDoctor } from './visit-writing-mode-default';
 import type {
   BrandingAssetSlot,
   BrandingLogoMime,
@@ -536,6 +537,8 @@ async function persistAssetPointer(
       doctor_id: doctorId,
       [pathCol]: path,
       [versionCol]: nextVersion,
+      // pad-14 (PP-7): a first row keeps the mode the doctor was shown.
+      visit_writing_mode: await defaultVisitWritingModeForDoctor(doctorId),
     });
     if (insertErr) {
       handleSupabaseError(insertErr, correlationId);

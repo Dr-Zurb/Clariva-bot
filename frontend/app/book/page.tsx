@@ -17,6 +17,7 @@ import {
   type DaySlotWithStatus,
   type OpdModeApi,
   type QueueDayPreview,
+  type RecordingMode,
 } from "@/lib/api";
 import {
   formatCurrencyINR,
@@ -29,6 +30,7 @@ import {
   SCHEDULED_VISIT_NOTICE,
 } from "@/lib/booking-visit-notices";
 import { BOOKING_AUDIO_RECORDING_DISCLOSURE } from "@/lib/recording-audio-disclosure";
+import { VOICE_BOOKING_NOTICE } from "@/lib/voice-capture/copy";
 import {
   resolvePublicBookingIntake,
   resolvePublicClinicIntake,
@@ -119,6 +121,9 @@ function BookPageContent({ slug }: { slug?: string }) {
   const [specialty, setSpecialty] = useState<string>("");
   const [mode, setMode] = useState<"book" | "reschedule">("book");
   const [opdMode, setOpdMode] = useState<OpdModeApi>("slot");
+  // browser-recording bvr-06: the recording line shows only when the
+  // server says consults are recorded. Nothing until it answers.
+  const [recordingMode, setRecordingMode] = useState<RecordingMode | null>(null);
   const [dayModes, setDayModes] = useState<Record<string, OpdModeApi>>({});
   const [pageError, setPageError] = useState<string | null>(null);
   const [pageLoading, setPageLoading] = useState(true);
@@ -220,6 +225,7 @@ function BookPageContent({ slug }: { slug?: string }) {
         );
         setMode(res.data.mode ?? "book");
         setOpdMode(res.data.opdMode ?? "slot");
+        setRecordingMode(res.data.recordingMode ?? null);
         if ("dayModes" in res.data && res.data.dayModes) {
           setDayModes(res.data.dayModes);
         }
@@ -994,9 +1000,17 @@ function BookPageContent({ slug }: { slug?: string }) {
               Doctor cancellations, emergencies, and platform failures are
               refunded in full. A missed visit is not refunded.
             </p>
-            <p className="text-xs text-gray-500">
-              {BOOKING_AUDIO_RECORDING_DISCLOSURE}
-            </p>
+            {recordingMode === "twilio" ? (
+              <p className="text-xs text-gray-500">
+                {BOOKING_AUDIO_RECORDING_DISCLOSURE}
+              </p>
+            ) : recordingMode === "browser" ? (
+              // browser-recording bvr-11 §3.1: a notice only; the patient is asked before the consult.
+              <div className="space-y-1 text-xs text-gray-500" data-testid="voice-booking-notice">
+                <p>{VOICE_BOOKING_NOTICE.en}</p>
+                <p lang="hi">{VOICE_BOOKING_NOTICE.hi}</p>
+              </div>
+            ) : null}
             <div className="flex items-start gap-2">
               <input
                 id="book-consent"

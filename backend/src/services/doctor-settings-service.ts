@@ -45,6 +45,9 @@ import {
   planSectionOrderSchema,
   planSectionCollapsedSchema,
   planSectionHiddenSchema,
+  visitWritingModeSchema,
+  prescribeSectionOrderSchema,
+  prescribeSectionHiddenSchema,
   assessmentSectionOrderSchema,
   assessmentSectionCollapsedSchema,
   assessmentSectionHiddenSchema,
@@ -73,6 +76,16 @@ import {
   sanitizeAssessmentSectionHidden,
 } from '../types/assessment-section-order';
 import { sanitizeVitalsHidden } from '../types/vitals-hidden';
+import {
+  DEFAULT_VISIT_WRITING_MODE,
+  isVisitWritingMode,
+  sanitizePrescribeSectionNames,
+  type VisitWritingMode,
+} from '../types/prescribe-section-order';
+import {
+  defaultVisitWritingModeForDoctor,
+  ensureSettingsRowStartsInAccountMode,
+} from './visit-writing-mode-default';
 import { mergeServiceCatalogOnSave } from '../utils/service-catalog-normalize';
 import {
   appendMatcherHintFields,
@@ -138,6 +151,10 @@ const SELECT_COLUMNS =
   'assessment_section_order, ' +
   'assessment_section_collapsed, ' +
   'assessment_section_hidden, ' +
+  // prescribe-pad (migration 297): visit-writing mode + Prescribe page layout.
+  'visit_writing_mode, ' +
+  'prescribe_section_order, ' +
+  'prescribe_section_hidden, ' +
   // assessment-plan-custom-sections (migration 178): per-doctor default custom sections.
   'assessment_custom_sections, ' +
   'plan_custom_sections, ' +
@@ -221,6 +238,11 @@ const DEFAULT_SETTINGS: DoctorSettingsRow = {
   assessment_section_order: [],
   assessment_section_collapsed: {},
   assessment_section_hidden: [],
+  // prescribe-pad: SOAP until the doctor switches; empty lists = canonical page.
+  // pad-14: a new doctor's default lives here (no row yet) AND in the column default.
+  visit_writing_mode: DEFAULT_VISIT_WRITING_MODE,
+  prescribe_section_order: [],
+  prescribe_section_hidden: [],
   // assessment-plan-custom-sections: empty arrays are the DB-side defaults (no seed).
   assessment_custom_sections: [],
   plan_custom_sections: [],
@@ -461,7 +483,12 @@ export async function getDoctorSettingsForUser(
   await logDataAccess(correlationId, userId, 'doctor_settings', undefined);
 
   if (!data) {
-    return { ...DEFAULT_SETTINGS, doctor_id: doctorId };
+    // pad-14 (PP-7): no row yet — a new account may start in Prescribe.
+    return {
+      ...DEFAULT_SETTINGS,
+      doctor_id: doctorId,
+      visit_writing_mode: await defaultVisitWritingModeForDoctor(doctorId),
+    };
   }
   const row = data as unknown as DoctorSettingsRow;
   const materialized = await ensureSingleFeeCatalogMaterialized(row);
@@ -657,6 +684,27 @@ function normalizeAssessmentSectionHiddenInRow(row: DoctorSettingsRow): DoctorSe
   };
 }
 
+/** prescribe-pad: unknown mode reads as SOAP; stale section names are dropped. */
+function normalizePrescribePadInRow(row: DoctorSettingsRow): DoctorSettingsRow {
+  const raw = row as {
+    visit_writing_mode?: unknown;
+    prescribe_section_order?: unknown;
+    prescribe_section_hidden?: unknown;
+  };
+  return {
+    ...row,
+    visit_writing_mode: isVisitWritingMode(raw.visit_writing_mode)
+      ? raw.visit_writing_mode
+      : DEFAULT_VISIT_WRITING_MODE,
+    prescribe_section_order: Array.isArray(raw.prescribe_section_order)
+      ? sanitizePrescribeSectionNames(raw.prescribe_section_order)
+      : [],
+    prescribe_section_hidden: Array.isArray(raw.prescribe_section_hidden)
+      ? sanitizePrescribeSectionNames(raw.prescribe_section_hidden)
+      : [],
+  };
+}
+
 function normalizeObjectiveCustomSectionsInRow(row: DoctorSettingsRow): DoctorSettingsRow {
   const raw = (row as { objective_custom_sections?: unknown }).objective_custom_sections;
   if (!Array.isArray(raw)) {
@@ -737,6 +785,10 @@ async function attachBrandingPreviewUrls(
 }
 
 function normalizeDoctorSettingsApiRow(row: DoctorSettingsRow): DoctorSettingsRow {
+  return normalizePrescribePadInRow(normalizeDoctorSettingsApiRowBase(row));
+}
+
+function normalizeDoctorSettingsApiRowBase(row: DoctorSettingsRow): DoctorSettingsRow {
   return normalizeInvestigationsCustomOrdersInRow(
     normalizeVitalsHiddenInRow(
       normalizeVitalsCustomInRow(
@@ -1183,6 +1235,12 @@ export interface UpdateDoctorSettingsPayload {
   assessment_section_collapsed?: Record<string, boolean>;
   /** assessment chrome: per-doctor hidden Assessment-tab section set (replaces entire array). */
   assessment_section_hidden?: string[];
+  /** prescribe-pad: Prescribe page or SOAP tabs. */
+  visit_writing_mode?: VisitWritingMode;
+  /** prescribe-pad: Prescribe page section order (replaces entire array). */
+  prescribe_section_order?: string[];
+  /** prescribe-pad: Prescribe page hidden sections (replaces entire array). */
+  prescribe_section_hidden?: string[];
   /** assessment-plan-custom-sections: per-doctor default custom Assessment sections (replaces entire array). */
   assessment_custom_sections?: CustomSubsection[];
   /** assessment-plan-custom-sections: per-doctor default custom Plan sections (replaces entire array). */
@@ -1476,6 +1534,33 @@ export async function updateDoctorSettings(
     payload.assessment_section_hidden = parsed.data;
   }
 
+  if (payload.visit_writing_mode !== undefined) {
+    const parsed = visitWritingModeSchema.safeParse(payload.visit_writing_mode);
+    if (!parsed.success) {
+      const first = parsed.error.issues[0];
+      throw new ValidationError(first?.message ?? 'Invalid visit_writing_mode');
+    }
+    payload.visit_writing_mode = parsed.data;
+  }
+
+  if (payload.prescribe_section_order !== undefined) {
+    const parsed = prescribeSectionOrderSchema.safeParse(payload.prescribe_section_order);
+    if (!parsed.success) {
+      const first = parsed.error.issues[0];
+      throw new ValidationError(first?.message ?? 'Invalid prescribe_section_order');
+    }
+    payload.prescribe_section_order = parsed.data;
+  }
+
+  if (payload.prescribe_section_hidden !== undefined) {
+    const parsed = prescribeSectionHiddenSchema.safeParse(payload.prescribe_section_hidden);
+    if (!parsed.success) {
+      const first = parsed.error.issues[0];
+      throw new ValidationError(first?.message ?? 'Invalid prescribe_section_hidden');
+    }
+    payload.prescribe_section_hidden = parsed.data;
+  }
+
   if (payload.objective_custom_sections !== undefined) {
     const parsed = objectiveCustomSectionsSchema.safeParse(payload.objective_custom_sections);
     if (!parsed.success) {
@@ -1622,6 +1707,9 @@ export async function updateDoctorSettings(
     'assessment_section_order',
     'assessment_section_collapsed',
     'assessment_section_hidden',
+    'visit_writing_mode',
+    'prescribe_section_order',
+    'prescribe_section_hidden',
     'assessment_custom_sections',
     'plan_custom_sections',
     'vitals_custom',
@@ -1816,6 +1904,10 @@ export async function updateDoctorSettings(
   } else {
     const insertData = {
       doctor_id: doctorId,
+      // pad-14 (PP-7): the first save keeps the mode the doctor was shown.
+      ...(updateData.visit_writing_mode === undefined
+        ? { visit_writing_mode: await defaultVisitWritingModeForDoctor(doctorId) }
+        : {}),
       ...updateData,
     };
     const { data: inserted, error } = await supabase
@@ -2096,6 +2188,9 @@ export async function putCockpitPresetsForUser(
   if (!supabase) {
     throw new InternalError('Database not available');
   }
+  // pad-14 (PP-7): if this upsert would create the row, create it first with
+  // the mode the doctor was shown; the upsert then only sets the presets.
+  await ensureSettingsRowStartsInAccountMode(userId);
   const { data, error } = await supabase
     .from('doctor_settings')
     .upsert({ doctor_id: userId, cockpit_layout_presets: presets }, { onConflict: 'doctor_id' })

@@ -1,5 +1,7 @@
 # Data deletion
 
+> **Pending, 6 Dec 2026 (`bvr-19`):** at launch, kept consult voice is erased on request unless the doctor has a complaint or a claim, and account deletion raises an erasure request. The wording is the owner's. Not applied. See [bvr-19 drafts](../../Work/Daily-plans/December%202026/06-12-2026/browser-recording/p3-replay/Tasks/bvr-19-drafts-for-owner.md) §B4.
+
 Matches the page source on 30 Nov 2026. App name and email changed that day; live on the next deploy of `main`.
 
 - Who sees it: anyone at `/data-deletion`

@@ -165,8 +165,8 @@ interface HaloSenseDeleteClient {
 }
 
 /**
- * Doctor account deletion. Removes Halo Sense notes, the profile, and ratings.
- * Turning Halo Sense off clears notes only. That path is withdrawHaloSense.
+ * Doctor account deletion. Removes AxoAid notes, the profile, and ratings.
+ * Turning AxoAid off clears notes only. That path is withdrawHaloSense.
  * A missing table is ignored so this can run before migration 290 is applied.
  * Note text and rating rows are never logged.
  */
@@ -179,7 +179,7 @@ export async function clearHaloSenseAccountData(
   for (const table of ['liora_notes', 'liora_profiles', 'liora_ratings'] as const) {
     const { error } = await admin.from(table).delete().eq('doctor_id', userId);
     if (error && !/does not exist|schema cache/i.test(error.message)) {
-      throw new InternalError('Failed to clear Halo Sense data');
+      throw new InternalError('Failed to clear AxoAid data');
     }
   }
 }

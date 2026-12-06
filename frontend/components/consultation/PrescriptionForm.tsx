@@ -1,5 +1,6 @@
 "use client";
 
+import type { PlanSectionId } from "@/lib/cockpit/plan-section-order";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -141,6 +142,11 @@ interface PrescriptionFormProps {
    * Cockpit dedup (ppd-02): forwarded to `<PrescriptionFormCompositionRoot>`.
    */
   objectiveLifted?: boolean;
+  /**
+   * prescribe-pad (pad-04): Plan sections placed on the Prescribe page
+   * (FRONTEND_RECIPES F8). Forwarded to `<PlanSection placedSectionIds>`.
+   */
+  planPlacedSectionIds?: readonly PlanSectionId[];
   /** Cockpit state — drives Plan-pane send shortcut eligibility (rxs-03). */
   cockpitState?: CockpitState;
 }
@@ -417,6 +423,7 @@ function PrescriptionFormBody({
   photoLifted = false,
   subjectiveLifted = false,
   objectiveLifted = false,
+  planPlacedSectionIds,
   cockpitState,
   entryMode,
   setEntryMode,
@@ -1273,6 +1280,7 @@ function PrescriptionFormBody({
             safetyLifted={safetyLifted}
             subjectiveLifted={subjectiveLifted}
             objectiveLifted={objectiveLifted}
+            planPlacedSectionIds={planPlacedSectionIds}
             token={token}
             medicineInstanceIds={medicineInstanceIds}
             setMedicineInstanceIds={setMedicineInstanceIds}

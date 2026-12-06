@@ -469,6 +469,9 @@ letterhead_accent_color TEXT NULL  -- 211; #RRGGBB
 page_size               TEXT NOT NULL DEFAULT 'a4'  -- 211; a4 | a5
 preprint_margin_top_mm  INTEGER NOT NULL DEFAULT 40  -- 211
 preprint_margin_bottom_mm INTEGER NOT NULL DEFAULT 30  -- 211
+visit_writing_mode      TEXT NOT NULL DEFAULT 'soap'  -- migration 297 (prescribe-pad); CHECK (soap | prescribe); UI-only; a doctor with no row reads soap unless PRESCRIBE_DEFAULT_FOR_ACCOUNTS_FROM is set and the account is newer (pad-14)
+prescribe_section_order JSONB NOT NULL DEFAULT '[]'  -- 297; array of tab-qualified section names ("plan:medications", "subjective:custom_block:<uuid>"); empty = canonical Prescribe page; independent of the SOAP tab orders
+prescribe_section_hidden JSONB NOT NULL DEFAULT '[]'  -- 297; delta array of tab-qualified section names hidden on the Prescribe page
 created_at              TIMESTAMPTZ NOT NULL DEFAULT now()
 updated_at              TIMESTAMPTZ NOT NULL DEFAULT now()
 ```
@@ -558,6 +561,10 @@ investigations          TEXT NULL   -- Plan: labs, imaging ordered
 follow_up               TEXT NULL   -- Plan: when to return
 patient_education       TEXT NULL   -- Plan: advice, lifestyle
 clinical_notes          TEXT NULL   -- Plan: additional notes
+custom_subsections      JSONB NULL  -- Subjective custom sections (migration 144)
+assessment_custom_sections JSONB NULL  -- migration 177
+plan_custom_sections    JSONB NULL  -- migration 177
+objective_custom_sections JSONB NULL  -- migration 299 (prescribe-pad pad-10); { id, title, body, children[] }; rows saved before keep that text in examination_findings
 sent_to_patient_at      TIMESTAMPTZ NULL  -- When sent via DM/email
 attested_at             TIMESTAMPTZ NULL  -- Finish stamp (migration 226). Print and send do not set this (RXL-Q1 reversed 2026-09-09). Null on drafts and historical rows — no backfill.
 version                 INTEGER NULL      -- Revision number (migration 231 / rxl-21). Advances on re-issue only. Null on drafts and historical rows — no backfill.
@@ -978,17 +985,17 @@ CREATE INDEX idx_appointments_doctor_date ON appointments(doctor_id, appointment
 
 ---
 
-## Halo Sense
+## AxoAid
 
 None of these records holds a question or an answer. Migration `287` is the agreement and the daily count. Migration `288` is the profile. Applied 21 Nov 2026. Migration `289` is notes. Migration `290` is ratings. Applied 25 Nov 2026.
 
 ### `liora_agreements`
 
-One row per doctor. `doctor_id` references `auth.users` and is removed with the account. `agreed_version` is a date stamp the server chooses, not text from the doctor. `agreed_at` is when they agreed. `withdrawn_at` is when they turned Halo Sense off. The earlier agreement stays. A new wording version does not count as agreed.
+One row per doctor. `doctor_id` references `auth.users` and is removed with the account. `agreed_version` is a date stamp the server chooses, not text from the doctor. `agreed_at` is when they agreed. `withdrawn_at` is when they turned AxoAid off. The earlier agreement stays. A new wording version does not count as agreed.
 
 ### `liora_daily_usage`
 
-One row per doctor per practice day. The primary key is `(doctor_id, day)`, so today's count is one lookup. `asks`, `tokens_sent`, and `tokens_received` are numbers. The day comes from the practice timezone. Do not scan `audit_logs` for this count. `liora_count_ask` adds one ask in a single statement so two asks at the same moment both count. The function is granted to `service_role` only. This table is Today's Halo Sense only.
+One row per doctor per practice day. The primary key is `(doctor_id, day)`, so today's count is one lookup. `asks`, `tokens_sent`, and `tokens_received` are numbers. The day comes from the practice timezone. Do not scan `audit_logs` for this count. `liora_count_ask` adds one ask in a single statement so two asks at the same moment both count. The function is granted to `service_role` only. This table is Today's AxoAid only.
 
 ### `clinical_ai_daily_usage` (migration 292)
 
@@ -996,7 +1003,7 @@ One row per doctor per practice day for visit asks. Same columns as `liora_daily
 
 ### `liora_profiles`
 
-One row per doctor. `doctor_id` references `auth.users` and is removed with the account. `city` is optional and at most 80 characters. `languages` is at most 8 lines of 40 characters. `claims` is at most 12 lines of 160 characters. Specialty stays in `doctor_settings`. These three fields are their own table so clearing the profile does not clear the agreement or the daily count, and turning Halo Sense off does not clear them. `liora_profile_limits` checks the lists on write and is granted to `service_role` only.
+One row per doctor. `doctor_id` references `auth.users` and is removed with the account. `city` is optional and at most 80 characters. `languages` is at most 8 lines of 40 characters. `claims` is at most 12 lines of 160 characters. Specialty stays in `doctor_settings`. These three fields are their own table so clearing the profile does not clear the agreement or the daily count, and turning AxoAid off does not clear them. `liora_profile_limits` checks the lists on write and is granted to `service_role` only.
 
 ### `liora_ratings`
 
@@ -1009,6 +1016,112 @@ One row per doctor. `doctor_id` references `auth.users` and is removed with the 
 ### `clinical_ai_consents` (migration 291, applied by the owner on 26 Nov 2026)
 
 One row per doctor, patient, and purpose (`chart` or `teleconsult`). `patient_id` references `patients` and is removed with the patient. `notice_version` is a date stamp the server chooses. `capture` is `join`, `link`, `qr`, or `verbal`. `granted_at` and `withdrawn_at` are times. No name and no note text. A doctor can select only their own rows. The service role writes. Withdrawal stops future clinical AI. It does not delete the visit note.
+
+---
+
+## Older recording tables (Twilio recording, rec-v2)
+
+Documented 6 Dec 2026 (browser-recording `bvr-19`); the tables are older. They served server-side Twilio recording, which is off (`RECORDING_MODE` defaults to `off`). Some are shared with consult voice: `recording_artifact_index`, `archival_history`, `regulatory_retention_policy`, `signed_url_revocation`, `consultation_recording_audit` and `recording_access_audit`. Every table here is written by the service role only; the read access is in [RLS_POLICIES.md](../compliance/RLS_POLICIES.md#older-recording-tables). None holds a name, a phone or note text.
+
+| Table | Migration | What a row is |
+|---|---|---|
+| `signed_url_revocation` | `054` | A storage path prefix that no signed URL may serve again: `url_prefix` (key), `revoked_at`, `revocation_reason`, `initiated_by_user`. Account deletion writes `recordings/patient_<id>/`. |
+| `account_deletion_audit` | `054` | A patient's account-deletion request: `patient_id`, `requested_at`, `requested_by`, `grace_window_until`, `finalized_at` or `cancelled_at` (never both), `artifact_prefix_count`. |
+| `regulatory_retention_policy` | `055`, seeded by `058` | Retention by `country_code` and `specialty` (`*` for any): `retention_years`, `retention_until_age`, `patient_self_serve_days` (default 90), `source`, `effective_from` / `effective_until`. The seed is India 3 years, paediatrics until 21, gynaecology 7 years, and a `*/*` fallback of 7 years; lawyer to confirm (COMPLIANCE.md, "Consult voice recordings"). |
+| `recording_artifact_index` | `056` | One stored file of a session: `session_id` (RESTRICT, so a session with a file cannot be deleted), `artifact_kind` (now also `consult_voice`), `storage_uri`, `bytes`, `patient_self_serve_visible` / `patient_self_serve_hidden_at`, `hard_deleted_at`. |
+| `archival_history` | `057` | One deleted file: `artifact_id`, `session_id`, `artifact_kind`, `storage_uri`, `bytes`, `deleted_at`, `deletion_reason`, `policy_id`. Append only. |
+| `consultation_transcripts` | `061` | Transcripts made by the old pipeline. No new rows while transcription is off (`bvr-05`). Rows that exist are left where they are, and have no deletion path (BR-2). |
+| `consultation_recording_audit` | `064`, widened by `196`, `197`, `296`, `298` | The recording ledger: `session_id` (cascades), `action` (enum `recording_audit_action`), `action_by` (no foreign key), `action_by_role`, `reason` (preset tokens, not clinician text, from `rec-13`), `metadata`, `correlation_id`, `created_at`. Append only. |
+| `recording_access_audit` | `065`, `069` | One play or refusal of a recording or transcript: `session_id` (cascades), `artifact_ref`, `artifact_kind`, `accessed_by`, `accessed_by_role`, `metadata`, `correlation_id`. |
+| `video_escalation_audit` | `070`, `072`, `073`, `197` | A doctor's request to save video and the patient's answer: `doctor_id`, `reason` (5–200 chars), `preset_reason_code`, `patient_response` (`allow`, `decline`, `timeout`), `responded_at`. Saving video is off; no video is saved (BR-1). |
+| `video_otp_window` | `070` | When a patient last passed an SMS code for video replay: `patient_id` (key), `last_otp_verified_at`, `last_otp_verified_via`. |
+| `video_replay_otp_attempts` | `074` | A video-replay SMS code: `patient_id`, `code_hash`, `salt`, `expires_at`, `attempt_count` (0–5), `consumed_at`. |
+| `doctor_recording_attestation` | `210` | A doctor's accept of a recording attestation version: `doctor_id` (cascades with the auth user), `policy_version`, `accepted_at`. Unique per doctor and version. |
+
+## Consult voice (browser recording)
+
+Migrations `296` and `298`, applied by the owner on 6 Dec 2026. Recording stays off until launch (`RECORDING_MODE=off`).
+
+### `consult_voice_captures` (migration 296)
+
+One row per consult session, keyed by a unique `session_id` that references `consultation_sessions` and is removed with it. No row means nothing was captured. Old sessions have no row and need none.
+
+**`state`:**
+- `declined`: the patient said no.
+- `not_captured`: yes, but nothing captured yet or at all; also a withdrawal before any capture.
+- `capturing`
+- `awaiting_choice`: the consult ended and the file is held until `choice_locks_at`.
+- `kept`
+- `pending_deletion`: not kept after the lock, or the patient withdrew; the clean-up job deletes the file.
+- `deleted`
+
+**The patient's answer for this consult:**
+- `patient_answer`: `yes`, `no`, or `withdrawn` (a yes changed to no during the call).
+- `answered_at`, and `answered_by` (`patient` or `guardian`).
+- `notice_version`: a date stamp.
+- `notice_language`: a language code.
+- `attestation_version`: the doctor's attestation version in force, or null.
+- `withdrawn_at`
+
+**The capture:** `capture_started_at`, `capture_ended_at`, `duration_seconds`, `bytes`, `has_gaps`, `gap_seconds`.
+
+**The doctor's choice:**
+- `keep`: false by default.
+- `choice_by`: the doctor's id, with no foreign key, like the audit ledger.
+- `choice_at`
+- `choice_locks_at`: 24 hours after the consult ends.
+
+**Deletion:** `deleted_at`, and `deleted_reason` (`not_kept` or `patient_withdrew`).
+
+**Rules the checks enforce:**
+- `capturing`, `awaiting_choice` and `kept` need a yes.
+- `declined` needs a no.
+- `kept` needs `keep = true`.
+- `deleted` needs a time and a reason that fits the facts.
+- A withdrawal has a time.
+
+The row holds no path, no name, and no free text. The file is listed in `recording_artifact_index` with `artifact_kind = 'consult_voice'`. The service role writes. A doctor can select the rows for their own consults.
+
+**Ledger:** `consultation_recording_audit` gains eight actions:
+- `voice_patient_answered`
+- `voice_patient_answer_changed`
+- `voice_capture_started`
+- `voice_capture_stopped`
+- `voice_keep_choice_made`
+- `voice_keep_choice_changed`
+- `voice_deleted_not_kept`
+- `voice_deleted_patient_withdrew`
+
+Pause and resume keep `recording_paused` and `recording_resumed`.
+
+**File store:** private bucket `consult-voice`, holding audio only, with a 100 MB cap per object. The first folder is the session id. There is no storage policy; only the server reads or writes.
+
+### `consult_voice_captures`: retention and erasure (migration 298)
+
+Migration `298`, browser-recording bvr-18. Applied by the owner on 6 Dec 2026, after `296`.
+
+**New columns:**
+- `erasure_requested_at` and `erasure_request_source` (`patient_request` or `account_deletion`): a patient's request to erase the kept recording. Both set or both null. Only on a record that has or had a file: `awaiting_choice`, `kept`, `pending_deletion` or `deleted`. A request does not delete anything; an operator does (runbook §10.3).
+- `erasure_hold_at` and `erasure_hold_reason` (`complaint` or `claim`): a hold set by an operator. Both set or both null. Only on a `kept` record, so a held record can never become `deleted`. A hold stops both the erasure and the end-of-retention delete.
+
+**`deleted_reason` gains two values, for kept records only:**
+- `retention_expired`: needs a yes and `keep = true`. Set by the archival job at the end of retention.
+- `patient_erasure`: needs a yes, `keep = true` and an erasure request on file. Set by an operator.
+
+`not_kept` and `patient_withdrew` keep their 296 rules. A kept record still cannot be `pending_deletion`, so the 24-hour clean-up never reaches a kept file.
+
+Index: `idx_consult_voice_captures_erasure_requested` on `erasure_requested_at` where a request is set.
+
+**Ledger:** `consultation_recording_audit` gains five actions:
+- `voice_deleted_retention`
+- `voice_deleted_patient_erasure`
+- `voice_erasure_requested`
+- `voice_erasure_hold_set`
+- `voice_erasure_hold_cleared`
+
+An operator's row has `action_by_role = 'support_staff'`; `metadata.by` is `admin` (with the admin's id in `action_by`) or `ops` (the shared secret, system id). `metadata.request_ref` is the grievance ticket reference. No free text.
+
+When a kept file is deleted, `archival_history` gets a row per index entry (`deletion_reason` `retention_expired_…_provider=supabase_storage` with the `policy_id`, or `consult_voice_patient_erasure_provider=supabase_storage`), and `recording_artifact_index.hard_deleted_at` is stamped.
 
 ---
 

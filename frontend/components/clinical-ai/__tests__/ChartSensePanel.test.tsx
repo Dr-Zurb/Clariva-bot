@@ -70,7 +70,7 @@ describe("visit chat", () => {
     render(<ChartSensePanel />);
     expect(screen.getByText("What should I write on this visit?")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "The usual for …" }));
-    expect(screen.getByRole("textbox", { name: "Message Halo Sense" })).toHaveValue("The usual for ");
+    expect(screen.getByRole("textbox", { name: "Message AxoAid" })).toHaveValue("The usual for ");
     expect(askChartSense).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Same as last time" }).textContent).not.toMatch(/\d|mg|cbc|metformin/i);
     stop();
@@ -85,15 +85,15 @@ describe("visit chat", () => {
     );
     const stop = allow();
     render(<ChartSensePanel />);
-    const box = screen.getByRole("textbox", { name: "Message Halo Sense" });
+    const box = screen.getByRole("textbox", { name: "Message AxoAid" });
     fireEvent.change(box, { target: { value: "hey" } });
     fireEvent.keyDown(box, { key: "Enter" });
-    expect(await screen.findByRole("status", { name: "Halo Sense is thinking" })).toBeInTheDocument();
+    expect(await screen.findByRole("status", { name: "AxoAid is thinking" })).toBeInTheDocument();
     expect(box).toBeEnabled();
     expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
     release({ kind: "text", text: "Hi. Tell me what to write on this visit." });
     expect(await screen.findByText("Hi. Tell me what to write on this visit.")).toBeInTheDocument();
-    expect(screen.queryByRole("status", { name: "Halo Sense is thinking" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "AxoAid is thinking" })).not.toBeInTheDocument();
     stop();
   });
 
@@ -104,7 +104,7 @@ describe("visit chat", () => {
     });
     const stop = allow();
     render(<ChartSensePanel />);
-    const box = screen.getByRole("textbox", { name: "Message Halo Sense" });
+    const box = screen.getByRole("textbox", { name: "Message AxoAid" });
     fireEvent.change(box, { target: { value: "thanks" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByText("Didn't send")).toBeInTheDocument();
@@ -119,7 +119,7 @@ describe("visit chat", () => {
   it("says why the box is disabled", () => {
     const stop = allow(false);
     render(<ChartSensePanel />);
-    expect(screen.getByRole("textbox", { name: "Message Halo Sense" })).toHaveAttribute(
+    expect(screen.getByRole("textbox", { name: "Message AxoAid" })).toHaveAttribute(
       "placeholder",
       "Agree to clinical AI before asking on a visit.",
     );
@@ -134,7 +134,7 @@ describe("visit chat", () => {
         <ChartSensePanel />
       </div>,
     );
-    const boxes = screen.getAllByRole("textbox", { name: "Message Halo Sense" });
+    const boxes = screen.getAllByRole("textbox", { name: "Message AxoAid" });
     fireEvent.change(boxes[0], { target: { value: "hey" } });
     fireEvent.click(screen.getAllByRole("button", { name: "Send" })[0]);
     await waitFor(() => expect(screen.getAllByText("hey")).toHaveLength(2));
@@ -147,7 +147,7 @@ describe("visit chat", () => {
     const stop = allow();
     render(<ChartSensePanel />);
     const thread = screen.getByTestId("chart-sense-thread");
-    const box = screen.getByRole("textbox", { name: "Message Halo Sense" });
+    const box = screen.getByRole("textbox", { name: "Message AxoAid" });
     expect(thread.contains(box)).toBe(false);
     expect(thread.querySelector("[aria-label='Suggestions']")?.className).toContain("flex-wrap");
     stop();
@@ -164,13 +164,13 @@ describe("visit chat", () => {
     });
     const stop = allow();
     render(<ChartSensePanel />);
-    fireEvent.change(screen.getByRole("textbox", { name: "Message Halo Sense" }), { target: { value: "fever 3 days" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Message AxoAid" }), { target: { value: "fever 3 days" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(await screen.findByRole("status", { name: "Halo Sense is thinking" })).toBeInTheDocument();
+    expect(await screen.findByRole("status", { name: "AxoAid is thinking" })).toBeInTheDocument();
     emit({ event: "text", text: "Fever for 3 days. " });
     expect(await screen.findByText(/Fever for 3 days/)).toBeInTheDocument();
     expect(screen.queryByTestId("chart-change-card")).not.toBeInTheDocument();
-    expect(screen.queryByRole("status", { name: "Halo Sense is thinking" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "AxoAid is thinking" })).not.toBeInTheDocument();
     emit({
       event: "reply",
       reply: {
@@ -195,7 +195,7 @@ describe("visit chat", () => {
     });
     const stop = allow();
     render(<ChartSensePanel />);
-    fireEvent.change(screen.getByRole("textbox", { name: "Message Halo Sense" }), { target: { value: "hey" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Message AxoAid" }), { target: { value: "hey" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByText("Hi.")).toBeInTheDocument();
     expect(screen.queryByTestId("chart-asks-left")).not.toBeInTheDocument();
@@ -211,7 +211,7 @@ describe("visit chat", () => {
     });
     const stop = allow();
     render(<ChartSensePanel />);
-    fireEvent.change(screen.getByRole("textbox", { name: "Message Halo Sense" }), { target: { value: "fever 3 days" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Message AxoAid" }), { target: { value: "fever 3 days" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByText(/Fever for 3 days/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
@@ -230,7 +230,7 @@ describe("visit chat", () => {
     });
     const stop = allow();
     render(<ChartSensePanel />);
-    fireEvent.change(screen.getByRole("textbox", { name: "Message Halo Sense" }), { target: { value: "what have I written so far?" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Message AxoAid" }), { target: { value: "what have I written so far?" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByText("So far: fever, 3 days.")).toBeInTheDocument();
     expect(screen.queryByTestId("chart-change-card")).not.toBeInTheDocument();
@@ -246,7 +246,7 @@ describe("visit chat", () => {
     });
     const stop = allow();
     render(<ChartSensePanel />);
-    fireEvent.change(screen.getByRole("textbox", { name: "Message Halo Sense" }), { target: { value: "undo that" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Message AxoAid" }), { target: { value: "undo that" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByText("Nothing to undo.")).toBeInTheDocument();
     expect(screen.queryByTestId("chart-change-card")).not.toBeInTheDocument();
@@ -257,7 +257,7 @@ describe("visit chat", () => {
     vi.mocked(askChartSense).mockResolvedValueOnce({ kind: "text", text: "<b>nope</b>" });
     const stop = allow();
     const view = render(<ChartSensePanel />);
-    fireEvent.change(screen.getByRole("textbox", { name: "Message Halo Sense" }), { target: { value: "hey" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Message AxoAid" }), { target: { value: "hey" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByText("<b>nope</b>")).toBeInTheDocument();
     expect(view.container.querySelector("b")).toBeNull();
@@ -300,7 +300,7 @@ describe("visit chat", () => {
       turnType: "undo",
     });
     render(<ChartSensePanel />);
-    fireEvent.change(screen.getByRole("textbox", { name: "Message Halo Sense" }), { target: { value: "undo that" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Message AxoAid" }), { target: { value: "undo that" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByText("Undid that.")).toBeInTheDocument();
     expect(screen.queryByText("Nothing to undo.")).not.toBeInTheDocument();

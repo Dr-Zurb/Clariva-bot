@@ -56,7 +56,7 @@ export function ChartChangeList({ sections }: { sections: ChartSection[] }): JSX
     <section aria-labelledby={headingId} className="mb-3 rounded-md border border-amber-200 bg-amber-50 p-2 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <h4 id={headingId} className="font-medium text-amber-950">
-          Halo Sense
+          AxoAid
         </h4>
         {pending.length > 0 ? (
           <>

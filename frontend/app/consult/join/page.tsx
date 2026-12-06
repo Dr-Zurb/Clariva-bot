@@ -37,6 +37,7 @@ import {
   postLobbyHeartbeat,
   requestTextSessionToken,
   type GetConsultationTokenData,
+  type RecordingMode,
   type TextConsultTokenExchangeData,
 } from "@/lib/api";
 import type { PatientOpdSnapshot } from "@/types/opd-session";
@@ -66,6 +67,7 @@ import {
   resolveClinicBranding,
 } from "@/lib/clinic/branding";
 import { ClinicalAiJoinNotice } from "@/components/clinical-ai/ClinicalAiJoinNotice";
+import { VoiceConsentQuestion } from "@/components/voice-capture/VoiceConsentQuestion";
 
 interface VideoData {
   accessToken: string;
@@ -110,6 +112,8 @@ function ConsultJoinContent() {
   const [videoData, setVideoData] = useState<VideoData | null>(null);
   const [companion, setCompanion] = useState<CompanionState | null>(null);
   const [lobbyScheduledAt, setLobbyScheduledAt] = useState<string | null>(null);
+  // browser-recording bvr-11: lets the waiting room ask the voice question.
+  const [lobbyRecordingMode, setLobbyRecordingMode] = useState<RecordingMode | null>(null);
   const [lobbySnapshot, setLobbySnapshot] = useState<PatientOpdSnapshot | null>(
     null
   );
@@ -536,6 +540,7 @@ function ConsultJoinContent() {
         if (data.status === "lobby") {
           arrivedViaLobbyRef.current = true;
           setLobbyScheduledAt(data.scheduledStartAt);
+          setLobbyRecordingMode(data.recordingMode ?? null);
           setStatus("lobby");
           void postLobbyHeartbeat(initialUrlToken).catch(() => undefined);
           return;
@@ -581,6 +586,11 @@ function ConsultJoinContent() {
       <>
         <LobbyReconnectNotice show={reconnecting} />
         <ClinicalAiJoinNotice token={initialUrlToken} capture="join" />
+        <VoiceConsentQuestion
+          sessionId={null}
+          consultToken={urlTokenRef.current || initialUrlToken || null}
+          lobbyRecordingMode={lobbyRecordingMode}
+        />
         <PatientVideoWaitingRoom
           scheduledStartAt={lobbyScheduledAt}
           deviceCheckDone={lobbyCheckDone}
@@ -665,6 +675,10 @@ function ConsultJoinContent() {
             counterpartyLabel={counterpartyLabel}
           />
           <ClinicalAiJoinNotice token={initialUrlToken} capture="join" />
+          <VoiceConsentQuestion
+            sessionId={videoData?.sessionId ?? null}
+            consultToken={urlTokenRef.current || initialUrlToken || null}
+          />
           <VideoConsultPreCall
             onContinue={handlePreCallContinue}
             onSkipMic={handlePreCallSkipMic}
@@ -746,6 +760,8 @@ function ConsultJoinContent() {
               : undefined
           }
           recordingToken={recordingToken}
+          // browser-recording bvr-11: the patient's voice mark and the change to no.
+          voiceConsultToken={urlTokenRef.current || undefined}
           /*
            * task-video-A7 — pre-call device choices. `null` for
            * either ID means "let Twilio pick the default";

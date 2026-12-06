@@ -31,7 +31,7 @@ import {
   COMMON_ALLERGEN_CATALOG,
   COMMON_ALLERGEN_QUICK_ADD,
   commonAllergenLabel,
-  filterCommonAllergenCatalog,
+  filterCommonAllergenOptions,
   resolveCommonAllergen,
 } from "@/lib/cockpit/common-allergens";
 import { useStableMedKey } from "@/lib/chart/use-stable-med-key";
@@ -486,7 +486,7 @@ export default function AllergiesSection({
                 testId="allergies-combobox"
                 placeholder="Search or enter allergen…"
                 catalogOptions={catalogOptions}
-                filterCatalog={filterCommonAllergenCatalog}
+                filterCatalog={filterCommonAllergenOptions}
                 resolveCatalog={resolveCommonAllergen}
                 customLabel={(text) => `Add "${text}" as allergen`}
                 focusRequest={focusCombobox}

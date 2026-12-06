@@ -21,10 +21,10 @@ export const HALO_SENSE_NOTE_COUNT = 20;
 export const HALO_SENSE_NOTE_PATIENT = 'A note cannot be about a patient. It was not saved.';
 export const HALO_SENSE_NOTE_HEALTH = "A note cannot be about anyone's health. It was not saved.";
 export const HALO_SENSE_NOTE_PRIVATE = 'That note names a person or a private detail. It was not saved.';
-export const HALO_SENSE_NOTE_CAP = `Halo Sense can keep ${HALO_SENSE_NOTE_COUNT} notes. Delete one to add another.`;
+export const HALO_SENSE_NOTE_CAP = `AxoAid can keep ${HALO_SENSE_NOTE_COUNT} notes. Delete one to add another.`;
 export const HALO_SENSE_NOTE_DUPLICATE = 'You already have that note.';
 export const HALO_SENSE_NOTE_MISSING = 'That note is not here.';
-export const HALO_SENSE_NOTE_OFF = 'Halo Sense is off.';
+export const HALO_SENSE_NOTE_OFF = 'AxoAid is off.';
 export const HALO_SENSE_NOTE_AGREE = 'Agree before saving a note.';
 
 const PATIENT_NOTE =

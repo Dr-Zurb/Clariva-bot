@@ -404,7 +404,7 @@ function labelFor(id: string): string {
     plan: "Plan",
     subjective: "Subjective",
     objective: "Objective",
-    "halo-sense": "Halo Sense",
+    "halo-sense": "AxoAid",
   };
   return map[id] ?? id;
 }

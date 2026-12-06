@@ -15,7 +15,7 @@ export const STORY_NOT_YET = 'Not yet.';
 export const NO_PATIENT_STORY = 'A patient story stays off the post. Here is a general version.';
 export const POST_NO_HOOK = 'A post has a caption. A hook is for a Reel.';
 export const DRAFT_TOO_LONG = 'That draft is too long to insert.';
-export const NO_DRAFT = 'Halo Sense could not write that.';
+export const NO_DRAFT = 'AxoAid could not write that.';
 
 const CLINICAL =
   /\b(diagnos\w*|dose|dosing|what medicine|which medicine|what drug|which drug|treatment plan)\b/i;
@@ -25,7 +25,7 @@ const FACT =
   /\b(is caused by|are caused by|causes|can cause|leads to|symptoms include|is a (?:hormone |medical )?condition|means that)\b/i;
 
 export function claimRefusal(label: string): string {
-  return `Halo Sense will not write a ${label}. Here is a caption without that claim.`;
+  return `AxoAid will not write a ${label}. Here is a caption without that claim.`;
 }
 
 function field(summary: string, label: string): string {
@@ -176,8 +176,8 @@ export const writingSkill: LioraSkill = {
     if (why) {
       const own = ownClaim(`${hook}\n${draft}`, profile);
       const text = own
-        ? `Halo Sense will not write "${own}". That is on your will-not-claim list.`
-        : `Halo Sense will not write a ${why}.`;
+        ? `AxoAid will not write "${own}". That is on your will-not-claim list.`
+        : `AxoAid will not write a ${why}.`;
       return offer({ kind: 'text', text });
     }
     if (!draft || draft.length > CAPTION_LIMIT) {

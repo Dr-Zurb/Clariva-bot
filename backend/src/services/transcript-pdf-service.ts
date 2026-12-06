@@ -322,7 +322,13 @@ function mapReplayErrorToTranscriptError(
         'session_not_ended',
         'Transcript artifact unavailable.',
       );
+    // browser-recording bvr-16: the voice_* codes are raised only
+    // after the shared policy checks, so never seen here; mapped defensively.
     case 'no_video_artifact':
+    case 'voice_not_kept':
+    case 'voice_choice_open':
+    case 'voice_keep_open':
+    case 'voice_deleted':
       // Plan 08 Task 44 added this code for the mintReplayUrl video
       // branch. Transcript export never runs the video branch, so if
       // we ever see it here it's a policy-layer bug — map defensively

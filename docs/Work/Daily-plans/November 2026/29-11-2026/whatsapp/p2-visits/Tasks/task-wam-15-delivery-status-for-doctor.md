@@ -66,6 +66,8 @@ Show the doctor what reached the patient for a visit: each message's moment, cha
 
 ## 📝 Notes
 
+- **2026-12-01 — placement fixed.** The first build (`f1602c6d`) put the block above the cockpit in `app/dashboard/appointments/[id]/page.tsx`. The cockpit owns the full page height, so every pane was squeezed, and the server page waited on the messages read. It also showed raw codes (`starting_now · skipped`). The block now lives in the cockpit ribbon as a **Messages** button beside Past visits (`components/patient-profile/PatientMessagesControl.tsx`). The button names failed sends ("· 2 failed"). The popover shows one group per moment with plain labels ("SMS **Failed**", "Email not sent (no email)") and the WhatsApp opt-in state. It loads client-side and has loading, empty, and error-with-retry states. Tests: `PatientMessagesControl.test.tsx`. Not shown for walk-ins without a patient row, the same as the rest of the ribbon.
+
 ---
 
 **Last Updated:** 2026-11-29

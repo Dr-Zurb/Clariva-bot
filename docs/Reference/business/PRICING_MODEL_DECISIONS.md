@@ -54,6 +54,8 @@ aggregator" and "don't take a percentage" are the same decision wearing two hats
 
 > **3 Nov 2026 — not applied.** The launch no longer includes the message bot, so this sheet is under review. Cost rebuild, the leaned numbers, and what is still open: [`NOTE-2026-11-03-launch-repricing.md`](./NOTE-2026-11-03-launch-repricing.md). The website still shows the sheet below until that note is accepted.
 
+> **4 Dec 2026 — not applied.** The owner chose flat plans as the working sheet: Clinic ₹1,499 and Creator ₹2,499 a month, no charge per consult, add-ons sold inside the app. It changes locked rules 5, 7, and 8 and reopens three entries in Ruled out. It replaces the 3 Nov lean. [`NOTE-2026-12-04-flat-plans-repricing.md`](./NOTE-2026-12-04-flat-plans-repricing.md). The website still shows the sheet below until the owner says apply.
+
 > Structure locked 2026-08-20 after surviving attack from both directions — "the cap limits our earnings"
 > (19 Aug) and "why have a cap at all" (20 Aug). **Levels moved 2026-08-21** — the ₹99 meter was
 > regressive at the exact volume the cap promised to protect (see Ruled out). The **levels** remain a
@@ -905,6 +907,8 @@ measures AI). FX locked at **₹95.5 / USD** (August 2026 average; earlier figur
 
 ### Today's stack — ₹36.46 (6 min, 2 participants, 50/50 English/Hindi)
 
+> **6 Dec 2026 ([browser-recording plan](../../Work/Product%20plans/browser-recording/v1.md)):** the recording, composition, storage and transcription lines below describe the old Twilio path. In code (not yet deployed), Twilio records nothing and transcription is off by default (`bvr-04`, `bvr-05`). Consult voice is now saved in the doctor's browser, only with the patient's yes, and kept only when the doctor ticks keep. It is free, with no meter (BR-11), and costs our file storage only; `bvr-03` measures the size. Transcripts and AI notes from a recording are not offered (BR-2). The figures below are kept as the record of August.
+
 Researched 2026-08-31 against current vendor rate cards. Two omissions in the earlier ₹25.70
 figure, both in the same direction:
 
@@ -1157,7 +1161,7 @@ row in a table.)*
 |---|---|---|
 | 1 | Is AI cost really ₹15 today / ₹0.90 after Luna? | Query `audit_logs` where `action = 'ai_classification'` — `logAIClassification` already writes model + tokens from 7 services. **→ Gate 3.** Also measure cost per *unconverted DM*: an account with 1,000 DMs and 20 bookings carries real un-metered AI cost the base must absorb. |
 | 2 | Average consult duration | **Partly answered externally** — Indian benchmarks put it at ~6 min, not 15 (see Volume and duration). Still measure our own: derm variance is wide (SD 27 min) and derm is our core segment. |
-| 3 | Do we compose recordings? | **Yes, in code** — `registerFinalisedComposition` on every voice/video consult. Confirm the meter is firing on the Twilio invoice. The pick is to stop; that is a design decision against shipped governance, not a config flip. |
+| 3 | Do we compose recordings? | **Yes, in code** — `registerFinalisedComposition` on every voice/video consult. Confirm the meter is firing on the Twilio invoice. The pick is to stop; that is a design decision against shipped governance, not a config flip. *6 Dec 2026:* moot for new consults. In code, Twilio records nothing (`bvr-04`); the hook goes off in `bvr-07` §2. |
 | 4 | ~~Free follow-ups~~ | **Resolved 2026-08-22 — full ₹49 on every completed consult, whatever the doctor charged.** We do not mirror `followup_policy`; doing so would make our revenue a function of their fee config, and `free` + 100 follow-ups + a 3,650-day window is a valid setting. The 20 included consults and the cap already absorb the fairness concern at both ends. See "Follow-ups bill at full rate". |
 | 5 | ~~Founding-doctor concession~~ | **Resolved 2026-08-20** — Founding ten: base waived 3 months, meter + cap apply, price locked 12 months, traded for a case study + two warm intros. Never for nothing. |
 | 6 | Non-payment behaviour | Leaning: existing appointments keep working, new bookings pause, doctor notified. Must be in [`PILOT_AGREEMENT.md`](./PILOT_AGREEMENT.md) before anyone signs. |
@@ -1172,7 +1176,7 @@ row in a table.)*
 | 15 | ~~Where does the DM-only plan sit?~~ | **Dissolved 2026-08-20** — one plan, one rate; the text-vs-video cost gap closed to ~₹2, removing the reason for a separate plan. |
 | 16 | Razorpay Partner Program vs paste-your-keys | Partner APIs can pre-create sub-merchant accounts and (possibly) pay us a volume commission — the thing that felt like a favour to Razorpay can be a small revenue line. Confirm onboarding UX, KYC time, and whether refund scope rides along (pairs with Q8). Launch fallback: doctor pastes keys, or we sit through signup on the founding-ten call. |
 | 17 | Custom-plan outreach trigger | Current rule: sustain 300+ for two months, then we reach out. Under ₹49 the cap binds at ~255, so that call lands ~45 consults after they first hit the ceiling. Decide before the first such doctor: keep 300 and frame as a 500-fair-use heads-up (no quote unless they ask), or nudge the trigger to sustained ~400 so they get a few capped months first. |
-| 18 | Does LiveKit Ship ($50) satisfy our DPDP / recording posture, or do we need Scale ($500) for SOC 2 / BAA? | Counsel + LiveKit plan sheet. Same question exists on Twilio today (Security / Enterprise). Can erase part of the video saving. |
+| 18 | Does LiveKit Ship ($50) satisfy our DPDP / recording posture, or do we need Scale ($500) for SOC 2 / BAA? | Counsel + LiveKit plan sheet. Same question exists on Twilio today (Security / Enterprise). Can erase part of the video saving. *6 Dec 2026:* the call provider no longer records; consult voice is saved in our own storage (browser-recording BR-1). |
 | 19 | WhatsApp service-message billing from 1 Oct 2026 | Confirm the India utility rate still ₹0.115 and whether in-window utility templates stay free until that date. Instrument conversation-start channel (Click-to-WhatsApp vs cold template) before October. |
 | 20 | Billable modality from session, not label | If `consultation_type` is `in_clinic` but a video/voice/text session existed, the row must meter. **Precondition of the first clinic doctor who enables teleconsult hours** (they are mixed-modality by construction). `usage-ledger-service.ts` already normalises `in_clinic`/`in_person` to `in_person` — a labelled in-clinic video session would silently drop. See [`plan-teleconsult-hours.md`](../../Work/Product%20plans/plan-teleconsult-hours.md). |
 | 21 | Same-episode messaging window | A clinical reply inside an already-billed visit is free. `SAME_ENCOUNTER_MAX_SECONDS` (120s) is a reconnect rule, not a two-day follow-up. Pick a care-episode window and put it on the pricing page before invoice one. |

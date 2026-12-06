@@ -30,6 +30,7 @@ import {
 } from '../services/slot-selection-service';
 import { getSupabaseAdminClient } from '../config/database';
 import { getDoctorSettings } from '../services/doctor-settings-service';
+import { getRecordingMode } from '../services/recording-mode';
 import { resolveSessionDayMode } from '../services/opd/opd-mode-service';
 import { getConversationState } from '../services/conversation-service';
 import { ConflictError } from '../utils/errors';
@@ -187,6 +188,9 @@ export const getSlotPageInfoHandler = asyncHandler(async (req: Request, res: Res
         ...(bookingBlockedReason ? { bookingBlockedReason } : {}),
         ...(serviceCatalog ? { serviceCatalog } : {}),
         ...(Object.keys(bookingHints).length > 0 ? bookingHints : {}),
+        // browser-recording bvr-04: the booking page shows the recording
+        // line only when consults are recorded.
+        recordingMode: getRecordingMode(),
       },
       req
     )
@@ -310,7 +314,8 @@ export const getPublicClinicPageInfoHandler = asyncHandler(async (req: Request, 
     slug: firstQueryString(query, 'slug'),
   });
   const data = await getPublicClinicPageInfo(slug, correlationId);
-  res.status(200).json(successResponse(data, req));
+  // browser-recording bvr-04: see getSlotPageInfoHandler.
+  res.status(200).json(successResponse({ ...data, recordingMode: getRecordingMode() }, req));
 });
 
 /**

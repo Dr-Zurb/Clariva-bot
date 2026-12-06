@@ -415,7 +415,7 @@ describe("HaloSensePanel", () => {
     expect(wider.className).toContain("hidden");
     expect(wider.className).toContain("lg:inline-flex");
     fireEvent.click(wider);
-    expect(screen.getByRole("dialog", { name: "Halo Sense" })).toHaveClass("lg:w-[36rem]");
+    expect(screen.getByRole("dialog", { name: "AxoAid" })).toHaveClass("lg:w-[36rem]");
     expect(window.localStorage.getItem("clariva.halo-sense.width")).toBe("wide");
     view.unmount();
     render(
@@ -431,7 +431,7 @@ describe("HaloSensePanel", () => {
       />,
     );
     await screen.findByRole("textbox", { name: /Message/ });
-    expect(screen.getByRole("dialog", { name: "Halo Sense" })).toHaveClass("lg:w-[36rem]");
+    expect(screen.getByRole("dialog", { name: "AxoAid" })).toHaveClass("lg:w-[36rem]");
     expect(screen.getByRole("button", { name: "Usual width" })).toBeInTheDocument();
     const stored = Array.from({ length: window.localStorage.length }, (_, index) => {
       const key = window.localStorage.key(index) ?? "";

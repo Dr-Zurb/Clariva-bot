@@ -50,6 +50,13 @@ describe("buildGoLiveChecklist", () => {
     expect(steps[0]?.done).toBe(false);
   });
 
+  // browser-recording bvr-06
+  it("leaves out the recording terms step when consults are not recorded", () => {
+    const steps = buildGoLiveChecklist(incompleteSetup, "unverified", undefined, true);
+    expect(steps.map((s) => s.id)).not.toContain("recording_attestation");
+    expect(steps[0]?.id).toBe("verify");
+  });
+
   it("marks verify done only when status is verified", () => {
     expect(buildGoLiveChecklist(incompleteSetup, "verified")[0]?.done).toBe(
       true

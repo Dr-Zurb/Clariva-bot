@@ -85,11 +85,11 @@ export default function ConsultArtifactsPanel(
           land here in a follow-up; for v1 we surface just the transcript. */}
       <section className="rounded-lg border border-gray-200 bg-white p-4">
         <h3 className="text-sm font-semibold text-gray-900">
-          Transcript
+          Chat and files
         </h3>
         <p className="mt-1 text-xs text-gray-500">
-          A PDF containing the full chat, voice transcript, and attachments
-          from this consult. Every download is audited.
+          A PDF of the chat and files from this consult. Every download is
+          audited.
         </p>
         <div className="mt-3">
           <TranscriptDownloadButton

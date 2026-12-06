@@ -8,7 +8,10 @@
  * palette click, not a default.
  */
 
-import { COCKPIT_TAB_ORDER } from "@/lib/patient-profile/v3/cockpit-tabs";
+import {
+  COCKPIT_TAB_ORDER,
+  PRESCRIBE_TAB_ID,
+} from "@/lib/patient-profile/v3/cockpit-tabs";
 import { blankLayout, assertFlatLeafRegistry } from "@/lib/patient-profile/v3/blankLayout";
 import {
   LAYOUT_VERSION,
@@ -19,13 +22,21 @@ import {
 
 export type DefaultLayoutId = "consult" | "read" | "document" | "review";
 
-export interface DefaultLayoutEntry {
-  id: DefaultLayoutId;
+/** prescribe-pad (PP-9): the two built-in layouts of Prescribe mode. */
+export type PrescribeLayoutId = "prescribe-consult" | "prescribe-only";
+
+/** Any built-in layout, either mode. */
+export type BuiltInLayoutId = DefaultLayoutId | PrescribeLayoutId;
+
+export interface BuiltInLayoutEntry<Id extends BuiltInLayoutId = BuiltInLayoutId> {
+  id: Id;
   label: string;
   description: string;
   hotkey?: string;
   tree: PaneTreeNode;
 }
+
+export type DefaultLayoutEntry = BuiltInLayoutEntry<DefaultLayoutId>;
 
 /** In-clinic / full-registry first-open seed (Write). Tele-live passes `"consult"`. */
 export const DEFAULT_SEED_ID: DefaultLayoutId = "document";
@@ -163,15 +174,104 @@ export const DEFAULT_LAYOUTS: readonly DefaultLayoutEntry[] = [
   },
 ] as const;
 
-const TREE_BY_ID: Record<DefaultLayoutId, PaneTreeNode> = {
+/**
+ * prescribe-pad: the tabs of Prescribe mode — Consult, Prescribe, AxoAid
+ * (PP-2, PP-6). Never together with the SOAP tabs.
+ */
+export const PRESCRIBE_MODE_TAB_ORDER = [
+  "body",
+  PRESCRIBE_TAB_ID,
+  "halo-sense",
+] as const;
+
+/** Consult + Prescribe — Consult dock beside the page (tele first open). */
+function buildPrescribeConsultTree(): PaneTreeNode {
+  return {
+    id: "__root__",
+    sizePct: 100,
+    hidden: false,
+    direction: "horizontal",
+    children: [
+      visibleLeaf("body", 22),
+      visibleLeaf(PRESCRIBE_TAB_ID, 78),
+      hiddenLeaf("halo-sense"),
+    ],
+  };
+}
+
+/** Prescribe only — the page fills the screen (in-clinic first open). */
+function buildPrescribeOnlyTree(): PaneTreeNode {
+  return {
+    id: "__root__",
+    sizePct: 100,
+    hidden: false,
+    direction: "horizontal",
+    children: [
+      visibleLeaf(PRESCRIBE_TAB_ID, 100),
+      hiddenLeaf("body"),
+      hiddenLeaf("halo-sense"),
+    ],
+  };
+}
+
+const PRESCRIBE_CONSULT_TREE = buildPrescribeConsultTree();
+const PRESCRIBE_ONLY_TREE = buildPrescribeOnlyTree();
+
+/**
+ * PP-9 / PT-8: Prescribe mode's built-in layouts. They take the first two
+ * layout shortcuts; the other two do nothing in Prescribe mode.
+ */
+export const PRESCRIBE_LAYOUTS: readonly BuiltInLayoutEntry<PrescribeLayoutId>[] = [
+  {
+    id: "prescribe-consult",
+    label: "Consult + Rx pad",
+    description: "Consult beside the Rx pad.",
+    hotkey: "mod+shift+1",
+    tree: PRESCRIBE_CONSULT_TREE,
+  },
+  {
+    id: "prescribe-only",
+    label: "Rx pad only",
+    description: "The Rx pad fills the screen.",
+    hotkey: "mod+shift+2",
+    tree: PRESCRIBE_ONLY_TREE,
+  },
+] as const;
+
+const TREE_BY_ID: Record<BuiltInLayoutId, PaneTreeNode> = {
   consult: CONSULT_TREE,
   read: READ_TREE,
   document: DOCUMENT_TREE,
   review: REVIEW_TREE,
+  "prescribe-consult": PRESCRIBE_CONSULT_TREE,
+  "prescribe-only": PRESCRIBE_ONLY_TREE,
 };
 
-export function getDefaultLayoutTree(id: DefaultLayoutId): PaneTreeNode {
+export function getDefaultLayoutTree(id: BuiltInLayoutId): PaneTreeNode {
   return TREE_BY_ID[id];
+}
+
+function registryIs(panes: PaneDefinition[], ids: readonly string[]): boolean {
+  if (panes.length !== ids.length) return false;
+  const have = new Set(panes.map((p) => p.id));
+  return ids.every((id) => have.has(id));
+}
+
+/** prescribe-pad: true when the registry is exactly Prescribe mode's tabs. */
+export function isPrescribeModeRegistry(panes: PaneDefinition[]): boolean {
+  return registryIs(panes, PRESCRIBE_MODE_TAB_ORDER);
+}
+
+/**
+ * The built-in layouts for this tab set: the four SOAP layouts for the full
+ * registry, the two Prescribe layouts in Prescribe mode, none for walk-ins.
+ */
+export function builtInLayoutsForPanes(
+  panes: PaneDefinition[],
+): readonly BuiltInLayoutEntry[] {
+  if (isFullEightPaneRegistry(panes)) return DEFAULT_LAYOUTS;
+  if (isPrescribeModeRegistry(panes)) return PRESCRIBE_LAYOUTS;
+  return [];
 }
 
 /**
@@ -180,9 +280,7 @@ export function getDefaultLayoutTree(id: DefaultLayoutId): PaneTreeNode {
  * count tracks `COCKPIT_TAB_ORDER` (six after the Halo Sense pane).
  */
 export function isFullEightPaneRegistry(panes: PaneDefinition[]): boolean {
-  if (panes.length !== ALL_PANE_IDS.length) return false;
-  const ids = new Set(panes.map((p) => p.id));
-  return ALL_PANE_IDS.every((id) => ids.has(id));
+  return registryIs(panes, ALL_PANE_IDS);
 }
 
 /**
@@ -199,6 +297,16 @@ export function resolveSeedLayout(
     return {
       version: LAYOUT_VERSION,
       paneTree: getDefaultLayoutTree(seedId),
+    };
+  }
+  if (isPrescribeModeRegistry(panes)) {
+    // prescribe-pad: a voice, video or text consult (tele seed) opens on
+    // Consult + Prescribe; any other visit on Prescribe only.
+    return {
+      version: LAYOUT_VERSION,
+      paneTree: getDefaultLayoutTree(
+        seedId === TELE_LIVE_SEED_ID ? "prescribe-consult" : "prescribe-only",
+      ),
     };
   }
   return blankLayout(panes);

@@ -14,7 +14,7 @@ import {
 import { ServiceUnavailableError } from '../../utils/errors';
 import type { LioraModelCall } from './rules';
 
-const VISIT_UNAVAILABLE = 'Halo Sense is not available right now.';
+const VISIT_UNAVAILABLE = 'AxoAid is not available right now.';
 
 export interface VisitStreamModelResult {
   text: string;

@@ -28,7 +28,8 @@
  * @see docs/Work/Daily-plans/April 2026/19-04-2026/Tasks/task-48-modality-transition-executor.md
  */
 
-import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
+import { env } from '../../../src/config/env';
 import type { SessionRecord } from '../../../src/types/consultation-session';
 
 // ---------------------------------------------------------------------------
@@ -448,6 +449,66 @@ describe('video → text', () => {
     expect(r.newProviderSessionId).toBeNull();
     expect(r.newProvider).toBe('supabase_realtime');
     expect(r.recordingSegmentRef?.kind).toBe('video_ended');
+  });
+});
+
+// ============================================================================
+// browser-recording bvr-04 — RECORDING_MODE=off (the default)
+// ============================================================================
+
+describe('with RECORDING_MODE=off', () => {
+  const mutableEnv = env as unknown as { RECORDING_MODE: string };
+  beforeEach(() => {
+    mutableEnv.RECORDING_MODE = 'off';
+  });
+  afterEach(() => {
+    mutableEnv.RECORDING_MODE = 'twilio';
+  });
+
+  it('voice → video flips no recording rule and returns no recording pointer', async () => {
+    const r = await executeModalityTransition({
+      session: makeSession({ modality: 'voice' }),
+      toModality: 'video',
+      correlationId: 'corr-off-vv',
+    });
+    expect(mockEscalateToFullVideoRecording).not.toHaveBeenCalled();
+    expect(r.newProviderSessionId).toBe(SID_EXISTING);
+    expect(r.recordingSegmentRef).toBeUndefined();
+    expect(r.recordingArtifactRef).toBeUndefined();
+  });
+
+  it('video → voice reverts no recording rule', async () => {
+    const r = await executeModalityTransition({
+      session: makeSession({ modality: 'video' }),
+      toModality: 'voice',
+      correlationId: 'corr-off-vvo',
+    });
+    expect(mockRevertToAudioOnlyRecording).not.toHaveBeenCalled();
+    expect(r.recordingSegmentRef).toBeUndefined();
+  });
+
+  it('video → text reverts nothing and still ends the room', async () => {
+    const r = await executeModalityTransition({
+      session: makeSession({ modality: 'video' }),
+      toModality: 'text',
+      correlationId: 'corr-off-vt',
+    });
+    expect(mockRevertToAudioOnlyRecording).not.toHaveBeenCalled();
+    expect(mockVideoEndSession).toHaveBeenCalledTimes(1);
+    expect(r.newProviderSessionId).toBeNull();
+    expect(r.recordingArtifactRef).toBeUndefined();
+  });
+
+  it('text → voice and text → video return no recording pointer', async () => {
+    for (const toModality of ['voice', 'video'] as const) {
+      const r = await executeModalityTransition({
+        session: makeSession({ modality: 'text', providerSessionId: undefined }),
+        toModality,
+        correlationId: `corr-off-t${toModality}`,
+      });
+      expect(r.recordingSegmentRef).toBeUndefined();
+      expect(r.recordingArtifactRef).toBeUndefined();
+    }
   });
 });
 

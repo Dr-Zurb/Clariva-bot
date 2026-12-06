@@ -1,5 +1,5 @@
 /**
- * Shared Halo Sense chat pieces (cai-58).
+ * Shared AxoAid chat pieces (cai-58).
  */
 
 import { useState } from "react";
@@ -20,9 +20,9 @@ function BoxHarness({ onSend, disabled = false, reason = "" }: { onSend: () => v
   return (
     <HaloSenseMessageBox
       id="box"
-      label="Message Halo Sense"
+      label="Message AxoAid"
       value={value}
-      placeholder="Ask Halo Sense"
+      placeholder="Ask AxoAid"
       disabled={disabled}
       disabledReason={reason}
       onChange={setValue}
@@ -34,13 +34,13 @@ function BoxHarness({ onSend, disabled = false, reason = "" }: { onSend: () => v
 describe("shared chat pieces", () => {
   it("announces thinking and keeps the dots still unless motion is allowed", () => {
     render(<HaloSenseThinking />);
-    expect(screen.getByRole("status", { name: "Halo Sense is thinking" })).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "AxoAid is thinking" })).toBeInTheDocument();
     const dots = screen.getByRole("status").querySelectorAll("span");
     expect(dots).toHaveLength(3);
     for (const dot of dots) expect(dot.className).toContain("motion-safe:animate-bounce");
   });
 
-  it("names the doctor and Halo Sense for a screen reader", () => {
+  it("names the doctor and AxoAid for a screen reader", () => {
     render(
       <div>
         <HaloSenseDoctorBubble>
@@ -52,14 +52,14 @@ describe("shared chat pieces", () => {
       </div>,
     );
     expect(screen.getByText("You")).toBeInTheDocument();
-    expect(screen.getByText("Halo Sense")).toBeInTheDocument();
+    expect(screen.getByText("AxoAid")).toBeInTheDocument();
     expect(screen.getByText("Hi.")).toBeInTheDocument();
   });
 
   it("sends on Enter and keeps Shift+Enter in the box", () => {
     const onSend = vi.fn();
     render(<BoxHarness onSend={onSend} />);
-    const box = screen.getByRole("textbox", { name: "Message Halo Sense" });
+    const box = screen.getByRole("textbox", { name: "Message AxoAid" });
     fireEvent.keyDown(box, { key: "Enter", shiftKey: true });
     expect(onSend).not.toHaveBeenCalled();
     fireEvent.keyDown(box, { key: "Enter" });
@@ -68,7 +68,7 @@ describe("shared chat pieces", () => {
 
   it("shows a disabled reason in the box", () => {
     render(<BoxHarness onSend={vi.fn()} disabled reason="Clinical AI is off." />);
-    const box = screen.getByRole("textbox", { name: "Message Halo Sense" });
+    const box = screen.getByRole("textbox", { name: "Message AxoAid" });
     expect(box).toBeDisabled();
     expect(box).toHaveAttribute("placeholder", "Clinical AI is off.");
     expect(screen.getByText("Clinical AI is off.")).toBeInTheDocument();

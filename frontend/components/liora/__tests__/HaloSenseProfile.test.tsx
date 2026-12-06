@@ -164,7 +164,7 @@ describe("HaloSenseProfile", () => {
         new Promise((resolve, reject) => {
           setTimeout(() => {
             if (fail) {
-              reject(new Error("Halo Sense could not load notes."));
+              reject(new Error("AxoAid could not load notes."));
               return;
             }
             resolve({
@@ -177,7 +177,7 @@ describe("HaloSenseProfile", () => {
     expect(screen.getByText("Loading notes.")).toBeInTheDocument();
     expect(screen.queryByText("No notes yet.")).not.toBeInTheDocument();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Halo Sense could not load notes.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("AxoAid could not load notes.");
     expect(screen.queryByText("No notes yet.")).not.toBeInTheDocument();
 
     fail = false;

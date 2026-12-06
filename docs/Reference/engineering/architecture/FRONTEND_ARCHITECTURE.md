@@ -44,7 +44,7 @@ frontend/                    ← Next.js app (or equivalent root)
 ├── components/               ← Reusable UI
 │   ├── ui/                   ← Primitives (Button, Input, Card)
 │   ├── layout/               ← Header, Sidebar, Footer
-│   ├── liora/                ← Halo Sense side panel (doctor dashboard)
+│   ├── liora/                ← AxoAid side panel (doctor dashboard)
 │   └── domain/               ← App-specific (AppointmentCard, PatientHeader)
 ├── lib/                      ← Shared utilities and clients
 │   ├── supabase/             ← Supabase client (browser + server)

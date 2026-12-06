@@ -235,7 +235,7 @@ describe('halo sense notes', () => {
         },
         { store, enabled: true, now: () => NOW }
       )
-    ).rejects.toThrow('Agree before asking Halo Sense.');
+    ).rejects.toThrow('Agree before asking AxoAid.');
   });
 
   it('does not keep a refused line in the audit', async () => {

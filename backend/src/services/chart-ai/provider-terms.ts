@@ -29,7 +29,7 @@ export const CLINICAL_PROVIDER_TERMS: readonly ClinicalProviderTerm[] = [
   },
   {
     provider: 'groq',
-    usedFor: 'Consult transcripts',
+    usedFor: 'Consult transcripts. Switched off; no consult audio is sent.',
     retention: 'Not confirmed for clinical data.',
     training: 'Not confirmed for clinical data.',
     region: 'Not confirmed for clinical data.',

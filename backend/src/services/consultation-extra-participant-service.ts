@@ -73,6 +73,7 @@ import {
   mintScopedConsultationJwt,
 } from './supabase-jwt-mint';
 import { generateVideoAccessToken } from './video-session-twilio';
+import { getRecordingMode, type RecordingMode } from './recording-mode';
 
 // ============================================================================
 // Constants
@@ -146,6 +147,8 @@ export interface ExchangeInviteResult {
   twilioToken: string | null;
   /** The Twilio room name / SID the extra participant should `connect()` to. */
   roomName: string | null;
+  /** browser-recording bvr-11 (BR-17): the guest notice shows only for `browser`. */
+  recordingMode: RecordingMode;
 }
 
 export interface RevokeInviteOptions {
@@ -641,6 +644,7 @@ export async function exchangeInviteToken(
     jwtExpiresAt: minted.expiresAt.toISOString(),
     twilioToken,
     roomName: session.provider_session_id,
+    recordingMode: getRecordingMode(),
   };
 }
 

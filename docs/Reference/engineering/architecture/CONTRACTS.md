@@ -378,6 +378,7 @@ Response: X-Correlation-ID: 550e8400-e29b-41d4-a716-446655440000
 | `servicePickerLocked` | boolean | When true, `/book` should not let the patient pick a different service row (visit type fixed in chat). |
 | `bookingAllowed` | boolean | **ARM-10:** `false` when payment must not run until chat/staff gate clears (book mode only; reschedule is always `true`). |
 | `bookingBlockedReason` | `staff_review_pending` \| `service_selection_not_finalized` | Present when `bookingAllowed` is `false`. |
+| `recordingMode` | `off` \| `twilio` \| `browser` | Whether consults are recorded, and how (browser-recording `bvr-04`; `browser` added in `bvr-09`). Always present. `/book` shows the Twilio recording line for `twilio` and the browser voice notice for `browser` (added in `bvr-11`). |
 
 **Omitted** when staff review still blocks alignment (`pendingStaffServiceReview` without finalization), when `serviceSelectionFinalized` is not true, when `consultationType` is `in_clinic`, or when the suggested key is not in the token-scoped `serviceCatalog` (e.g. stale state after catalog edit).
 
@@ -400,6 +401,7 @@ Response: X-Correlation-ID: 550e8400-e29b-41d4-a716-446655440000
 | `serviceCatalog` | object | Same catalog shape as the token page, when the practice has an active catalog. |
 | `clinicAddress` | string | Work address, shown to patients as the clinic address. Omitted when blank. |
 | `specialty` | string | Practice specialty. Omitted when blank. |
+| `recordingMode` | `off` \| `twilio` \| `browser` | Whether consults are recorded, and how (browser-recording `bvr-04`; `browser` added in `bvr-09`). Always present. `/book` shows the Twilio recording line for `twilio` and the browser voice notice for `browser` (added in `bvr-11`). |
 
 No `conversationId`, patient id, name, phone, reason, or chat booking hints.
 
@@ -862,9 +864,9 @@ The header bell and the sidebar badges read this response. They poll every 30 se
 
 ---
 
-## Halo Sense
+## AxoAid
 
-Doctor only. `authenticateToken` refuses a desk login and an editor login. The server switch `LIORA_ENABLED` defaults off. When it is off, status says so and the other routes return 403 `Halo Sense is off.` Profile routes do not require the agreement. They do require the switch and a doctor login.
+Doctor only. `authenticateToken` refuses a desk login and an editor login. The server switch `LIORA_ENABLED` defaults off. When it is off, status says so and the other routes return 403 `AxoAid is off.` Profile routes do not require the agreement. They do require the switch and a doctor login.
 
 No route stores or logs the question or the answer.
 
@@ -876,7 +878,7 @@ No route stores or logs the question or the answer.
   "data": {
     "enabled": true,
     "agreed": false,
-    "agreementVersion": "2026-11-25",
+    "agreementVersion": "2026-11-29",
     "asksLeft": 50,
     "asksLimit": 50,
     "resetsAt": "2026-11-18T18:30:00.000Z",
@@ -885,14 +887,14 @@ No route stores or logs the question or the answer.
 }
 ```
 
-`resetsAt` is the next local midnight in the practice timezone, or null when she is off. `asksLeft` on this status is how many Today's Halo Sense asks remain. A visit reply's `asksLeft` is the visit allowance left, not this one.
+`resetsAt` is the next local midnight in the practice timezone, or null when she is off. `asksLeft` on this status is how many Today's AxoAid asks remain. A visit reply's `asksLeft` is the visit allowance left, not this one.
 
 ### `POST /api/v1/liora/agreement`
 
 Empty body. Records the current wording version.
 
 ```json
-{ "success": true, "data": { "agreed": true, "agreementVersion": "2026-11-25" } }
+{ "success": true, "data": { "agreed": true, "agreementVersion": "2026-11-29" } }
 ```
 
 ### `DELETE /api/v1/liora/agreement`
@@ -958,7 +960,7 @@ Deletes every note for this doctor. Agreement is not required. The profile stays
 
 The model receives the instructions first, then each earlier line as its own turn, then the question. Every line is masked, then redacted, before it is sent. The mask hides a person, a contact, a place smaller than the doctor's city, an exact date, and an ID. Age, sex, and the condition stay. When a rare-list condition is in the line, the age becomes a ten-year band and a place smaller than the doctor's city is dropped. The doctor's city stays. If the line named a smaller place, that place is replaced by the city.
 
-A one-patient page key other than the visit page `/dashboard/appointments/:id`, including an unknown key, returns 403 `Halo Sense is not on this page.` before the switch, the agreement, and the model. The visit page is the chart exception. It uses the clinical switch, the clinical agreement, and consent. It does not use `LIORA_ENABLED` or the Social agreement. A missing appointment or patient id returns 400 `Open a visit before asking.` Clinical AI off returns 403 `Clinical AI is off.` No current clinical agreement returns 403 `Agree to clinical AI before asking on a visit.` A withdrawal returns 403 `Clinical AI is paused for this patient.` Social pages still require `LIORA_ENABLED` and the Social agreement. No agreement, or an older wording version, returns 403 `Agree before asking Halo Sense.` Over Today's daily limit (`LIORA_DAILY_ASKS`, default 50) returns 429 `Halo Sense is done for today. Asks reset at {time}.` Over the visit allowance (`CLINICAL_AI_DAILY_ASKS`, default 400, provisional) returns 429 `Halo Sense has reached today's visit limit. It resets at {time}.` Either refusal sends nothing to the model and counts nothing. The two counters are separate. A model failure returns 503 `Halo Sense could not answer just now.` That ask is counted on the counter for the page that was asked. An ask that never reaches the model is not counted.
+A one-patient page key other than the visit page `/dashboard/appointments/:id`, including an unknown key, returns 403 `AxoAid is not on this page.` before the switch, the agreement, and the model. The visit page is the chart exception. It uses the clinical switch, the clinical agreement, and consent. It does not use `LIORA_ENABLED` or the Social agreement. A missing appointment or patient id returns 400 `Open a visit before asking.` Clinical AI off returns 403 `Clinical AI is off.` No current clinical agreement returns 403 `Agree to clinical AI before asking on a visit.` A withdrawal returns 403 `Clinical AI is paused for this patient.` Social pages still require `LIORA_ENABLED` and the Social agreement. No agreement, or an older wording version, returns 403 `Agree before asking AxoAid.` Over Today's daily limit (`LIORA_DAILY_ASKS`, default 50) returns 429 `AxoAid is done for today. Asks reset at {time}.` Over the visit allowance (`CLINICAL_AI_DAILY_ASKS`, default 400, provisional) returns 429 `AxoAid has reached today's visit limit. It resets at {time}.` Either refusal sends nothing to the model and counts nothing. The two counters are separate. A model failure returns 503 `AxoAid could not answer just now.` That ask is counted on the counter for the page that was asked. An ask that never reaches the model is not counted.
 
 ```json
 {
@@ -980,7 +982,7 @@ On a visit reply, `asksLeft` is how many visit asks remain today (`CLINICAL_AI_D
 
 `sentAs` is present only when the question that was sent differs from what the doctor typed. It is that masked question, and it goes back only on this response. It is omitted when nothing in the question was masked. It is not stored and not written to the audit. The audit records counts (`mask_person`, `mask_contact`, `mask_email`, `mask_place`, `mask_date`, `mask_id`, `mask_handle`, `mask_link`, `mask_rare`) and `mask_list_ready`. The count keys do not use the words name or phone, so the audit writer can store them. Never a name, a number, or the masked text.
 
-`reply.kind` is `text`, `draft`, `link`, `titles`, or, on the visit page, `changes`. A draft also has `draft`. A link also has `pageKey` and `pageName`. A `changes` reply also has `operations`, at most 40 typed chart edits. An empty operation list comes back as text. Operation values are not logged. A reply outside the skill's kinds comes back as text: `Halo Sense cannot help with that here.`
+`reply.kind` is `text`, `draft`, `link`, `titles`, or, on the visit page, `changes`. A draft also has `draft`. A link also has `pageKey` and `pageName`. A `changes` reply also has `operations`, at most 40 typed chart edits. An empty operation list comes back as text. Operation values are not logged. A reply outside the skill's kinds comes back as text: `AxoAid cannot help with that here.`
 
 A visit reply also has `turnType` and may have `undo`. `turnType` is `chat`, `document`, `edit`, `read-back`, `clinical question`, `out of scope`, or `undo`. `undo` is true only when the doctor asked to undo the last accepted set. Other pages omit both. The words still pass the server checks before they are returned.
 
@@ -1002,7 +1004,7 @@ The same ask is a stream when the request `Accept` header includes `text/event-s
 
 The stream is `text/event-stream`. Each event is one `event` line and one JSON `data` line. Nothing in an event is logged or stored.
 
-- `error` — `{ "message": "Halo Sense is off.", "status": 403 }`. This is the only event when the ask is refused before the model. Nothing is counted. When the model was called and then failed, the same event also has `asksLeft` and `resetsAt`, and there is no `reply`.
+- `error` — `{ "message": "AxoAid is off.", "status": 403 }`. This is the only event when the ask is refused before the model. Nothing is counted. When the model was called and then failed, the same event also has `asksLeft` and `resetsAt`, and there is no `reply`.
 - `start` — `{ }` or `{ "sentAs": "Patient A asked about PCOS" }`. Sent once the ask is going ahead, before the model. `sentAs` follows the same rule as the JSON body.
 - `text` — `{ "text": "Fees are " }`. The new words only. Coach prose only. A title list, a draft, app help, and a local refusal send no `text` event. On the visit page each `text` event is one whole sentence that already passed the visit reply check. A sentence that fails that check is not an event. The operations and the turn type are not written into `text`.
 - `reply` — `{ "reply": { "kind": "link", "text": "Fees are on Pricing.", "pageKey": "/dashboard/settings/practice-setup/services-catalog", "pageName": "Practice setup → Pricing" }, "replaced": true }`. `reply` is the checked reply, the same shape as the JSON body. On a visit it includes the checked words and any changes. `replaced` is present only when that text differs from the words already sent. The panel then shows this text instead.
@@ -1032,7 +1034,7 @@ A counted list of idea titles. The same switch, agreement, and daily limit as an
 }
 ```
 
-`sentAs` follows the same rule as an ask. On this route it is the masked question, or the masked steer when the request has no question. The profile text is not masked. A care question in the steer returns 403 `Halo Sense helps with the app, not with patient care.` and is not counted. A failed profile read still returns titles. Over the daily limit returns 429 and nothing is sent to the model. A model failure returns 503 `Halo Sense could not answer just now.` That ask is counted.
+`sentAs` follows the same rule as an ask. On this route it is the masked question, or the masked steer when the request has no question. The profile text is not masked. A care question in the steer returns 403 `AxoAid helps with the app, not with patient care.` and is not counted. A failed profile read still returns titles. Over the daily limit returns 429 and nothing is sent to the model. A model failure returns 503 `AxoAid could not answer just now.` That ask is counted.
 
 ### `POST /api/v1/liora/ratings`
 
@@ -1206,10 +1208,101 @@ Body: `{ token, purpose }`.
 
 ---
 
+## Consult voice capture (browser recording, bvr-09)
+
+Added 6 Dec 2026, approved by the owner. Active only when `RECORDING_MODE` is `browser`. In any other mode, the two reads (`POST /answer/status`, `GET /`) still answer and report `recordingMode`; every write except `PUT /keep` refuses with `409` `RECORDING_OFF`, and the cron job does nothing. The patient's answer defaults to no. Audio goes to the private `consult-voice` bucket and is never shown to the patient (`patient_self_serve_visible = false`).
+
+All routes are under `/api/v1/consultation/:sessionId/voice-capture`. Errors use the standard error shape; a `409` carries `details.code`.
+
+| Method and path | Auth | Body | 200 `data` |
+|---|---|---|---|
+| `POST /answer/status` | none; consultation token in body | `{ token }` | `{ recordingMode: 'off'\|'twilio'\|'browser', answer: 'yes'\|'no'\|'withdrawn'\|null, canAnswer: boolean, noticeVersion: 'YYYY-MM-DD', saving: boolean }` |
+| `POST /answer` | none; consultation token in body | `{ token, answer: 'yes'\|'no', answeredBy: 'patient'\|'guardian', noticeVersion, noticeLanguage }` | `{ answer: 'yes'\|'no'\|'withdrawn' }` |
+| `GET /` | doctor JWT | none | `{ recordingMode, answer, state: <capture state>\|null, recordedSeconds, maxSeconds, saving: boolean, keepChoice: <keep view>\|null }` |
+| `POST /start` | doctor JWT | `{ stretch: <epoch ms> }` | `{ state: 'capturing', stretch, pieceSeconds, maxSeconds, maxPieceBytes }` |
+| `POST /pieces` | doctor JWT | `{ stretch, seq, mimeType: 'audio/webm'\|'audio/mp4'\|'audio/ogg' }` | `{ bucket: 'consult-voice', path, token }` |
+| `POST /pieces/confirm` | doctor JWT | `{ stretch, seq, mimeType }` | `{ recordedSeconds }` |
+| `POST /finish` | doctor JWT | none | `{ state, durationSeconds }` |
+| `PUT /keep` | doctor JWT | `{ keep: boolean }` | `{ status, keep, chosen, locksAt, hasGaps, gapSeconds }` |
+
+`saving` (added in `bvr-11`, approved by the owner 6 Dec 2026) is true while the capture is open and a piece, or the start, reached the server within the last 20 seconds. Both sides' "being saved" mark shows it. `POST /answer/status` has its own rate limit of 30 a minute per IP and session, so the patient's page can read it every 5 seconds. The answer status is a POST so the token stays out of the URL. Capture states are `declined`, `not_captured`, `capturing`, `awaiting_choice`, `kept`, `pending_deletion`, `deleted`. The client uploads each piece with Supabase `uploadToSignedUrl(bucket, path, token)` and then confirms it.
+
+`409` codes: `RECORDING_OFF`, `VOICE_NOTICE_OUTDATED`, `VOICE_CAPTURE_CONSULT_OVER`, `VOICE_ANSWER_LOCKED`, `VOICE_CAPTURE_WITHDRAWN`, `VOICE_CAPTURE_NO_CONSENT`, `VOICE_CAPTURE_SESSION_NOT_LIVE`, `VOICE_CAPTURE_CLOSED`, `VOICE_CAPTURE_UNKNOWN_STRETCH`, `VOICE_CAPTURE_ANOTHER_RECORDER`, `VOICE_CAPTURE_MAX_LENGTH`, `VOICE_CAPTURE_PAUSED`, `VOICE_KEEP_NOTHING_SAVED`, `VOICE_KEEP_NO_CONSENT`, `VOICE_KEEP_LOCKED`, `VOICE_KEEP_CHANGED`. A recorder treats `VOICE_CAPTURE_CLOSED`, `VOICE_CAPTURE_MAX_LENGTH` and `VOICE_CAPTURE_ANOTHER_RECORDER` as final and stops; it retries any other failure, except `VOICE_CAPTURE_PAUSED`.
+
+`VOICE_CAPTURE_PAUSED` (added in `bvr-12`, approved by the owner 6 Dec 2026): the piece was cut while the consult's recording was paused. It is not kept. A recorder drops the piece and carries on. In browser mode the pause, resume, extend and state routes under `/recording/` work as in Twilio mode and make no Twilio call.
+
+`PUT /keep` (added in `bvr-13`, approved by the owner 6 Dec 2026): the doctor's "keep the voice recording" tick. Unticked by default (`keep: false`, `chosen: false`). Allowed only to the consult's doctor, only while the capture is `capturing` or `awaiting_choice` and the patient's answer is `yes`, and only until `locksAt`: 24 hours after the consult ended (null while the consult is live). It works in every `RECORDING_MODE`, like the clean-up job, so a rollback never deletes a recording the doctor wanted to keep. A tick sent before the file is joined counts. The server enforces the lock. Every choice and change writes `voice_keep_choice_made` or `voice_keep_choice_changed` to the recording ledger with `from` and `to`; repeating the current choice changes nothing. `status` is `open`, `kept`, `not_kept`, `nothing_captured`, `patient_said_no` or `patient_withdrew`; once `locksAt` passes it reads `kept` or `not_kept` even before the clean-up job runs. `GET /` returns the same object as `keepChoice` whenever the consult has a capture record, in every mode, and `null` when it has none. `409` codes: `VOICE_KEEP_NOTHING_SAVED`, `VOICE_KEEP_NO_CONSENT`, `VOICE_KEEP_LOCKED`, `VOICE_KEEP_CHANGED` (another window set the other value first).
+
+In the patient consult timeline (`GET /api/v1/patients/:id/consult-timeline`), each item gains `voice: { status, locksAt } | null` (same `status` values; null when the consult has no voice record). Added in `bvr-13`, approved by the owner 6 Dec 2026.
+
+`404`: another doctor's consult. `401`: a token for another consult. `400`: a non-audio type, a piece not found in storage, or a piece over 1 MB.
+
+Cron: `POST /cron/voice-capture-finish` (`CRON_SECRET`) returns `{ scanned, finished, failed }`.
+
+Cron: `POST /cron/voice-cleanup` (`CRON_SECRET`, `bvr-14`, approved by the owner 6 Dec 2026) returns `{ finishSkipped, finished: { scanned, finished, failed }, locked: { kept, notKept }, deleted: { notKept, patientWithdrew, failed }, orphanPieces: { folders, removed, failed }, overdue, phaseErrors }`. `500` when a whole step failed. Locking and deleting run in every `RECORDING_MODE`; `finishSkipped` is true when the mode is not `browser` and unfinished captures were not joined.
+
+### Admin consult voice (bvr-18)
+
+Added in `bvr-18`, approved by the owner 6 Dec 2026. Erasure of one kept recording at the patient's request, and the complaint or claim hold. All four routes take an admin JWT or `CRON_SECRET`. `:sessionId` is a uuid. `requestRef` matches `^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$` and is a ticket reference, never patient detail. Bodies are strict.
+
+| Method and path | Body | 200 `data` |
+|---|---|---|
+| `GET /api/v1/admin/consult-voice/erasure-requests?limit=1..200` (default 50) | none | `{ items: [{ sessionId, state, source, requestedAt, held, holdReason }] }` |
+| `POST /api/v1/admin/consult-voice/:sessionId/erase` | `{ requestRef, doctorAsked: true }` | `{ sessionId, deleted: true, files, pieces }` |
+| `POST /api/v1/admin/consult-voice/:sessionId/hold` | `{ requestRef, reason: 'complaint'\|'claim' }` | `{ sessionId, held: true, holdReason }` |
+| `POST /api/v1/admin/consult-voice/:sessionId/hold/clear` | `{ requestRef }` | `{ sessionId, held: false, holdReason: null }` |
+
+Errors: `400` validation; `404` no capture record; `409` with `details.code`, one of `VOICE_ERASURE_HELD`, `VOICE_ERASURE_CHOICE_OPEN`, `VOICE_ERASURE_NOT_KEPT`, `VOICE_ERASURE_ALREADY_DELETED`, `VOICE_HOLD_NOT_KEPT`, `VOICE_HOLD_ALREADY_SET`, `VOICE_HOLD_NOT_SET`. A hold blocks both erasure and the end-of-retention deletion.
+
+The voice keep `status` (`PUT /keep`, `GET /` `keepChoice`) and the timeline's `voice.status` gain `deleted_retention` and `deleted_on_request`. `not_kept` stays for every other deletion.
+
+---
+
+## Consult recording replay (bvr-16)
+
+Added in `bvr-16`, approved by the owner 6 Dec 2026. All routes are under `/api/v1/consultation/:sessionId`. The replay routes take either the doctor's Supabase JWT or the patient's scoped JWT from `POST /replay-token`. The caller's role comes from which one matched.
+
+| Method and path | Auth | Body / query | 200 `data` |
+|---|---|---|---|
+| `POST /replay-token` | none; consultation token in body | `{ token }` | `{ token, expiresAt }`: a patient JWT scoped to this consult, valid 15 minutes |
+| `GET /replay/status` | doctor or patient | none | `{ available, reason?, source: 'twilio'\|'consult_voice', voice?: { durationSeconds, hasGaps, gapSeconds }, keepLocksAt?, selfServeExpiresAt?, hasVideo, audioCompositions: [{ compositionSid, startedAt, durationSeconds }], videoCompositions: [...] }` |
+| `POST /replay/audio/mint` | doctor or patient | query `artifactKind?: 'audio'\|'video'`, `compositionSid?: CJ…` | `{ signedUrl, expiresAt, artifactRef, artifactKind }` |
+| `GET /replay/gaps` | doctor or patient | none | `{ schemaVersion: 1, gaps: [...] }` |
+
+**The link and the audit trail.** The mint returns a link that lives 15 minutes. It is rate limited to 10 an hour per IP and consult (`429`). Every mint, granted or refused, writes a `recording_access_audit` row, and a granted row is written before the link is made. A doctor's play tells the patient; a patient's play shows on the doctor's dashboard. The status route writes no audit row.
+
+**Browser voice** (`source: 'consult_voice'`): a consult whose voice was captured in the doctor's browser plays from the private `consult-voice` bucket, in every `RECORDING_MODE`. `artifactRef` is the voice file's index entry id.
+- **The doctor** may play a kept recording, and before the choice locks while the keep tick is on.
+- **The patient** may play a kept recording once the choice has locked, until their window ends. The window is 90 days after the consult ended, from the retention policy.
+- **No one else** may play.
+- There is no video and no "being prepared" state. `voice` is present when `available` is true.
+- **A patient whose account is marked for deletion** is refused as `revoked`. The doctor keeps access until the erasure request is handled.
+- **Gaps:** they are placed against the capture record.
+
+**Refusals** use the standard error shape with `error.code`. The status route returns the same codes as `reason`, with `available: false`.
+
+| Code | Status | Meaning |
+|---|---|---|
+| `not_a_participant` | 403 | Not this consult's doctor or patient |
+| `artifact_not_found` | 404 | Nothing was recorded, or the file is missing |
+| `no_video_artifact` | 404 | No video for this consult |
+| `voice_not_kept` | 404 | The recording was not kept |
+| `artifact_not_ready` | 409 | Twilio only: not ready yet |
+| `beyond_self_serve_window` | 409 | The patient's window has ended; ask the clinic |
+| `voice_choice_open` | 409 | Patient: the doctor's keep choice has not locked yet |
+| `voice_keep_open` | 409 | Doctor: the tick is off but can still be turned on. Carries `details.locksAt` on the mint and `keepLocksAt` on status |
+| `revoked` | 410 | Access was revoked |
+| `voice_deleted` | 410 | Kept, then deleted at the end of retention or on request |
+| `video_otp_required` | 403 | Twilio video only. Carries `details.lastVerifiedAt` |
+
+**Post-call summary.** For a consult with a browser voice capture record, `recording.status` is `available` when the caller may play it. It is `not-available` for `revoked`, `beyond_self_serve_window` and `not_a_participant`, and `not-recorded` for any other refusal, in every mode. It is never `processing`.
+
+---
+
 ## 📝 Version
 
-**Last Updated:** 2026-11-26  
-**Version:** 1.4.0
+**Last Updated:** 2026-12-06  
+**Version:** 1.6.0
 
 ---
 

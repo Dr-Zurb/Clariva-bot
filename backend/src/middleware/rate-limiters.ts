@@ -366,9 +366,90 @@ export const lioraAskLimiter = rateLimit({
       'rate_limit_exceeded',
       'medium',
       req.ip,
-      'Halo Sense ask rate limit exceeded'
+      'AxoAid ask rate limit exceeded'
     );
     const error = new TooManyRequestsError('Too many asks. Wait a minute and try again.');
+    return res.status(429).json(
+      errorResponse(
+        {
+          code: 'TooManyRequestsError',
+          message: error.message,
+          statusCode: 429,
+        },
+        req
+      )
+    );
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: false,
+});
+
+/**
+ * browser-recording bvr-09 — consult voice capture (doctor side).
+ * A piece every 5 seconds is a permission call and a confirm call: about
+ * 24 a minute, plus retries after a network drop. 240 a minute per
+ * (user, session) leaves room for a burst of queued pieces after a
+ * reload without letting a runaway client hammer storage.
+ */
+export const voiceCaptureLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 240,
+  keyGenerator: (req: Request) => {
+    const who = req.user?.id ?? ipKeyGenerator(req.ip || req.socket.remoteAddress || 'unknown', false);
+    const sessionId = (req.params as { sessionId?: string }).sessionId ?? 'unknown';
+    return `${who}:${sessionId}`;
+  },
+  handler: async (req: Request, res: Response) => {
+    await logSecurityEvent(
+      req.correlationId || 'unknown',
+      req.user?.id,
+      'rate_limit_exceeded',
+      'medium',
+      req.ip,
+      'Voice capture rate limit exceeded'
+    );
+    const error = new TooManyRequestsError('Too many voice capture requests; please wait and try again.');
+    return res.status(429).json(
+      errorResponse(
+        {
+          code: 'TooManyRequestsError',
+          message: error.message,
+          statusCode: 429,
+        },
+        req
+      )
+    );
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: false,
+});
+
+/**
+ * browser-recording bvr-11 §2.2: the patient's page reads the voice answer
+ * and the "being saved" mark every few seconds during a consult. The shared
+ * public limiter (100 per 15 min per IP) is too tight for that, so this
+ * read gets its own: 30 a minute per IP and session.
+ */
+export const voiceAnswerStatusLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  keyGenerator: (req: Request) => {
+    const ip = ipKeyGenerator(req.ip || req.socket.remoteAddress || 'unknown', false);
+    const sessionId = (req.params as { sessionId?: string }).sessionId ?? 'unknown';
+    return `${ip}:${sessionId}`;
+  },
+  handler: async (req: Request, res: Response) => {
+    await logSecurityEvent(
+      req.correlationId || 'unknown',
+      undefined,
+      'rate_limit_exceeded',
+      'low',
+      req.ip,
+      'Voice answer status rate limit exceeded'
+    );
+    const error = new TooManyRequestsError('Too many requests; please wait and try again.');
     return res.status(429).json(
       errorResponse(
         {

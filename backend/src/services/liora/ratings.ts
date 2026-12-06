@@ -13,7 +13,7 @@ export const HALO_SENSE_RATE_PAGES = ['app', 'content', 'counts', 'patient-list'
 export const HALO_SENSE_RATE_MODEL = /^[A-Za-z0-9._:-]{1,64}$/;
 const RATE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export const HALO_SENSE_RATE_OFF = 'Halo Sense is off.';
+export const HALO_SENSE_RATE_OFF = 'AxoAid is off.';
 export const HALO_SENSE_RATE_MISSING = 'That rating is not here.';
 export const HALO_SENSE_RATE_INVALID = 'That rating is not valid.';
 

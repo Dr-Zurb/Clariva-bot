@@ -113,6 +113,7 @@ function buildAdmin(overrides: Partial<Record<string, QueryResult>> = {}): Admin
     prescriptions: { data: [], error: null },
     consultation_messages: { data: [], error: null },
     consultation_transcripts: { data: [], error: null },
+    consult_voice_captures: { data: [], error: null },
     ...overrides,
   };
   const harness: AdminHarness = {
@@ -225,6 +226,7 @@ describe('listPatientConsultTimeline', () => {
         hasSnapshots: false,
       },
       transcriptStatus: null,
+      voice: null,
     });
     expect(result.items[1].artifacts).toEqual({
       hasRecording: true,
@@ -427,6 +429,90 @@ describe('listPatientConsultTimeline', () => {
       correlationId: CORRELATION_ID,
     });
     expect(result.items[0]?.transcriptStatus).toBe('completed');
+  });
+
+  // bvr-13 §3.3: the timeline says what the ended card says.
+  it('reports the voice keep status, reading a passed lock as locked', async () => {
+    const SESSION_C = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+    const SESSION_D = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
+    const SESSION_E = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee';
+    const recentEnd = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    const recentLock = new Date(Date.parse(recentEnd) + 24 * 60 * 60 * 1000).toISOString();
+    const harness = buildAdmin({
+      consultation_sessions: {
+        data: [
+          { ...endedSession, id: SESSION_A, actual_ended_at: recentEnd },
+          { ...endedSession, id: SESSION_B, appointment_id: APPT_B },
+          { ...endedSession, id: SESSION_C },
+          { ...endedSession, id: SESSION_D },
+          { ...endedSession, id: SESSION_E },
+        ],
+        error: null,
+      },
+      consult_voice_captures: {
+        data: [
+          // Still open: the lock is 23 hours away.
+          { session_id: SESSION_A, state: 'awaiting_choice', patient_answer: 'yes', keep: false, choice_locks_at: recentLock },
+          // Lock passed, job not run yet, tick on: reads as kept.
+          { session_id: SESSION_B, state: 'awaiting_choice', patient_answer: 'yes', keep: true, choice_locks_at: '2026-08-02T10:15:00.000Z' },
+          { session_id: SESSION_C, state: 'deleted', patient_answer: 'yes', keep: false, choice_locks_at: '2026-08-02T10:15:00.000Z' },
+          { session_id: SESSION_D, state: 'deleted', patient_answer: 'withdrawn', keep: false, choice_locks_at: null },
+          { session_id: SESSION_E, state: 'declined', patient_answer: 'no', keep: false, choice_locks_at: null },
+        ],
+        error: null,
+      },
+    });
+    mockedDb.getSupabaseAdminClient.mockReturnValue(harness.client as never);
+
+    const result = await listPatientConsultTimeline({
+      patientId: PATIENT_ID,
+      doctorId: DOCTOR_ID,
+      correlationId: CORRELATION_ID,
+    });
+
+    expect(result.items.map((i) => i.voice?.status)).toEqual([
+      'open',
+      'kept',
+      'not_kept',
+      'patient_withdrew',
+      'patient_said_no',
+    ]);
+    expect(result.items[0]?.voice?.locksAt).toBe(recentLock);
+    expect(harness.selectArgs.consult_voice_captures?.join(' ')).toBe(
+      'session_id, state, patient_answer, keep, choice_locks_at, deleted_reason',
+    );
+  });
+
+  it('bvr-18 §1.5: a kept recording deleted at the end of retention, or on request, says so', async () => {
+    const SESSION_C = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+    const lock = '2026-08-02T10:15:00.000Z';
+    const harness = buildAdmin({
+      consultation_sessions: {
+        data: [
+          { ...endedSession, id: SESSION_A },
+          { ...endedSession, id: SESSION_B, appointment_id: APPT_B },
+          { ...endedSession, id: SESSION_C },
+        ],
+        error: null,
+      },
+      consult_voice_captures: {
+        data: [
+          { session_id: SESSION_A, state: 'deleted', patient_answer: 'yes', keep: true, choice_locks_at: lock, deleted_reason: 'retention_expired' },
+          { session_id: SESSION_B, state: 'deleted', patient_answer: 'yes', keep: true, choice_locks_at: lock, deleted_reason: 'patient_erasure' },
+          { session_id: SESSION_C, state: 'deleted', patient_answer: 'yes', keep: false, choice_locks_at: lock, deleted_reason: 'not_kept' },
+        ],
+        error: null,
+      },
+    });
+    mockedDb.getSupabaseAdminClient.mockReturnValue(harness.client as never);
+
+    const result = await listPatientConsultTimeline({
+      patientId: PATIENT_ID,
+      doctorId: DOCTOR_ID,
+      correlationId: CORRELATION_ID,
+    });
+
+    expect(result.items.map((i) => i.voice?.status)).toEqual(['deleted_retention', 'deleted_on_request', 'not_kept']);
   });
 
   it('does not import Twilio or the track service', () => {

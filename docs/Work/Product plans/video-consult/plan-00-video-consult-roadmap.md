@@ -8,6 +8,8 @@
 >
 > **Why this matters now:** video is expected to be the **most-used modality** going forward (richer information per minute; visual examination is core to many specialties). Today's `<VideoRoom>` is materially behind WhatsApp / Google Meet / Doximity in basic call ergonomics; tier T1 alone closes ~60% of that gap.
 
+> **6 Dec 2026 — recording and transcripts changed** ([browser-recording plan](../browser-recording/v1.md)): Twilio records nothing and the audio transcription pipeline is off (BR-1, BR-2; `bvr-04`, `bvr-05`, in code, not yet deployed). Consult voice is saved in the doctor's browser only with the patient's yes, and kept only when the doctor ticks keep; built and off until launch. Lines below about recording composition, transcription or transcript playback describe the old path.
+
 ---
 
 ## Goal

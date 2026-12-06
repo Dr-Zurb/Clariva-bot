@@ -273,9 +273,12 @@ const ConsultationLauncher = forwardRef<
     (appointment.status === "pending" || appointment.status === "confirmed") &&
     !existingProviderSessionId;
   const attestation = useRecordingAttestationQuery(token);
+  // browser-recording bvr-06: no attestation is needed when the server
+  // says consults are not recorded.
   const needsRecordingAttestation =
     bookedModality === "video" || bookedModality === "voice"
-      ? attestation.data?.accepted !== true
+      ? attestation.data?.recordingMode !== "off" &&
+        attestation.data?.accepted !== true
       : false;
 
   /**

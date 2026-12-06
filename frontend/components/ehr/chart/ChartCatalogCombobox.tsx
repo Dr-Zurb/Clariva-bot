@@ -253,6 +253,17 @@ export function ChartCatalogCombobox({
         onFocus={() => {
           if (!disabled && !suggestOverlayActive) setOpen(true);
         }}
+        onBlur={(e) => {
+          // Tab (or any focus move) to another control closes the list, so it
+          // never sits over the fields below (prescribe-pad pad-13). The typed
+          // text stays. A click on a list row moves no focus to a control
+          // (`relatedTarget` is null), so picking a row still works; a click
+          // elsewhere is handled by the outside-mousedown listener.
+          const next = e.relatedTarget;
+          if (next instanceof Node && !containerRef.current?.contains(next)) {
+            setOpen(false);
+          }
+        }}
         onClick={() => {
           // Input may still be focused after a commit that closed the list;
           // click must reopen even when onFocus does not fire.

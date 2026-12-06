@@ -112,6 +112,8 @@ export interface LetterheadPreviewRx {
   customSubsections?: LetterheadPreviewCustomSection[];
   assessmentCustomSections?: LetterheadPreviewCustomSection[];
   planCustomSections?: LetterheadPreviewCustomSection[];
+  /** pad-10: printed after Examination, as on the PDF. */
+  objectiveCustomSections?: LetterheadPreviewCustomSection[];
   medicines?: LetterheadPreviewMedicine[];
 }
 
@@ -792,6 +794,9 @@ function buildPreviewBlocks(
   pushSection(
     "Examination",
     live ? rx?.examinationFindings : fields.examinationFindings,
+  );
+  blocks.push(
+    ...customSectionBlocks(live ? rx?.objectiveCustomSections : undefined, labelStyle, bodyStyle),
   );
   pushSection("Social history", live ? rx?.socialHistory : null);
   blocks.push(...customSectionBlocks(live ? rx?.customSubsections : undefined, labelStyle, bodyStyle));

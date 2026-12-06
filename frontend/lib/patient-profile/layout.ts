@@ -29,6 +29,14 @@ export const TELEMED_VIDEO_LAYOUT_STORAGE_KEY =
 export const WALKIN_LAYOUT_STORAGE_KEY = "patient-profile:v1:walkin-layout";
 
 /**
+ * prescribe-pad (pad-05, PP-8): Prescribe mode keeps its own layout, beside
+ * the SOAP one, so neither mode can load the other's tabs.
+ */
+export function prescribeLayoutStorageKey(baseKey: string): string {
+  return `${baseKey}::prescribe`;
+}
+
+/**
  * Set to `"1"` after the one-time legacy → v2 seed has completed.
  * Its presence gates `shouldRunSeed()` so we never overwrite a v2
  * layout the doctor has customised after their first v2 visit.

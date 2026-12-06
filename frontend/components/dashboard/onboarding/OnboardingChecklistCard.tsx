@@ -9,6 +9,7 @@ import {
 } from "@/components/dashboard/onboarding/onboarding-steps";
 import { Button } from "@/components/ui/button";
 import { useOnboardingStatusQuery } from "@/hooks/queries/useOnboardingStatusQuery";
+import { useRecordingAttestationQuery } from "@/hooks/queries/useRecordingAttestationQuery";
 import { useVerificationStatusQuery } from "@/hooks/queries/useVerificationStatusQuery";
 
 interface OnboardingChecklistCardProps {
@@ -22,6 +23,7 @@ interface OnboardingChecklistCardProps {
 export function OnboardingChecklistCard({ token }: OnboardingChecklistCardProps) {
   const onboarding = useOnboardingStatusQuery(token);
   const verification = useVerificationStatusQuery(token);
+  const attestation = useRecordingAttestationQuery(token);
 
   if (
     onboarding.isLoading ||
@@ -37,7 +39,14 @@ export function OnboardingChecklistCard({ token }: OnboardingChecklistCardProps)
     return null;
   }
 
-  const remaining = remainingGoLiveSteps(onboarding.data, verificationStatus);
+  // browser-recording bvr-06: no "accept recording terms" step while
+  // consults are not recorded.
+  const remaining = remainingGoLiveSteps(
+    onboarding.data,
+    verificationStatus,
+    attestation.data?.accepted,
+    attestation.data?.recordingMode === "off",
+  );
   const preview = remaining.slice(0, 2);
 
   return (

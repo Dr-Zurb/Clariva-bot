@@ -747,8 +747,10 @@ const envSchema = z.object({
   GROQ_API_KEY: z.string().optional(),
 
   /**
-   * Master kill-switch for the post-consult transcription pipeline. When
-   * `false`, `enqueueVoiceTranscription` is a no-op that logs and returns —
+   * Master switch for the post-consult transcription pipeline. Off unless
+   * set to `true` or `1` (browser-recording bvr-05, BO-6: no environment
+   * sends consult audio to a provider by accident). When off,
+   * `enqueueVoiceTranscription` is a no-op that logs and returns —
    * the voice adapter keeps working, just nothing lands in
    * `consultation_transcripts`. Used for staging environments without
    * provider credentials, and as an ops emergency brake if provider costs
@@ -756,8 +758,29 @@ const envSchema = z.object({
    */
   VOICE_TRANSCRIPTION_ENABLED: z
     .string()
-    .default('true')
-    .transform((v) => v !== 'false' && v !== '0'),
+    .default('false')
+    .transform((v) => v === 'true' || v === '1'),
+
+  /**
+   * browser-recording bvr-04 (BO-1, BR-15). Whether consults are recorded.
+   *   - `off` (default): no consult is recorded. Twilio rooms are created
+   *     with recording explicitly off, pause / save-video requests are
+   *     refused, and the doctor attestation is not asked for.
+   *   - `twilio`: the old server-side Twilio recording. Kept for rollback
+   *     only.
+   *   - `browser` (bvr-09): the doctor's browser records voice and sends
+   *     it to the private `consult-voice` bucket in pieces. Twilio still
+   *     records nothing. Stays off for real doctors until the Phase 3
+   *     close gate (BR-15).
+   */
+  RECORDING_MODE: z.enum(['off', 'twilio', 'browser']).default('off'),
+
+  /**
+   * browser-recording bvr-09 (BC-11). Longest a browser capture may run,
+   * in seconds, pauses excluded. Owner set two hours on 6 Dec 2026.
+   * Pieces past the cap are refused with VOICE_CAPTURE_MAX_LENGTH.
+   */
+  VOICE_CAPTURE_MAX_SECONDS: z.coerce.number().int().min(60).max(4 * 60 * 60).default(2 * 60 * 60),
 
   /**
    * Cost-cut step 7. When true the worker transcribes Twilio's raw `RT…`
@@ -1075,6 +1098,18 @@ const envSchema = z.object({
       const value = Number.isNaN(n) ? 6 : n;
       return Math.min(20, Math.max(0, value));
     }),
+
+  /**
+   * prescribe-pad PP-7: when a new doctor began to start in Prescribe.
+   * An account created at or after this moment starts in Prescribe until the
+   * doctor switches; an account created before it keeps SOAP. Unset (the
+   * default) means every account starts in SOAP. Unset it to switch back.
+   * ISO 8601 with a zone, e.g. 2026-12-10T00:00:00Z.
+   */
+  PRESCRIBE_DEFAULT_FOR_ACCOUNTS_FROM: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.iso.datetime({ offset: true }).optional()
+  ),
 });
 
 /**

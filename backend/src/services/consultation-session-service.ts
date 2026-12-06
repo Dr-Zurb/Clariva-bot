@@ -40,6 +40,7 @@ import {
 } from './consultation-message-service';
 import { sendPostConsultChatHistoryDm } from './notification-service';
 import { startAudioOnlyRecording } from './recording-track-service';
+import { isTwilioRecordingOn } from './recording-mode';
 import type {
   ConsultationSessionAdapter,
   CreateSessionInput,
@@ -142,7 +143,9 @@ export async function createSession(
   // room exists; participants can still join; the worst case is a
   // degraded audit trail which the reconciliation worker catches).
   // We log at error severity so alarm pipelines can fire.
-  if (row.modality === 'video' && adapterResult.providerSessionId) {
+  // browser-recording bvr-04: with recording off there is no baseline
+  // to set and no `recording_started` row to write.
+  if (row.modality === 'video' && adapterResult.providerSessionId && isTwilioRecordingOn()) {
     try {
       await startAudioOnlyRecording({
         sessionId:   row.id,
@@ -231,7 +234,18 @@ export async function endSession(
     await adapter.endSession(session.providerSessionId, correlationId);
   }
 
-  await updateSessionStatus(session.id, 'ended', { actualEndedAt: new Date() });
+  const endedAt = new Date();
+  await updateSessionStatus(session.id, 'ended', { actualEndedAt: endedAt });
+
+  // browser-recording bvr-09 (BC-8): a capture the doctor finished while
+  // the consult was live gets its lock time from the real end. Best-effort;
+  // the helper never throws and is a no-op unless recording is `browser`.
+  try {
+    const { onConsultEndedForVoice } = await import('./consult-voice/service');
+    await onConsultEndedForVoice(session.id, endedAt);
+  } catch {
+    /* never endanger the end of a consult */
+  }
 
   // Plan 06 · Task 37: fire the companion-chat "consult ended" banner.
   // Best-effort; the helper itself swallows errors. Wrapping in try/catch

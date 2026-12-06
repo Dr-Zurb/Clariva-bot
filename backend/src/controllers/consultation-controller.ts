@@ -1704,13 +1704,22 @@ function replayErrorStatus(code: MintReplayErrorCode): number {
   switch (code) {
     case 'not_a_participant':
       return 403;
+    // bvr-16 browser voice: voice_not_kept has nothing to play (404);
+    // voice_choice_open is the patient asking before the keep choice
+    // locked, and voice_keep_open is the doctor with the tick off before
+    // the lock (409); voice_deleted was kept, then deleted by retention or
+    // erasure, and will not return (410).
     case 'artifact_not_found':
     case 'no_video_artifact':
+    case 'voice_not_kept':
       return 404;
     case 'artifact_not_ready':
     case 'beyond_self_serve_window':
+    case 'voice_choice_open':
+    case 'voice_keep_open':
       return 409;
     case 'revoked':
+    case 'voice_deleted':
       return 410;
     default:
       return 500;
@@ -1869,6 +1878,11 @@ export const exchangeReplayTokenHandler = asyncHandler(
  * `replayErrorStatus`. `ValidationError` (e.g. support-staff missing
  * reason) maps to 400 via the global error handler.
  *
+ * bvr-16: for a consult whose voice was captured in the doctor's browser
+ * the same route returns a 15-minute link to our own storage, and
+ * `artifactRef` is the voice file's index entry id. The Composition id
+ * check below applies only when a `compositionSid` is sent.
+ *
  * Rate limiting is applied at the route layer (10 req/hr per IP — see
  * `replayMintLimiter` in `routes/api/v1/consultation.ts`).
  */
@@ -1948,7 +1962,13 @@ export const mintReplayUrlHandler = asyncHandler(
         const status = replayErrorStatus(err.code);
         res.status(status).json(
           errorResponse(
-            { code: err.code, message: err.message, statusCode: status },
+            {
+              code: err.code,
+              message: err.message,
+              statusCode: status,
+              // bvr-16: `voice_keep_open` carries `{ locksAt }`.
+              ...(err.details ? { details: { ...err.details } } : {}),
+            },
             req,
           ),
         );
@@ -2225,7 +2245,9 @@ export const verifyVideoReplayOtpHandler = asyncHandler(
  * GET /api/v1/consultation/:sessionId/replay/status
  *
  * Returns `ReplayAvailability` shape:
- *   { available: boolean, reason?: string, selfServeExpiresAt?: ISO }
+ *   { available: boolean, reason?: string, source: 'twilio' | 'consult_voice',
+ *     voice?: { durationSeconds, hasGaps, gapSeconds }, selfServeExpiresAt?: ISO, … }
+ * bvr-16: browser voice answers from our storage; it is never "not ready".
  *
  * Same auth model as the mint route. Read-only; does NOT write an
  * audit row (preflight for the player UI).
@@ -2250,6 +2272,12 @@ export const getReplayStatusHandler = asyncHandler(
         {
           available:           result.available,
           reason:              result.reason,
+          // bvr-16: 'consult_voice' for browser voice from our storage.
+          source:              result.source ?? 'twilio',
+          voice:               result.voice,
+          keepLocksAt:         result.keepLocksAt
+            ? result.keepLocksAt.toISOString()
+            : undefined,
           selfServeExpiresAt:  result.selfServeExpiresAt
             ? result.selfServeExpiresAt.toISOString()
             : undefined,

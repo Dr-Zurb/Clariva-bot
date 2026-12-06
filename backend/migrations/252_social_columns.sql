@@ -17,6 +17,8 @@
 --   DROP TABLE IF EXISTS social_columns;
 -- ============================================================================
 
+BEGIN;
+
 CREATE TABLE IF NOT EXISTS social_columns (
   id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   doctor_id   UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -54,21 +56,10 @@ CREATE POLICY social_columns_owner_modify
   USING (doctor_id = auth.uid())
   WITH CHECK (doctor_id = auth.uid());
 
-DO $$
-DECLARE
-  existing text;
-BEGIN
-  FOR existing IN
-    SELECT con.conname
-    FROM pg_constraint con
-    JOIN pg_class rel ON rel.oid = con.conrelid
-    WHERE rel.relname = 'social_cards'
-      AND con.contype = 'c'
-      AND pg_get_constraintdef(con.oid) LIKE '%stage IN (%'
-  LOOP
-    EXECUTE format('ALTER TABLE social_cards DROP CONSTRAINT %I', existing);
-  END LOOP;
-END $$;
+-- Postgres stores this check as "stage = ANY (...)", so a LIKE match on
+-- 'stage IN (' never found it and the ADD below collided. Drop by name, as 262 does.
+ALTER TABLE social_cards
+  DROP CONSTRAINT IF EXISTS social_cards_stage_check;
 
 ALTER TABLE social_cards
   ADD CONSTRAINT social_cards_stage_check
@@ -112,6 +103,9 @@ WHERE NOT EXISTS (
   WHERE existing.doctor_id = doctors.doctor_id AND existing.kind = 'ready'
 );
 
+-- The board sorts by updated_at. Keep each card's time through the backfill.
+ALTER TABLE social_cards DISABLE TRIGGER update_social_cards_updated_at;
+
 UPDATE social_cards AS card
 SET column_id = column_row.id
 FROM social_columns AS column_row
@@ -119,3 +113,7 @@ WHERE column_row.doctor_id = card.doctor_id
   AND column_row.kind = card.stage
   AND card.stage IN ('thoughts', 'chosen', 'making', 'ready')
   AND card.column_id IS NULL;
+
+ALTER TABLE social_cards ENABLE TRIGGER update_social_cards_updated_at;
+
+COMMIT;

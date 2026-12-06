@@ -114,7 +114,7 @@ describe("SideSheetHost", () => {
       const { open } = useSideSheet();
       return (
         <div>
-          <button type="button" onClick={() => open({ id: "halo", title: "Halo Sense", overlay: false, onClosed, content: <textarea aria-label="Message" /> })}>
+          <button type="button" onClick={() => open({ id: "halo", title: "AxoAid", overlay: false, onClosed, content: <textarea aria-label="Message" /> })}>
             Open beside
           </button>
           <button type="button">Chart field</button>
@@ -127,22 +127,22 @@ describe("SideSheetHost", () => {
       </SideSheetHost>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Open beside" }));
-    expect(screen.getByRole("region", { name: "Halo Sense" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "AxoAid" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Close side sheet")).not.toBeInTheDocument();
     expect(document.body.style.overflow).toBe("");
     expect(screen.getByTestId("side-sheet-host")).toHaveAttribute("data-overlay", "false");
 
     fireEvent.click(screen.getByRole("button", { name: "Chart field" }));
-    expect(screen.getByRole("region", { name: "Halo Sense" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "AxoAid" })).toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: "Escape" });
-    expect(screen.getByRole("region", { name: "Halo Sense" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "AxoAid" })).toBeInTheDocument();
 
-    fireEvent.keyDown(screen.getByRole("region", { name: "Halo Sense" }), { key: "Escape" });
+    fireEvent.keyDown(screen.getByRole("region", { name: "AxoAid" }), { key: "Escape" });
     expect(onClosed).toHaveBeenCalledTimes(1);
     await waitFor(() => {
-      expect(screen.queryByRole("region", { name: "Halo Sense" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("region", { name: "AxoAid" })).not.toBeInTheDocument();
     });
   });
 

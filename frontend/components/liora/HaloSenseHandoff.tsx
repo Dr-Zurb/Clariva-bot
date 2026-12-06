@@ -61,7 +61,7 @@ export function useHaloSenseHandoff(kind: HaloSensePageKind, offer: HaloSenseHan
   );
   const ctx = useContext(HaloSenseHandoffContext);
   if (!ctx) {
-    throw new Error("Halo Sense handoff is only available in the dashboard.");
+    throw new Error("AxoAid handoff is only available in the dashboard.");
   }
   const fields = offer?.fields ?? (offer?.field ? [offer.field] : []);
   ctx.fieldRef.current = offer?.field ?? fields[0] ?? null;

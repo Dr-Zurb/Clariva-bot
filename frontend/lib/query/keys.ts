@@ -103,6 +103,8 @@ export const queryKeys = {
       [...queryKeys.consult(appointmentId).all, "lab-orders"] as const,
     historySubmission: () =>
       [...queryKeys.consult(appointmentId).all, "history-submission"] as const,
+    messages: () =>
+      [...queryKeys.consult(appointmentId).all, "messages"] as const,
   }),
   clinicStaff: {
     all: ["clinic-staff"] as const,

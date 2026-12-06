@@ -38,6 +38,7 @@ import {
 } from "@/components/patient-profile/ConsultSurfaceContext";
 import {
   buildCockpitTabs,
+  buildPrescribeModeTabs,
   buildWalkInCockpitTabs,
   renderConsultBodySurface,
 } from "@/lib/patient-profile/v3/cockpit-tabs";
@@ -45,7 +46,11 @@ import type { PaneDefinition } from "@/lib/patient-profile/types";
 import {
   TELEMED_VIDEO_LAYOUT_STORAGE_KEY,
   WALKIN_LAYOUT_STORAGE_KEY,
+  prescribeLayoutStorageKey,
 } from "@/lib/patient-profile/layout";
+import { useVisitWritingMode } from "@/lib/cockpit/useVisitWritingMode";
+import { VisitWritingModeSwitch } from "@/components/cockpit/rx/prescribe/VisitWritingModeSwitch";
+import { SoapSectionListSkeleton } from "@/components/cockpit/rx/sections/section-chrome";
 import { TELE_LIVE_SEED_ID } from "@/lib/patient-profile/v3/default-layouts";
 import type {
   TelemedVideoContext,
@@ -258,11 +263,24 @@ export default function PatientProfilePage({
   const hasPatientId = Boolean(appt.patient_id);
   const showChart = shouldShowChartRail(state, hasPatientId);
 
+  // prescribe-pad (pad-05): the doctor's visit-writing mode. A walk-in and a
+  // test-injected pane set ignore it (PT-9). Until it is known for a visit
+  // with a chart, neither mode is drawn (PT-6).
+  const visitWriting = useVisitWritingMode(token, appt.id);
+  const modeApplies = showChart && panesProp == null;
+  const prescribeMode = modeApplies && visitWriting.mode === "prescribe";
+  const holdForMode = modeApplies && visitWriting.mode === null;
+
   // Walk-in appointments use a separate localStorage key so their 2-pane
   // layout doesn't clobber the saved widths for the standard 3-pane layout.
-  const storageKey =
+  // Prescribe mode keeps its own layout too (PP-8). The shell is not keyed by
+  // the mode: the key changes in place so a live call is not restarted.
+  const baseStorageKey =
     storageKeyProp ??
     (showChart ? TELEMED_VIDEO_LAYOUT_STORAGE_KEY : WALKIN_LAYOUT_STORAGE_KEY);
+  const storageKey = prescribeMode
+    ? prescribeLayoutStorageKey(baseStorageKey)
+    : baseStorageKey;
 
   // ── CockpitHeader handlers ────────────────────────────────────────────────
 
@@ -477,10 +495,12 @@ export default function PatientProfilePage({
   // `panesProp` test injection still wins.
   const v3Tabs = useMemo(
     () =>
-      showChart
-        ? buildCockpitTabs(templateContext, selectedTemplateId)
-        : buildWalkInCockpitTabs(templateContext, selectedTemplateId),
-    [showChart, templateContext, selectedTemplateId]
+      !showChart
+        ? buildWalkInCockpitTabs(templateContext, selectedTemplateId)
+        : prescribeMode
+          ? buildPrescribeModeTabs(templateContext, selectedTemplateId)
+          : buildCockpitTabs(templateContext, selectedTemplateId),
+    [showChart, prescribeMode, templateContext, selectedTemplateId]
   );
 
   const v3Panes = panesProp ?? v3Tabs;
@@ -548,63 +568,87 @@ export default function PatientProfilePage({
 
         {/* ── Cockpit v3 shell — takes remaining vertical space ─────────────── */}
         <div className={`min-h-0 flex-1${advanceActive ? " relative" : ""}`}>
-          <CockpitV3Shell
-            panes={v3Panes}
-            storageKey={storageKey}
-            token={token}
-            consultActive={state === "live"}
-            seedLayoutId={
-              appt.consultation_type === "video" ||
-              appt.consultation_type === "voice" ||
-              appt.consultation_type === "text"
-                ? TELE_LIVE_SEED_ID
-                : undefined
-            }
-            safetyDock={
-              <>
-                <VisitNarrativeAmendmentHost token={token} />
-                <SafetyStickyStrip appointmentId={appt.id} />
-              </>
-            }
-            describeSlot={
-              <VisitDescribeFormBar token={token} variant="embedded" />
-            }
-            actionDock={
-              <CockpitRxActionDock
-                state={state}
-                appointmentId={appt.id}
-                patientId={appt.patient_id ?? null}
-                patientName={appt.patient_name}
-                patientIdentity={{
-                  phone: appt.patient_phone,
-                  ageYears: appt.patient_age,
-                  sex: appt.patient_sex,
-                  guardianName: appt.patient_guardian_name,
-                  guardianRelation: appt.patient_guardian_relation,
-                  mrn: appt.patient_mrn,
-                  visitDate: appt.appointment_date,
-                }}
-                token={token}
-                finishBusy={finishBusy}
-                onFinish={handleFinishVisit}
-                onArmAdvance={() => armAdvance(appt.id)}
-                onParkAdvanceForEdit={parkAdvanceForEdit}
-                onSent={handleRxSent}
+          {holdForMode ? (
+            <div
+              className="h-full px-4 py-3"
+              data-testid="cockpit-mode-pending"
+              aria-busy="true"
+            >
+              <SoapSectionListSkeleton
+                testId="cockpit-mode-pending-skeleton"
+                rows={6}
               />
-            }
-            // Must be a React child of CallStageChromeProvider inside the shell
-            // so portaled VideoRoom receives chat min-width / Focus widen.
-            consultSurfaceHost={
-              useStableConsultHost ? (
-                <ConsultSurfaceHost>
-                  {renderConsultBodySurface(
-                    templateContext,
-                    selectedTemplateId
-                  )}
-                </ConsultSurfaceHost>
-              ) : null
-            }
-          />
+            </div>
+          ) : (
+            <CockpitV3Shell
+              panes={v3Panes}
+              storageKey={storageKey}
+              token={token}
+              consultActive={state === "live"}
+              modeSwitch={
+                modeApplies && visitWriting.mode ? (
+                  <VisitWritingModeSwitch
+                    mode={visitWriting.mode}
+                    onChange={visitWriting.setMode}
+                    saving={visitWriting.saving}
+                    saveFailed={visitWriting.saveFailed}
+                    onRetrySave={visitWriting.retrySave}
+                  />
+                ) : null
+              }
+              seedLayoutId={
+                appt.consultation_type === "video" ||
+                appt.consultation_type === "voice" ||
+                appt.consultation_type === "text"
+                  ? TELE_LIVE_SEED_ID
+                  : undefined
+              }
+              safetyDock={
+                <>
+                  <VisitNarrativeAmendmentHost token={token} />
+                  <SafetyStickyStrip appointmentId={appt.id} />
+                </>
+              }
+              describeSlot={
+                <VisitDescribeFormBar token={token} variant="embedded" />
+              }
+              actionDock={
+                <CockpitRxActionDock
+                  state={state}
+                  appointmentId={appt.id}
+                  patientId={appt.patient_id ?? null}
+                  patientName={appt.patient_name}
+                  patientIdentity={{
+                    phone: appt.patient_phone,
+                    ageYears: appt.patient_age,
+                    sex: appt.patient_sex,
+                    guardianName: appt.patient_guardian_name,
+                    guardianRelation: appt.patient_guardian_relation,
+                    mrn: appt.patient_mrn,
+                    visitDate: appt.appointment_date,
+                  }}
+                  token={token}
+                  finishBusy={finishBusy}
+                  onFinish={handleFinishVisit}
+                  onArmAdvance={() => armAdvance(appt.id)}
+                  onParkAdvanceForEdit={parkAdvanceForEdit}
+                  onSent={handleRxSent}
+                />
+              }
+              // Must be a React child of CallStageChromeProvider inside the shell
+              // so portaled VideoRoom receives chat min-width / Focus widen.
+              consultSurfaceHost={
+                useStableConsultHost ? (
+                  <ConsultSurfaceHost>
+                    {renderConsultBodySurface(
+                      templateContext,
+                      selectedTemplateId
+                    )}
+                  </ConsultSurfaceHost>
+                ) : null
+              }
+            />
+          )}
           {advanceActive ? (
             <AdvanceToNextPatient
               currentAppointmentId={appt.id}
@@ -628,18 +672,22 @@ export default function PatientProfilePage({
           cockpitState={state}
           noteClosed={rxFormSetup.noteClosed}
         >
-          <RxSafetyProvider token={token} patientId={appt.patient_id ?? null}>
-            <RxFormActionsBridgeProvider>
-              <PrescriptionFormShellProvider value={rxFormSetup}>
+          {/* The shell sits above the safety provider so the safety check
+            sees each medicine row's id. Without them the allergy alert's
+            "Acknowledge and continue" had no keys to record and never
+            cleared (found in the prescribe-pad close gate, pad-15). */}
+          <PrescriptionFormShellProvider value={rxFormSetup}>
+            <RxSafetyProvider token={token} patientId={appt.patient_id ?? null}>
+              <RxFormActionsBridgeProvider>
                 {/* Side-sheet host — mounted once here, above the v3 shell (which
                   lives inside `pageContent`), so any pane that calls
                   `useSideSheet()` (HistoryPane, PlanSection, Rx favorites /
                   previous-Rx) has a provider. This is the single documented
                   mount point (see SideSheetHost.tsx). */}
                 <SideSheetHost>{pageContent}</SideSheetHost>
-              </PrescriptionFormShellProvider>
-            </RxFormActionsBridgeProvider>
-          </RxSafetyProvider>
+              </RxFormActionsBridgeProvider>
+            </RxSafetyProvider>
+          </PrescriptionFormShellProvider>
         </RxLockProvider>
       </LastVisitSummaryProvider>
     </RxFormProvider>
