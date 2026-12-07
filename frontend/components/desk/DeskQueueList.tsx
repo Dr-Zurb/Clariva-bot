@@ -251,7 +251,7 @@ export function LabsOnlyVisitList({
                 </div>
                 <div
                   role="cell"
-                  className="flex items-center px-2 py-2 tabular-nums text-xs text-muted-foreground"
+                  className="flex min-w-0 items-center overflow-hidden whitespace-nowrap px-2 py-2 tabular-nums text-xs text-muted-foreground"
                 >
                   {row.patient_mrn ?? "—"}
                 </div>
@@ -730,7 +730,7 @@ export function DeskQueueList({
                   </div>
                   <div
                     role="cell"
-                    className="flex items-center px-2 py-2 tabular-nums text-xs text-muted-foreground"
+                    className="flex min-w-0 items-center overflow-hidden whitespace-nowrap px-2 py-2 tabular-nums text-xs text-muted-foreground"
                   >
                     {row.patient_mrn ?? "—"}
                   </div>
