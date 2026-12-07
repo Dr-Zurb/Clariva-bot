@@ -131,12 +131,18 @@ export async function collectVisitPayment(
   correlationId: string,
   actorId: string
 ): Promise<{ payment: VisitPaymentRow; visit: VisitPaymentSummary }> {
-  const appointment = await loadDeskAppointment(appointmentId, doctorId, correlationId);
+  // Independent reads, run together (one wait instead of three). The payment
+  // list and settings are doctor-scoped; nothing is written until the
+  // appointment is confirmed as this doctor's and every check below passes.
+  const [appointment, existing, settings] = await Promise.all([
+    loadDeskAppointment(appointmentId, doctorId, correlationId),
+    listVisitPaymentsForAppointment(appointmentId, doctorId, correlationId),
+    getDoctorSettings(doctorId),
+  ]);
   if (appointment.status === 'cancelled') {
     throw new ValidationError('Cannot record payment on a cancelled appointment');
   }
 
-  const existing = await listVisitPaymentsForAppointment(appointmentId, doctorId, correlationId);
   const current = deriveVisitPaymentStatus(existing);
   if (current === 'returned') {
     throw new ValidationError('Visit collection was already returned');
@@ -151,7 +157,6 @@ export async function collectVisitPayment(
     }
   }
 
-  const settings = await getDoctorSettings(doctorId);
   const quote = resolveDeskVisitQuote(settings);
   const amountMinor = input.method === 'no_charge' ? 0 : (input.amountMinor ?? 0);
   const note = input.note?.trim() ? input.note.trim() : null;
