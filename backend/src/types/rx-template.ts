@@ -79,6 +79,8 @@ export const RX_TEMPLATE_SCOPE_VALUES = [
   'assessment_full',
   'known_conditions',
   'free_text_notes',
+  // prescribe-pad: the whole visit, saved and applied on the Rx pad (migration 301).
+  'visit_full',
 ] as const;
 
 export type RxTemplateScope = (typeof RX_TEMPLATE_SCOPE_VALUES)[number];

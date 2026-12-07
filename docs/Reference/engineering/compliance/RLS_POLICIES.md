@@ -639,6 +639,44 @@ Private bucket. Path `{doctor_id}/logo.{png|jpg}`. Doctors get SELECT-own on the
 
 **Writes:** No insert, update, or delete policy. The service role writes the notice version, the purpose (`chart` or `teleconsult`), the capture (`join`, `link`, `qr`, or `verbal`), and the times. No name and no note text. Another doctor’s id matches no row. Deleting the account or the patient deletes the row. Withdrawal sets `withdrawn_at`. It does not delete the visit note.
 
+## `consult_voice_captures` (migration 296)
+
+**RLS Enabled:** ✅ Yes. Applied by the owner on 6 Dec 2026. A read-only check that day: the anon key reads 0 rows and lists 0 objects. A doctor-token check waits for the first real row.
+
+**Policies:**
+- `consult_voice_captures_select_own_doctor`: `SELECT` where `session_id` is one of the doctor's own `consultation_sessions` (`doctor_id = auth.uid()`).
+
+**Writes:** No insert, update, or delete policy. The service role writes:
+- the patient's answer (`yes`, `no` or `withdrawn`), who gave it, the notice version and language;
+- the capture times, length, size and gaps;
+- the keep tick, who set it, when, and when it locks;
+- the deletion time and reason.
+
+The row holds no file path, no name and no free text. A patient reads nothing directly; the server answers for them. Another doctor reads nothing. Deleting the session deletes the row. The voice file itself is guarded separately by `recording_artifact_index`, which restricts session deletion.
+
+## Storage — `consult-voice` (migration 296)
+
+Private bucket for consult voice recorded in the doctor's browser. Audio types only (`audio/webm`, `audio/mp4`, `audio/ogg`), with a 100 MB cap per object. Both limits are set in the migration and are provisional until the `bvr-03` trial. **No storage policy of any kind.** No doctor or patient can read, list, write, or delete. The server mints a signed upload URL for one fixed path per piece and is the only reader. The first folder is the consultation session id; keys hold ids and numbers only. Not kept means the server deletes the object.
+
+## Older recording tables
+
+Documented 6 Dec 2026 (browser-recording `bvr-19`). Columns are in [DB_SCHEMA.md](../architecture/DB_SCHEMA.md#older-recording-tables-twilio-recording-rec-v2). The service role writes every one of them. Patients and doctors reach recordings only through the server.
+
+| Table | Migration | RLS | Policies |
+|---|---|---|---|
+| `signed_url_revocation` | `054` | ✅ Enabled | None. Service role only. |
+| `account_deletion_audit` | `054` | ✅ Enabled | None. Service role only. |
+| `regulatory_retention_policy` | `055` | ✅ Enabled | None. Service role only. |
+| `recording_artifact_index` | `056` | ✅ Enabled | None. Service role only. |
+| `archival_history` | `057` | ✅ Enabled | None. Service role only. |
+| `consultation_transcripts` | `061` | ✅ Enabled | None. Service role only. No new rows while transcription is off (`bvr-05`). |
+| `consultation_recording_audit` | `064` | ⚠️ **Not enabled in any migration** | None. The migration calls it service-role-only, but no migration runs `ENABLE ROW LEVEL SECURITY` on it (checked 6 Dec 2026). Migration `300` (written 6 Dec 2026, **not yet applied**) turns it on with no policy. Open item for the owner: apply `300`. |
+| `recording_access_audit` | `065` | ✅ Enabled | None. Service role only. |
+| `video_escalation_audit` | `070` | ✅ Enabled | `video_escalation_audit_select_participants`: `SELECT` where the session's `doctor_id = auth.uid()` or its `patient_id = auth.uid()`. |
+| `video_otp_window` | `070` | ✅ Enabled | `video_otp_window_select_self`: `SELECT` where `patient_id = auth.uid()`. |
+| `video_replay_otp_attempts` | `074` | ✅ Enabled | None. Service role only. |
+| `doctor_recording_attestation` | `210` | ✅ Enabled | None. Service role only. |
+
 ## 🚫 Never Do These
 
 **AI Agents MUST NEVER:**

@@ -4,6 +4,7 @@
 > **Locked:** 2026-08-17
 > **Supersedes (in part):** Plan 02 Decision 4, Plan 08 Decision 10 — see §Reversals.
 > **Scope of this doc:** product + architecture decisions only. Implementation lives in phase batch plans.
+> **6 Dec 2026 — replaced in part** by the [browser-recording plan](../../../../Product%20plans/browser-recording/v1.md) ("What this replaces"): REC-D1, REC-D2, REC-D4, REC-D6, REC-D19…D22 and the video grant change. REC-D5, REC-D13…D16, REC-D24 and REC-D25 are kept. The text below is the August record.
 
 ---
 

@@ -1547,6 +1547,8 @@ export interface SlotPageInfoData {
   mode?: "book" | "reschedule";
   appointmentId?: string;
   opdMode?: OpdModeApi;
+  /** browser-recording bvr-04. Absent on an older server. */
+  recordingMode?: RecordingMode;
   /**
    * ARM-10: false when payment must not run until chat/staff gate clears.
    * Reschedule flow is always allowed here (true).
@@ -1645,6 +1647,8 @@ export interface PublicClinicPageInfoData {
   timezone: string;
   mode: "book";
   opdMode?: OpdModeApi;
+  /** browser-recording bvr-04. Absent on an older server. */
+  recordingMode?: RecordingMode;
   dayModes?: Record<string, OpdModeApi>;
   bookingAllowed?: boolean;
   bookingBlockedReason?: BookingBlockedReasonApi;
@@ -2226,6 +2230,8 @@ export type GetConsultationTokenData =
       appointmentId: string;
       scheduledStartAt: string | null;
       consultationType: string | null;
+      /** browser-recording bvr-11. Absent on an older server. */
+      recordingMode?: RecordingMode;
     };
 
 export interface LobbyHeartbeatData {
@@ -2616,7 +2622,19 @@ export interface RecordingStateData {
   autoResumeAt?: string;
   autoResumeExtensionsUsed?: 0 | 1;
   autoResumeBoundMs?: number;
+  /**
+   * browser-recording bvr-04. `off`: consults are not recorded and the
+   * screens show nothing about recording. Absent on an older server.
+   */
+  recordingMode?: RecordingMode;
 }
+
+/**
+ * Whether consults are recorded, and how. bvr-04 added `off`; bvr-11 adds
+ * `browser` (voice captured in the doctor's browser). Every Twilio-recording
+ * surface keys off `twilio` only.
+ */
+export type RecordingMode = "off" | "twilio" | "browser";
 
 /**
  * POST /api/v1/consultation/:sessionId/recording/pause
@@ -2845,7 +2863,15 @@ export type ReplayDenyReason =
   // Plan 08 · Task 44 · Decision 10 LOCKED — video replay gated on
   // 30-day-rolling SMS OTP. Client renders the OTP modal on this code.
   | "no_video_artifact"
-  | "video_otp_required";
+  | "video_otp_required"
+  // browser-recording bvr-16: browser voice. Not kept / still being
+  // decided / deleted. Each has its own words in the player (bvr-17).
+  | "voice_not_kept"
+  | "voice_choice_open"
+  | "voice_deleted"
+  // bvr-16 fix 2: doctor only. The keep tick is off but can still be
+  // turned on until the choice locks (`keepLocksAt` / `details.locksAt`).
+  | "voice_keep_open";
 
 export interface ReplayMintData {
   signedUrl: string;
@@ -2979,6 +3005,16 @@ export interface ReplayStatusData {
   audioCompositions?: ReplayCompositionRef[];
   /** Completed video legs, `startedAt` ascending. rec-29 / REC5-D4. */
   videoCompositions?: ReplayCompositionRef[];
+  /** browser-recording bvr-16: where the recording comes from. */
+  source?: "twilio" | "consult_voice";
+  /** bvr-16: with reason `voice_keep_open`, when the keep choice locks. ISO-8601. */
+  keepLocksAt?: string;
+  /** Present for browser voice when `available` is true. */
+  voice?: {
+    durationSeconds: number | null;
+    hasGaps: boolean;
+    gapSeconds: number;
+  };
 }
 
 /**
@@ -5244,6 +5280,8 @@ export interface ExchangeExtraParticipantResult {
   twilioToken: string | null;
   /** Twilio room name (== `consultation_sessions.provider_session_id`). */
   roomName: string | null;
+  /** browser-recording bvr-11 (BR-17). Absent on an older server. */
+  recordingMode?: RecordingMode;
 }
 
 export interface RevokeExtraParticipantResult {
@@ -6658,6 +6696,11 @@ export interface RecordingAttestationStatusView {
   policyVersion: string;
   acceptedAt: string | null;
   clauses: string[];
+  /**
+   * browser-recording bvr-04. `off`: consults are not recorded and the
+   * attestation is not needed to start one. Absent on an older server.
+   */
+  recordingMode?: RecordingMode;
 }
 
 export async function getRecordingAttestationStatus(

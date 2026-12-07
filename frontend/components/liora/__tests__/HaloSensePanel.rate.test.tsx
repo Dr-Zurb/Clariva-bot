@@ -50,8 +50,8 @@ function seeded(): HaloSenseChat {
       {
         id: 2,
         role: "assistant",
-        text: "Halo Sense cannot help with that here.",
-        reply: { kind: "text", text: "Halo Sense cannot help with that here." },
+        text: "AxoAid cannot help with that here.",
+        reply: { kind: "text", text: "AxoAid cannot help with that here." },
       },
     ],
   };
@@ -76,7 +76,7 @@ function Panel() {
   );
 }
 
-describe("Halo Sense thumbs", () => {
+describe("AxoAid thumbs", () => {
   it("saves, clears, and changes a thumb, and the request has no reply text", async () => {
     render(
       <HaloSenseHandoffProvider>

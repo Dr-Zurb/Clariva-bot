@@ -63,7 +63,7 @@ Violet means AI, and only AI.
 
 - Drafts and proposals use a pale AI tint, an AI border, and a text label.
 - Icon triggers in a dense clinical row stay muted until hover or keyboard focus.
-- Persistent AI entry points (the header Halo Sense button, Chart Sense, the medication Refine button) use the AI colour at rest.
+- Persistent AI entry points (the header AxoAid button, Chart Sense, the medication Refine button) use the AI colour at rest.
 - The doctor's accept, apply, or add action stays primary blue.
 - Colour is never the only marker. A proposal still needs words.
 

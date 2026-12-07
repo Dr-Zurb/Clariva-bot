@@ -20,6 +20,7 @@ import {
   RECORDING_ATTESTATION_POLICY_VERSION,
 } from '../constants/recording-attestation';
 import type { DoctorRecordingAttestationRow } from '../types/doctor-recording-attestation';
+import { getRecordingMode, isTwilioRecordingOn, type RecordingMode } from './recording-mode';
 import {
   DoctorRecordingAttestationRequiredError,
   InternalError,
@@ -60,7 +61,13 @@ export async function getDoctorRecordingAttestationStatus(doctorId: string): Pro
   policyVersion: string;
   acceptedAt: string | null;
   clauses: readonly string[];
+  /**
+   * browser-recording bvr-04 (additive). `off`: consults are not
+   * recorded and the attestation is not required to start one.
+   */
+  recordingMode: RecordingMode;
 }> {
+  const recordingMode = getRecordingMode();
   const admin = requireAdmin();
   const policyVersion = RECORDING_ATTESTATION_POLICY_VERSION;
   const { data, error } = await admin
@@ -84,6 +91,7 @@ export async function getDoctorRecordingAttestationStatus(doctorId: string): Pro
       policyVersion,
       acceptedAt: null,
       clauses: RECORDING_ATTESTATION_CLAUSES,
+      recordingMode,
     };
   }
 
@@ -91,6 +99,7 @@ export async function getDoctorRecordingAttestationStatus(doctorId: string): Pro
   return {
     ...mapped,
     clauses: RECORDING_ATTESTATION_CLAUSES,
+    recordingMode,
   };
 }
 
@@ -142,6 +151,9 @@ export async function acceptDoctorRecordingAttestation(doctorId: string): Promis
 
 /** Gate for consult start (voice + video). Call on every start. */
 export async function assertDoctorRecordingAttestation(doctorId: string): Promise<void> {
+  // browser-recording bvr-04: the attestation is about recording. With
+  // recording off there is nothing to attest to, so no doctor is blocked.
+  if (!isTwilioRecordingOn()) return;
   const status = await getDoctorRecordingAttestationStatus(doctorId);
   if (!status.accepted) {
     throw new DoctorRecordingAttestationRequiredError();

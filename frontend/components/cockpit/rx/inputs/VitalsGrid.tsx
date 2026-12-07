@@ -514,7 +514,7 @@ export function VitalsGrid({ disabled: disabledProp = false }: VitalsGridProps) 
   const demographicsQuery = useQuery({
     queryKey: queryKeys.patient(patientId ?? "").growthDemographics(),
     queryFn: async () => {
-      const res = await getPatientById(token, patientId!);
+      const res = await getPatientById(patientId!, token);
       return {
         dateOfBirth: res.data.patient.date_of_birth ?? null,
         gender: res.data.patient.gender ?? null,

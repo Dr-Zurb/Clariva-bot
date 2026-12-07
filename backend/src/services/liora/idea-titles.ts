@@ -162,7 +162,7 @@ export async function suggestIdeaTitles(
   const reset = nextLocalMidnight(now, zone).toISOString();
   const used = await full.store.getAsks(input.doctorId, day);
   if (used >= full.dailyLimit) {
-    throw new TooManyRequestsError(`Halo Sense is done for today. Asks reset at ${reset}.`);
+    throw new TooManyRequestsError(`AxoAid is done for today. Asks reset at ${reset}.`);
   }
   if (ideaSteerIsClinical(input.steer) || ideaSteerIsClinical(input.question ?? '')) {
     throw new ForbiddenError(CLINICAL_LINE);
@@ -244,7 +244,7 @@ export async function suggestIdeaTitles(
   try {
     model = await full.callModel(prompt, full.signal);
   } catch {
-    logger.warn({ correlationId: input.correlationId }, 'Halo Sense model call failed');
+    logger.warn({ correlationId: input.correlationId }, 'AxoAid model call failed');
     await countedFailure(full, input, day, baseMeta);
     throw new ServiceUnavailableError(HALO_SENSE_MODEL_FAILED);
   }
@@ -259,7 +259,7 @@ export async function suggestIdeaTitles(
   try {
     await full.store.countAsk(input.doctorId, day, model.tokensSent, model.tokensReceived);
   } catch {
-    logger.warn({ correlationId: input.correlationId }, 'Halo Sense count failed');
+    logger.warn({ correlationId: input.correlationId }, 'AxoAid count failed');
   }
   await full.audit(
     {
@@ -292,7 +292,7 @@ async function countedFailure(
   try {
     await full.store.countAsk(input.doctorId, day, 0, 0);
   } catch {
-    logger.warn({ correlationId: input.correlationId }, 'Halo Sense count failed');
+    logger.warn({ correlationId: input.correlationId }, 'AxoAid count failed');
   }
   await full.audit(
     {

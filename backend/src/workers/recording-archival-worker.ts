@@ -75,6 +75,19 @@
  *   (conservative — we never under-retain a pediatric record because
  *   DOB is missing).
  *
+ * ## Browser consult voice (bvr-18)
+ *
+ *   `consult_voice` index entries (bucket `consult-voice`, migration 296)
+ *   are delete candidates only when their capture record is "kept" and
+ *   not held for a complaint or claim (`voiceRetentionGate`). Not-kept and
+ *   withdrawn voice belongs to the 24-hour clean-up job (bvr-14), so the
+ *   two jobs never act on the same file. A kept file past its cutoff is
+ *   deleted through `deleteKeptVoice`, which removes the file and any
+ *   pieces, checks they are gone, writes `archival_history` with the
+ *   policy id, stamps the index entry, marks the capture record
+ *   "deleted" (`retention_expired`) and writes the recording ledger.
+ *   Still a dry run unless `ARCHIVAL_HARD_DELETE_ENABLED` is true.
+ *
  * @see backend/migrations/055_regulatory_retention_policy.sql
  * @see backend/migrations/056_recording_artifact_index.sql
  * @see backend/migrations/057_archival_history.sql
@@ -83,12 +96,19 @@
 
 import { getSupabaseAdminClient } from '../config/database';
 import { logger } from '../config/logger';
-import { InternalError, NotFoundError } from '../utils/errors';
+import { ConflictError, InternalError, NotFoundError } from '../utils/errors';
 import {
   resolveRetentionPolicy,
   type ResolveRetentionPolicyResult,
 } from '../services/regulatory-retention-service';
 import { deleteObject, parseStorageUri } from '../services/storage-service';
+import { deleteKeptVoice, voiceRetentionGate, type VoiceRetentionGate } from '../services/consult-voice/kept-voice';
+import { CONSULT_VOICE_ARTIFACT_KIND } from '../types/consult-voice-capture';
+import {
+  isPatientReplayWindowOpen,
+  patientReplayDays,
+  patientReplayWindowEndsAt,
+} from '../services/recording-replay-window';
 import { deleteComposition } from '../services/twilio-compositions';
 import { deleteRecording } from '../services/twilio-recordings';
 
@@ -385,9 +405,11 @@ export async function scanHideCandidates(
     const doctor = await cache.getDoctor(sess.doctor_id);
     const policy = await cache.getPolicy(doctor.country, doctor.specialty, asOf);
 
-    const endMs = new Date(sess.actual_ended_at).getTime();
-    const selfServeThreshold = endMs + policy.patientSelfServeDays * MS_PER_DAY;
-    if (selfServeThreshold > asOf.getTime()) continue;
+    // bvr-18 §4.1: the same window replay uses (`recording-replay-window.ts`),
+    // so the patient loses replay and the artifact is hidden on the same day.
+    const selfServeDays = patientReplayDays(policy);
+    const windowEndsAt = patientReplayWindowEndsAt(new Date(sess.actual_ended_at), selfServeDays);
+    if (isPatientReplayWindowOpen({ endsAt: windowEndsAt }, asOf)) continue;
 
     candidates.push({
       artifactId: row.id,
@@ -399,7 +421,7 @@ export async function scanHideCandidates(
       policy: {
         country: policy.matchedCountry,
         specialty: policy.matchedSpecialty,
-        patientSelfServeDays: policy.patientSelfServeDays,
+        patientSelfServeDays: selfServeDays,
         matchedTier: policy.matchedTier,
       },
     });
@@ -454,7 +476,45 @@ export async function scanDeleteCandidates(
     });
   }
 
-  return candidates;
+  return keepOnlyKeptVoice(candidates);
+}
+
+/**
+ * bvr-18: a `consult_voice` candidate stays only when its capture record
+ * is kept and not held. Counts of the rest are logged (ids not needed:
+ * they are the 24-hour job's, or held on purpose).
+ */
+async function keepOnlyKeptVoice(candidates: DeleteCandidate[]): Promise<DeleteCandidate[]> {
+  const voiceSessions = [
+    ...new Set(candidates.filter((c) => c.artifactKind === CONSULT_VOICE_ARTIFACT_KIND).map((c) => c.sessionId)),
+  ];
+  if (voiceSessions.length === 0) return candidates;
+
+  const gate = await voiceRetentionGate(voiceSessions);
+  const excluded: Record<Exclude<VoiceRetentionGate, 'eligible'>, string[]> = { not_kept: [], held: [], no_record: [] };
+  const kept = candidates.filter((c) => {
+    if (c.artifactKind !== CONSULT_VOICE_ARTIFACT_KIND) return true;
+    const verdict = gate.get(c.sessionId) ?? 'no_record';
+    if (verdict === 'eligible') return true;
+    excluded[verdict].push(c.sessionId);
+    return false;
+  });
+
+  if (excluded.not_kept.length + excluded.held.length > 0) {
+    logger.info(
+      { notKept: excluded.not_kept.length, held: excluded.held.length },
+      'archival_delete_phase_voice_excluded',
+    );
+  }
+  if (excluded.no_record.length > 0) {
+    // A voice file with no capture record cannot be told kept from not
+    // kept. Never deleted here; a person looks.
+    logger.error(
+      { count: excluded.no_record.length, sessionIds: excluded.no_record.slice(0, 50) },
+      'archival_delete_phase_voice_no_record',
+    );
+  }
+  return kept;
 }
 
 // ----------------------------------------------------------------------------
@@ -598,6 +658,18 @@ export async function runHardDeletePhase(
 
   for (const candidate of candidates) {
     try {
+      if (candidate.artifactKind === CONSULT_VOICE_ARTIFACT_KIND) {
+        // bvr-18: kept browser voice. deleteKeptVoice re-checks that the
+        // record is still kept and unheld right before the delete.
+        const done = await deleteVoiceAtRetention(candidate, input.correlationId);
+        if (done) {
+          deleted += 1;
+          deletedSupabase += 1;
+          if (typeof candidate.bytes === 'number') bytesFreed += candidate.bytes;
+        }
+        continue;
+      }
+
       // Re-verify hard_deleted_at IS NULL right before the destroy call.
       // Not a row-level lock (see file header). Two ticks can still race;
       // Twilio 404 / Supabase not-found is what makes a double-delete
@@ -770,6 +842,48 @@ export async function runHardDeletePhase(
     deletedSupabase,
     failedUnclassifiable,
   };
+}
+
+/**
+ * bvr-18: delete one kept consult voice file at the end of retention.
+ * True when this run deleted it. A record that is no longer eligible
+ * (deleted by another run, held since the scan) is skipped, not failed.
+ */
+async function deleteVoiceAtRetention(candidate: DeleteCandidate, correlationId: string): Promise<boolean> {
+  try {
+    const result = await deleteKeptVoice({
+      sessionId: candidate.sessionId,
+      reason: 'retention_expired',
+      historyReason: buildDeletionReason(candidate, 'supabase_storage'),
+      policyId: candidate.policy.policyId,
+      actor: { kind: 'system' },
+      correlationId,
+    });
+    logger.info(
+      {
+        correlationId,
+        artifactId: candidate.artifactId,
+        sessionId: candidate.sessionId,
+        storageHost: 'supabase_storage',
+        artifactKind: candidate.artifactKind,
+        outcome: result.outcome,
+        historyWritten: true,
+        stamped: true,
+      },
+      'archival_delete_phase_provider_recorded',
+    );
+    await maybeCleanupRevocationRow(candidate.storageUri, correlationId);
+    return result.outcome === 'deleted';
+  } catch (err) {
+    if (err instanceof ConflictError) {
+      logger.info(
+        { correlationId, artifactId: candidate.artifactId, sessionId: candidate.sessionId, refusal: err.details?.code },
+        'archival_delete_phase_voice_skipped',
+      );
+      return false;
+    }
+    throw err;
+  }
 }
 
 function emptyDeleteResult(): RunHardDeletePhaseResult {

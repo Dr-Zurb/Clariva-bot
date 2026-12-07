@@ -150,6 +150,8 @@ TEST_DM_LOG=/tmp/clariva-dev.log npm run test:dm-conversation
 
 ### 4.2 Consent → recording → slot · **manual**
 
+> **6 Dec 2026 (`bvr-19`):** the chat no longer asks about recording. The step was removed in `rec-08`…`rec-10` (the old state fields are only stripped now, `conversation-state-io.ts`). Rows 4.2g and 4.2h are retired: skip them. Under the [browser-recording plan](../../../../Work/Product%20plans/browser-recording/v1.md) the patient answers Yes or No in the consult waiting room instead (BR-3), built and off until launch.
+
 | # | Scenario | Expected | Expected branch | Coverage | Pass/Fail |
 |---|----------|----------|-----------------|----------|-----------|
 | 4.2a | Consent granted | Proceeds; patient row written. | `consent_flow` | manual | |
@@ -158,8 +160,8 @@ TEST_DM_LOG=/tmp/clariva-dev.log npm run test:dm-conversation
 | 4.2d | Extras supplied (allergies, meds) | Captured into appointment notes. | `consent_flow` | manual | |
 | 4.2e | Correction after consent | Returns to confirm; no full restart. | `consent_correction_back` | manual | |
 | 4.2f | Unclear consent reply | Clarifies rather than guessing. | `consent_flow` | manual | |
-| 4.2g | Recording consent ask | Clear yes/no prompt. | `recording_consent_injected` | manual | |
-| 4.2h | Recording "no" | One re-pitch max, then continues. | `recording_consent_flow` | manual | |
+| 4.2g | Recording consent ask | Clear yes/no prompt. | `recording_consent_injected` | manual | Retired 6 Dec 2026 |
+| 4.2h | Recording "no" | One re-pitch max, then continues. | `recording_consent_flow` | manual | Retired 6 Dec 2026 |
 | 4.2i | Slot link | **Real URL**, no `[link]` placeholder; opens in IG. | `slot_selection` | manual | |
 | 4.2j | Ask for new link | Re-sends. | `slot_selection` | manual | |
 | 4.2k | Short ack after link ("thanks") | Brief close, no loop. | `post_booking_ack` | manual | |

@@ -198,6 +198,12 @@ describe("VitalsGrid", () => {
     });
   });
 
+  it("fetches the patient by id with the token as the second argument (never the token in the URL)", async () => {
+    renderWithProvider();
+    await waitFor(() => expect(mockedGetPatient).toHaveBeenCalled());
+    expect(mockedGetPatient).toHaveBeenCalledWith("pat-1", "tok");
+  });
+
   describe("BP / glucose cluster row", () => {
     it("isolates cluster cards above numeric vitals so they never share a row with HR", async () => {
       renderWithProvider();

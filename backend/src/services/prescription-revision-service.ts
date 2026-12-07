@@ -96,6 +96,7 @@ export const PRESCRIPTION_CLONE_CLINICAL_COLUMNS = [
   'patient_education',
   'clinical_notes',
   'plan_custom_sections',
+  'objective_custom_sections',
 ] as const;
 
 const MEDICINE_COPY_COLUMNS = [

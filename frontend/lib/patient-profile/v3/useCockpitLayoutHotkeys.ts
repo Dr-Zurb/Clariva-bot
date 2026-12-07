@@ -3,7 +3,8 @@
 import { useEffect } from "react";
 import {
   DEFAULT_LAYOUTS,
-  type DefaultLayoutId,
+  type BuiltInLayoutEntry,
+  type BuiltInLayoutId,
 } from "@/lib/patient-profile/v3/default-layouts";
 
 const IS_MAC =
@@ -42,24 +43,32 @@ function isMidTextInput(): boolean {
   return active.isContentEditable;
 }
 
-const HOTKEY_LAYOUT_ENTRIES = DEFAULT_LAYOUTS.filter(
-  (e): e is typeof e & { hotkey: string } => Boolean(e.hotkey),
-).map((e) => [e.hotkey, e.id] as const);
+function hotkeyEntries(
+  entries: readonly BuiltInLayoutEntry[],
+): (readonly [string, BuiltInLayoutId])[] {
+  return entries
+    .filter((e): e is typeof e & { hotkey: string } => Boolean(e.hotkey))
+    .map((e) => [e.hotkey, e.id] as const);
+}
 
 /**
  * Registers mod+shift+1..4 layout switches on the document (cv3l-02).
- * Skips while focus is in a text field (Rx / notes).
+ * Skips while focus is in a text field (Rx / notes). `entries` is the
+ * current tab set's built-in layouts: in Prescribe mode only the first two
+ * shortcuts exist (prescribe-pad PT-8).
  */
 export function useCockpitLayoutHotkeys(
   enabled: boolean,
-  applyDefaultLayout: (id: DefaultLayoutId) => void,
+  applyDefaultLayout: (id: BuiltInLayoutId) => void,
+  entries: readonly BuiltInLayoutEntry[] = DEFAULT_LAYOUTS,
 ): void {
   useEffect(() => {
     if (!enabled) return;
+    const bindings = hotkeyEntries(entries);
 
     function onKeyDown(event: KeyboardEvent) {
       if (isMidTextInput()) return;
-      for (const [combo, id] of HOTKEY_LAYOUT_ENTRIES) {
+      for (const [combo, id] of bindings) {
         if (!comboMatches(combo, event)) continue;
         event.preventDefault();
         applyDefaultLayout(id);
@@ -69,7 +78,7 @@ export function useCockpitLayoutHotkeys(
 
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [enabled, applyDefaultLayout]);
+  }, [enabled, applyDefaultLayout, entries]);
 }
 
 /** Human-readable shortcut hint for menu labels (e.g. ⌘⇧1). */

@@ -16,7 +16,8 @@ Strategy, regulatory launch planning, and go-to-market — for founders and comm
 | [COST_TRACKER.md](./COST_TRACKER.md) | Vendor spend ledger + [cost-cut stack](/Users/abhisheksahil/.cursor/projects/Users-abhisheksahil-Desktop-Clariva-Bot/canvases/cost-cut-stack.canvas.tsx) |
 | [PRICING_AND_UNIT_ECONOMICS.md](./PRICING_AND_UNIT_ECONOMICS.md) | Plan structure, cost to serve per doctor, gross margin |
 | [PRICING_MODEL_DECISIONS.md](./PRICING_MODEL_DECISIONS.md) | Live pricing discussion — what we ruled out and why. Nothing locked |
-| [NOTE-2026-11-03-launch-repricing.md](./NOTE-2026-11-03-launch-repricing.md) | 3 Nov 2026 rethink. Not applied. Site still shows ₹999 / 20 / ₹49 / ₹12,499 |
+| [NOTE-2026-11-03-launch-repricing.md](./NOTE-2026-11-03-launch-repricing.md) | 3 Nov 2026 rethink. Not applied. Its cost rebuild stands. Its ₹999 / 30 / ₹29 lean is replaced by the 4 Dec note |
+| [NOTE-2026-12-04-flat-plans-repricing.md](./NOTE-2026-12-04-flat-plans-repricing.md) | 4 Dec 2026 working sheet: flat plans, Clinic ₹1,499 and Creator ₹2,499, add-ons in the app. Not applied. Site still shows ₹999 / 20 / ₹49 / ₹12,499 |
 | [ICP_AND_FIRST_CUSTOMER.md](./ICP_AND_FIRST_CUSTOMER.md) | Who to sell to first, objection handling, sourcing |
 | [SOCIAL_AFTER_REVIEW.md](./SOCIAL_AFTER_REVIEW.md) | After the 22 Oct 2026 messaging refusal: the page, how to get doctors, what else to build. §5 (26 Oct): autoposting is Meta’s, so it is not the product |
 | [PILOT_AGREEMENT.md](./PILOT_AGREEMENT.md) | One-page founding-doctor paper + the P0 gate for pilots |

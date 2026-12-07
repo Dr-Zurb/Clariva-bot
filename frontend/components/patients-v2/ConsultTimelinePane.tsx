@@ -11,6 +11,7 @@ import { buildCockpitAppointmentPath } from "@/lib/cockpit/back-target";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { formatLockTime, VOICE_KEEP_COPY } from "@/components/voice-capture/VoiceKeepChoice";
 
 /**
  * rec-28 — consult timeline on the patient profile Overview.
@@ -58,8 +59,37 @@ function transcriptStatusCopy(entry: ConsultTimelineEntry): string | null {
   return null;
 }
 
+/**
+ * bvr-13 §3.3: the same words as the ended consult. No chip when the
+ * patient said no before the consult or nothing was saved.
+ */
+export function voiceChip(entry: ConsultTimelineEntry): string | null {
+  const voice = entry.voice;
+  if (!voice) return null;
+  switch (voice.status) {
+    case "open":
+      return voice.locksAt
+        ? `Voice: keep or not until ${formatLockTime(voice.locksAt)}`
+        : "Voice: keep or not";
+    case "kept":
+      return VOICE_KEEP_COPY.kept;
+    case "not_kept":
+      return VOICE_KEEP_COPY.notKept;
+    case "patient_withdrew":
+      return "Voice not kept (patient said no)";
+    case "deleted_retention":
+      return VOICE_KEEP_COPY.deletedRetention;
+    case "deleted_on_request":
+      return VOICE_KEEP_COPY.deletedOnRequest;
+    default:
+      return null;
+  }
+}
+
 function artifactChips(entry: ConsultTimelineEntry): string[] {
   const chips: string[] = [];
+  const voice = voiceChip(entry);
+  if (voice) chips.push(voice);
   if (entry.artifacts.hasRecording) chips.push("Recording");
   if (entry.artifacts.recordingDeleted && !entry.artifacts.hasRecording) {
     chips.push("Recording deleted (retention)");

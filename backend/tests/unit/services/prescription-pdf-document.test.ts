@@ -296,6 +296,25 @@ describe('mapPrescriptionToPdfBody (sh-12)', () => {
       },
     ]);
   });
+
+  it('maps custom Objective sections into their own blocks, leaving the exam text alone (pad-10)', () => {
+    const body = mapPrescriptionToPdfBody(
+      {
+        ...emptyRx,
+        examination_findings: 'Chest clear',
+        objective_custom_sections: [
+          { id: 'o1', title: ' Gait ', body: ' Dummy normal gait ', children: [] },
+          { id: 'o2', title: '   ', body: '   ', children: [] },
+        ],
+      },
+      [],
+    );
+    expect(body.examinationFindings).toBe('Chest clear');
+    expect(body.objectiveCustomSections).toEqual([
+      { title: 'Gait', body: 'Dummy normal gait', children: [] },
+    ]);
+    expect(mapPrescriptionToPdfBody({ ...emptyRx }, []).objectiveCustomSections).toEqual([]);
+  });
 });
 
 describe('PrescriptionDocument investigations', () => {
@@ -556,4 +575,5 @@ describe('PrescriptionDocument custom subsections block (subj-22)', () => {
     expect(texts).toContain('Notes');
     expect(texts).toContain('Item');
   });
+
 });

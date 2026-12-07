@@ -1,5 +1,5 @@
 /**
- * Halo Sense on the open visit (cai-52, cai-59, cai-60).
+ * AxoAid on the open visit (cai-52, cai-59, cai-60).
  * The sheet and the pane share one conversation. It is not saved.
  */
 
@@ -267,7 +267,7 @@ export function ChartSensePanel({ onUsePane }: { onUsePane?: () => void }): JSX.
         <HaloSenseMessageBox
           id={boxId}
           ref={boxRef}
-          label="Message Halo Sense"
+          label="Message AxoAid"
           value={draft}
           placeholder="Fever 3 days, PCM 650 SOS"
           disabled={!allowed}

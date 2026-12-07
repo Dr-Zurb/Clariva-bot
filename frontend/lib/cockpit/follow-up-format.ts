@@ -23,6 +23,29 @@ export function formatStructuredFollowUp(
   return `in ${value} ${unitLabel}`;
 }
 
+/** A number typed with no unit yet, or a unit with no number yet. */
+export function isFollowUpIntervalIncomplete(
+  value: number | null | undefined,
+  unit: FollowUpUnit | null | undefined,
+): boolean {
+  if (unit === "as_needed") return false;
+  return (value != null) !== (unit != null);
+}
+
+/**
+ * The structured follow-up to save. While the interval is half-entered it is
+ * left out, so the server keeps what it has and the rest of the visit still
+ * saves (the server refuses an unpaired value or unit). prescribe-pad pad-15.
+ */
+export function followUpIntervalForSave(
+  value: number | null | undefined,
+  unit: FollowUpUnit | null | undefined,
+): { followUpValue?: number | null; followUpUnit?: FollowUpUnit | null } {
+  if (isFollowUpIntervalIncomplete(value, unit)) return {};
+  if (unit === "as_needed") return { followUpValue: null, followUpUnit: unit };
+  return { followUpValue: value ?? null, followUpUnit: unit ?? null };
+}
+
 /**
  * Resolve the patient-facing follow-up string.
  * Structured interval + notes merge; either alone is fine.

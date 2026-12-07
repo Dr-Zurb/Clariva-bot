@@ -63,6 +63,7 @@ import {
   recordExtraParticipantLeft,
   type ExchangeExtraParticipantResult,
 } from "@/lib/api";
+import { VoiceGuestNotice } from "@/components/voice-capture/VoiceGuestNotice";
 import {
   AUTO_PUBLISH_VIDEO_CONSTRAINTS,
   CONSULT_PREFERRED_VIDEO_CODECS,
@@ -336,6 +337,8 @@ export default function VideoInvitePage() {
           rest of this call. You won&apos;t be able to see anything from
           before you joined.
         </p>
+        {/* browser-recording bvr-11: joining is the guest's yes (BR-17). */}
+        <VoiceGuestNotice recordingMode={exchange.recordingMode} />
         <button
           type="button"
           onClick={() => void handleJoin()}

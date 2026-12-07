@@ -147,6 +147,12 @@ export interface PrescriptionPdfBodyData {
    * Empty/absent → no block rendered. Optional for call-site parity.
    */
   planCustomSections?: OutputCustomSubsection[];
+  /**
+   * prescribe-pad pad-10 — doctor-defined custom Objective sections.
+   * Already sanitised + empty-omitted; renders after Examination.
+   * Empty/absent → no block rendered.
+   */
+  objectiveCustomSections?: OutputCustomSubsection[];
 }
 
 export interface PrescriptionPdfData {

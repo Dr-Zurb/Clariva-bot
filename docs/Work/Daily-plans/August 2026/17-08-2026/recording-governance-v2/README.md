@@ -3,6 +3,8 @@
 > **Prefix:** `rec`
 > **Started:** 2026-08-17
 > **Status:** p1 code shipped 2026-08-18; **p1 not Closed**. p3 code shipped 2026-08-19; **p3 not Closed** (founder smoke + metric #4). p2 coding landed 2026-08-23; **p2 not Closed** (REC-D2: counsel, owner-approved copy, owner-approved version string). p4 code shipped 2026-08-20; **p4 not Closed** (founder smoke + metric #3). p5 coding shipped 2026-08-22; **p5 not Closed** (founder smoke + metrics #1–#4). **Program is not Closed.**
+> **6 Dec 2026 — being replaced in part.** The owner chose voice recording made in the doctor's browser, kept only when the doctor ticks a box, and dropped transcripts. See [`browser-recording/`](../../../December%202026/06-12-2026/browser-recording/README.md). Its product plan lists which decisions here change (REC-D1, REC-D2, REC-D4, REC-D19…D22 and the video grant). Do not continue `rec-12`. Nothing is changed in code yet.
+> **6 Dec 2026, later (`bvr-19`):** now changed in code, not yet committed or deployed. Twilio recording and transcription are switched off (`bvr-04`, `bvr-05`; `RECORDING_MODE` defaults to `off`). The browser design is built and stays off until its close gate (`bvr-20`).
 > **One-line intent:** Audio recording becomes an honest, disclosed mandate; video stays the patient's at every moment; and the artifact registry everything depends on finally gets a writer.
 
 ---

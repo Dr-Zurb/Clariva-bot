@@ -31,7 +31,14 @@
  * doesn't reset the picker every time.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type SyntheticEvent,
+} from "react";
 import {
   getRecordingGaps,
   getReplayStatus,
@@ -83,7 +90,13 @@ export interface RecordingReplayPlayerProps {
 type PlayerPhase =
   | { kind: "loading" }
   | { kind: "checking_error"; message: string }
-  | { kind: "unavailable"; reason: ReplayDenyReason; selfServeExpiresAt?: string }
+  | {
+      kind: "unavailable";
+      reason: ReplayDenyReason;
+      selfServeExpiresAt?: string;
+      /** bvr-16: with `voice_keep_open`, when the keep choice locks. */
+      keepLocksAt?: string;
+    }
   | { kind: "ready"; selfServeExpiresAt?: string }
   | { kind: "minting" }
   | {
@@ -135,11 +148,48 @@ function persistPlaybackRate(rate: number): void {
   }
 }
 
+/** browser-recording bvr-17: every voice refusal has its own words. */
+const VOICE_REFUSALS: ReadonlySet<string> = new Set([
+  "voice_not_kept",
+  "voice_choice_open",
+  "voice_deleted",
+  "voice_keep_open",
+]);
+
 function emptyStateCopy(
   reason: ReplayDenyReason,
   callerRole: "doctor" | "patient",
+  selfServeExpiresAt?: string,
 ): { title: string; body: string } {
   switch (reason) {
+    case "voice_not_kept":
+      return callerRole === "patient"
+        ? {
+            title: "No recording was kept",
+            body: "The doctor did not keep a recording of this consult, so there is nothing to play.",
+          }
+        : {
+            title: "This recording was not kept",
+            body: "A recording that is not kept is deleted, so there is nothing to play.",
+          };
+    case "voice_keep_open":
+      // Rendered as a plain line by UnavailableBlock; kept here so every
+      // reason has words.
+      return { title: "Not kept yet", body: "You can still tick keep." };
+    case "voice_choice_open":
+      return {
+        title: "Not available yet",
+        body:
+          "The doctor decides whether to keep a recording within 24 hours of the consult. If one is kept, it may be available here after that. A recording is not guaranteed.",
+      };
+    case "voice_deleted":
+      return {
+        title: "This recording has been deleted",
+        body:
+          callerRole === "patient"
+            ? "The recording was deleted and can no longer be played. You can ask the clinic if you have questions."
+            : "The recording was deleted and can no longer be played.",
+      };
     case "not_a_participant":
       return {
         title: "Not available",
@@ -147,10 +197,14 @@ function emptyStateCopy(
       };
     case "beyond_self_serve_window":
       return {
-        title: "Replay window has expired",
+        title: "Your access has ended",
         body:
           callerRole === "patient"
-            ? "The 90-day patient self-serve replay window has ended. Please contact the clinic for help."
+            ? `Your access to this recording ${
+                selfServeExpiresAt
+                  ? `ended on ${formatDate(selfServeExpiresAt)}`
+                  : "has ended"
+              }. You can ask the clinic for help.`
             : "The patient self-serve replay window has ended. The recording itself may still exist for clinical retention — check the artifact registry.",
       };
     case "revoked":
@@ -201,6 +255,14 @@ export default function RecordingReplayPlayer(
   const [gaps, setGaps] = useState<RecordingGap[] | null>(null);
   const [gapsError, setGapsError] = useState<string | null>(null);
   const selfServeRef = useRef<string | undefined>(undefined);
+  // bvr-17 (3.4): the patient page swaps in a fresh scoped token while
+  // someone is listening. Read the token through a ref so that swap does
+  // not reset the player (status effects depend on the session only).
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
+  // Where the listener was when a link had to be renewed.
+  const resumeAtRef = useRef<number | null>(null);
+  const [isVoice, setIsVoice] = useState(false);
 
   // ---------------------------------------------------------------------------
   // Mount: preflight (no audit).
@@ -209,9 +271,10 @@ export default function RecordingReplayPlayer(
     let cancelled = false;
     void (async () => {
       try {
-        const res = await getReplayStatus(token, sessionId);
+        const res = await getReplayStatus(tokenRef.current, sessionId);
         if (cancelled) return;
         const data = res.data as ReplayStatusData;
+        setIsVoice(data.source === "consult_voice");
         if (data.available) {
           const nextAudio =
             data.audioCompositions && data.audioCompositions.length > 0
@@ -235,6 +298,7 @@ export default function RecordingReplayPlayer(
             kind: "unavailable",
             reason: (data.reason ?? "artifact_not_found") as ReplayDenyReason,
             selfServeExpiresAt: data.selfServeExpiresAt,
+            ...(data.keepLocksAt ? { keepLocksAt: data.keepLocksAt } : {}),
           });
         }
       } catch (err) {
@@ -249,13 +313,13 @@ export default function RecordingReplayPlayer(
     return () => {
       cancelled = true;
     };
-  }, [sessionId, token]);
+  }, [sessionId]);
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
-        const res = await getRecordingGaps(token, sessionId);
+        const res = await getRecordingGaps(tokenRef.current, sessionId);
         if (cancelled) return;
         setGaps(res.data.gaps);
         setGapsError(null);
@@ -268,7 +332,7 @@ export default function RecordingReplayPlayer(
     return () => {
       cancelled = true;
     };
-  }, [sessionId, token]);
+  }, [sessionId]);
 
   // ---------------------------------------------------------------------------
   // Mint helper (writes audit on the backend).
@@ -294,7 +358,7 @@ export default function RecordingReplayPlayer(
       setLegError(null);
       try {
         const res = await mintReplayAudioUrl(
-          token,
+          tokenRef.current,
           sessionId,
           mode,
           sid || undefined,
@@ -331,8 +395,21 @@ export default function RecordingReplayPlayer(
           });
           return;
         }
-        if (e.code === "beyond_self_serve_window" || e.code === "not_a_participant") {
-          setPhase({ kind: "unavailable", reason: e.code });
+        if (
+          e.code === "beyond_self_serve_window" ||
+          e.code === "not_a_participant" ||
+          (e.code && VOICE_REFUSALS.has(e.code))
+        ) {
+          resumeAtRef.current = null;
+          const locksAt = e.details?.locksAt;
+          setPhase({
+            kind: "unavailable",
+            reason: e.code as ReplayDenyReason,
+            ...(currentSelfServeExpiresAt
+              ? { selfServeExpiresAt: currentSelfServeExpiresAt }
+              : {}),
+            ...(typeof locksAt === "string" ? { keepLocksAt: locksAt } : {}),
+          });
           return;
         }
         const message =
@@ -358,7 +435,7 @@ export default function RecordingReplayPlayer(
         setPhase({ kind: "mint_error", message, compositionSid: sid, mode });
       }
     },
-    [audioLegs.length, currentSelfServeExpiresAt, sessionId, token, videoLegs.length],
+    [audioLegs.length, currentSelfServeExpiresAt, sessionId, videoLegs.length],
   );
 
   // ---------------------------------------------------------------------------
@@ -475,8 +552,29 @@ export default function RecordingReplayPlayer(
   // ---------------------------------------------------------------------------
   const handleMediaError = useCallback(() => {
     if (phase.kind !== "playing") return;
+    // bvr-17 (3.4): remember the place so the renewed link carries on
+    // from there instead of from the start.
+    const el: HTMLMediaElement | null =
+      phase.mode === "video" ? videoRef.current : audioRef.current;
+    if (el && Number.isFinite(el.currentTime) && el.currentTime > 0) {
+      resumeAtRef.current = el.currentTime;
+    }
     void mintAndPlay(phase.mode, phase.compositionSid || undefined);
   }, [phase, mintAndPlay]);
+
+  const handleLoadedMetadata = useCallback(
+    (event: SyntheticEvent<HTMLMediaElement>) => {
+      const at = resumeAtRef.current;
+      if (at == null) return;
+      resumeAtRef.current = null;
+      try {
+        event.currentTarget.currentTime = at;
+      } catch {
+        // best-effort: the player then starts from the beginning
+      }
+    },
+    [],
+  );
 
   // ---------------------------------------------------------------------------
   // Render
@@ -573,7 +671,12 @@ export default function RecordingReplayPlayer(
         )}
 
         {phase.kind === "unavailable" && (
-          <UnavailableBlock reason={phase.reason} callerRole={callerRole} />
+          <UnavailableBlock
+            reason={phase.reason}
+            callerRole={callerRole}
+            selfServeExpiresAt={phase.selfServeExpiresAt}
+            keepLocksAt={phase.keepLocksAt}
+          />
         )}
 
         {(phase.kind === "ready" ||
@@ -630,9 +733,10 @@ export default function RecordingReplayPlayer(
             </button>
             {phase.selfServeExpiresAt && callerRole === "patient" && (
               <p className="text-[11px] text-gray-500">
-                Available until {formatDate(phase.selfServeExpiresAt)}.
+                Available to you until {formatDate(phase.selfServeExpiresAt)}.
               </p>
             )}
+            {callerRole === "doctor" && isVoice && <DoctorPlayNotice />}
           </div>
         )}
 
@@ -659,12 +763,20 @@ export default function RecordingReplayPlayer(
 
         {phase.kind === "playing" && phase.mode === "audio" && (
           <div className="flex flex-col gap-3">
+            {callerRole === "doctor" && isVoice && <DoctorPlayNotice />}
+            {callerRole === "patient" && phase.selfServeExpiresAt && (
+              <p className="text-[11px] text-gray-500">
+                Available to you until {formatDate(phase.selfServeExpiresAt)}.
+              </p>
+            )}
             <audio
               ref={audioRef}
               src={phase.signedUrl}
               controls
               controlsList="nodownload noplaybackrate"
               onError={handleMediaError}
+              onLoadedMetadata={handleLoadedMetadata}
+              aria-label="Recording audio. Use the play, pause and seek controls."
               className="w-full"
               preload="metadata"
             >
@@ -693,6 +805,7 @@ export default function RecordingReplayPlayer(
                 controlsList="nodownload noplaybackrate nofullscreen"
                 disablePictureInPicture
                 onError={handleMediaError}
+                onLoadedMetadata={handleLoadedMetadata}
                 playsInline
                 className="w-full"
                 preload="metadata"
@@ -731,7 +844,10 @@ export default function RecordingReplayPlayer(
           </div>
         )}
 
-        {phase.kind !== "playing" ? (
+        {phase.kind !== "playing" &&
+        phase.kind !== "unavailable" &&
+        phase.kind !== "loading" &&
+        phase.kind !== "checking_error" ? (
           <RecordingReplayGapList
             gaps={gaps}
             loadError={gapsError}
@@ -907,6 +1023,14 @@ function CompositionLegList(props: {
   );
 }
 
+function DoctorPlayNotice(): JSX.Element {
+  return (
+    <p data-testid="replay-doctor-notice" className="text-[11px] text-gray-600">
+      The patient is told when you play this recording.
+    </p>
+  );
+}
+
 function SpeedPicker(props: {
   rate: number;
   onChange: (rate: number) => void;
@@ -937,8 +1061,25 @@ function SpeedPicker(props: {
 function UnavailableBlock(props: {
   reason: ReplayDenyReason;
   callerRole: "doctor" | "patient";
+  selfServeExpiresAt?: string;
+  keepLocksAt?: string;
 }): JSX.Element {
-  const copy = emptyStateCopy(props.reason, props.callerRole);
+  // bvr-16 fix 2: the doctor unticked keep and can still tick it. Not an
+  // error and not "not kept" — a plain line.
+  if (props.reason === "voice_keep_open") {
+    return (
+      <p role="status" aria-live="polite" className="text-sm text-gray-600">
+        {props.keepLocksAt
+          ? `Not kept yet. You can tick keep until ${formatDateTime(props.keepLocksAt)}.`
+          : "Not kept yet. You can still tick keep."}
+      </p>
+    );
+  }
+  const copy = emptyStateCopy(
+    props.reason,
+    props.callerRole,
+    props.selfServeExpiresAt,
+  );
   return (
     <div
       role="status"

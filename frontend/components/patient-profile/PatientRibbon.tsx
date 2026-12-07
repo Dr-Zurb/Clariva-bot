@@ -51,6 +51,7 @@ import {
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { TreatingDiagnosisControl } from "@/components/patient-profile/TreatingDiagnosisControl";
+import { PatientMessagesControl } from "@/components/patient-profile/PatientMessagesControl";
 
 const RIBBON_SECTION_LAYOUT = "in-call" as const;
 const RIBBON_SECTION_MODE = "default" as const;
@@ -185,7 +186,7 @@ function PatientRibbonInner({
         aria-label="Patient context ribbon"
         className={
           compact
-            ? "flex min-h-8 w-full items-center"
+            ? "flex min-h-8 w-full flex-wrap items-center gap-y-1"
             : "flex h-[52px] w-full items-center border-b bg-card px-4"
         }
         data-testid="patient-ribbon"
@@ -277,6 +278,7 @@ function RibbonSheetActions({
         </TooltipTrigger>
         <TooltipContent side="bottom">Past visits</TooltipContent>
       </Tooltip>
+      <PatientMessagesControl appointmentId={appointment.id} token={token} />
     </div>
   );
 }

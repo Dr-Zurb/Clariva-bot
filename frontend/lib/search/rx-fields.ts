@@ -114,8 +114,19 @@ function matches(entry: RxFieldIndexEntry, needle: string): boolean {
   return false;
 }
 
-function subtitleFor(entry: RxFieldIndexEntry): string {
-  const pane = PANE_SUBTITLE[entry.pane];
+/**
+ * prescribe-pad PF-2: in Prescribe mode the doctor cannot see the SOAP tabs,
+ * so results name the page they land on.
+ */
+const PRESCRIBE_PAGE_SUBTITLE = "Rx pad";
+
+export interface SearchRxFieldsOptions {
+  /** The visit on screen shows the Prescribe page, not the SOAP tabs. */
+  prescribePage?: boolean;
+}
+
+function subtitleFor(entry: RxFieldIndexEntry, prescribePage: boolean): string {
+  const pane = prescribePage ? PRESCRIBE_PAGE_SUBTITLE : PANE_SUBTITLE[entry.pane];
   if (!entry.field) return pane;
   const sectionLabel =
     entry.pane === "objective"
@@ -124,12 +135,16 @@ function subtitleFor(entry: RxFieldIndexEntry): string {
   return `${pane} · ${sectionLabel}`;
 }
 
-function toHit(entry: RxFieldIndexEntry, pathname: string): RxFieldHit {
+function toHit(
+  entry: RxFieldIndexEntry,
+  pathname: string,
+  prescribePage: boolean,
+): RxFieldHit {
   const focus = rxFocusValue(entry);
   return {
     id: focus,
     label: entry.label,
-    subtitle: subtitleFor(entry),
+    subtitle: subtitleFor(entry, prescribePage),
     routedTo: `${pathname}?rxFocus=${encodeURIComponent(focus)}`,
   };
 }
@@ -139,7 +154,11 @@ function toHit(entry: RxFieldIndexEntry, pathname: string): RxFieldHit {
  * `/dashboard/appointments/:id`. Match is case-insensitive substring
  * (NFKC so `spo2` hits `SpO₂`). No network.
  */
-export function searchRxFields(query: string, pathname: string): RxFieldHit[] {
+export function searchRxFields(
+  query: string,
+  pathname: string,
+  options: SearchRxFieldsOptions = {},
+): RxFieldHit[] {
   if (!appointmentIdFromPath(pathname)) return [];
   const needle = fold(query.trim());
   if (needle.length === 0) return [];
@@ -147,7 +166,7 @@ export function searchRxFields(query: string, pathname: string): RxFieldHit[] {
   const hits: RxFieldHit[] = [];
   for (const entry of INDEX) {
     if (!matches(entry, needle)) continue;
-    hits.push(toHit(entry, pathname));
+    hits.push(toHit(entry, pathname, options.prescribePage === true));
     if (hits.length >= MAX_HITS) break;
   }
   return hits;

@@ -27,7 +27,7 @@ This page is the product-facing summary for QA and operators.
 ## Copy arms (p6)
 
 - Booking funnel, cancel/status, notifications, and comment DMs ship **Roman Hindi / Roman Punjabi** when the thread language is `hi` / `hi-Latn` / `pa` / `pa-Latn`.
-- **Deliberate English** (`enByPolicy`): legal/versioned recording consent + account deletion (LANG6-D4); public comment reply; doctor/practice name fallbacks (LANG3-D6); modality labels patients say in English (LANG6-D6).
+- **Deliberate English** (`enByPolicy`): legal/versioned recording consent + account deletion (LANG6-D4; *6 Dec 2026:* the chat no longer asks about recording, and the consult voice question is English and Hindi, [browser-recording plan](../../../Work/Product%20plans/browser-recording/v1.md)); public comment reply; doctor/practice name fallbacks (LANG3-D6); modality labels patients say in English (LANG6-D6).
 - Build-time translations only (LANG6-D2-B). Review workflow: [`backend/locale-arms/REVIEW_WORKFLOW.md`](../../../backend/locale-arms/REVIEW_WORKFLOW.md).
 
 ## Testing

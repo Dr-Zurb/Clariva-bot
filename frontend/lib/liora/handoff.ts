@@ -34,9 +34,9 @@ export function assertHaloSenseHandoff(
   const handing = Boolean(offer.summary) || Boolean(offer.fieldLabel);
   if (!handing) return;
   if (kind === "patient-list" || kind === "one-patient") {
-    throw new Error("Halo Sense cannot take a summary from this page.");
+    throw new Error("AxoAid cannot take a summary from this page.");
   }
   if (offer.summary && offer.summary.length > HALO_SENSE_SUMMARY_LIMIT) {
-    throw new Error("Halo Sense summary is too long.");
+    throw new Error("AxoAid summary is too long.");
   }
 }

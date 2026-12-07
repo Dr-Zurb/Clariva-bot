@@ -44,7 +44,8 @@ import {
   UnauthorizedError,
   ValidationError,
 } from '../utils/errors';
-import { getReplayAvailability } from './recording-access-service';
+import { getReplayAvailability, hasVoiceCaptureRecord } from './recording-access-service';
+import { isTwilioRecordingOn } from './recording-mode';
 import type { Modality, SessionStatus } from '../types/consultation-session';
 
 // ============================================================================
@@ -489,6 +490,13 @@ async function resolveCounterparty(
   }
 }
 
+/** bvr-16: browser voice refusals the summary reports as not-available. */
+const VOICE_SUMMARY_UNAVAILABLE: ReadonlySet<string> = new Set([
+  'revoked',
+  'beyond_self_serve_window',
+  'not_a_participant',
+]);
+
 async function resolveRecordingForSession(
   session: SessionRow,
   caller: ResolvedCaller,
@@ -497,6 +505,32 @@ async function resolveRecordingForSession(
   // Text modality has no recording surface.
   if (session.modality === 'text') {
     return { status: 'not-available' };
+  }
+
+  // browser-recording bvr-04 / bvr-06: with Twilio recording off nothing
+  // is recorded by Twilio, and the old test recordings are being deleted
+  // (BO-4). Say "not recorded" without asking Twilio or writing a
+  // replay-denial row; the screen then shows no recording row.
+  // bvr-16: unless the consult has a browser voice capture record — then
+  // the replay rules answer, in every mode.
+  if (!isTwilioRecordingOn()) {
+    let hasVoice: boolean;
+    try {
+      hasVoice = await hasVoiceCaptureRecord(session.id);
+    } catch (err) {
+      logger.warn(
+        {
+          sessionId: session.id,
+          error: err instanceof Error ? err.message : String(err),
+          correlationId,
+        },
+        'voice capture lookup failed; degrading to not-available',
+      );
+      return { status: 'not-available' };
+    }
+    if (!hasVoice) {
+      return { status: 'not-recorded' };
+    }
   }
 
   // Plan 07's `getReplayAvailability` requires a requesting user id +
@@ -522,6 +556,15 @@ async function resolveRecordingForSession(
       requestingUserId,
       requestingRole,
     });
+    // bvr-16: browser voice is ready or absent — never "processing". A
+    // refusal that means "nothing to play for you" (never captured, not
+    // kept, choice still open, deleted) hides the row; revoked, past the
+    // window, or not a participant stays "not-available" as for Twilio.
+    if (availability.source === 'consult_voice' && !availability.available) {
+      return VOICE_SUMMARY_UNAVAILABLE.has(availability.reason ?? 'artifact_not_found')
+        ? { status: 'not-available' }
+        : { status: 'not-recorded' };
+    }
     if (availability.available) {
       const out: PostCallSummaryDto['recording'] = { status: 'available' };
       if (session.modality === 'video' && availability.hasVideo !== undefined) {

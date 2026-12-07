@@ -26,6 +26,7 @@
 - [ ] **Encryption** — at rest (DB, backups, recordings) + **TLS 1.2+** in transit.
 - [ ] **Doctor/staff accounts require MFA** (currently a gap — see §5).
 - [ ] **Subprocessor agreements signed** with every PHI-touching vendor, with **no-train + zero-retention** confirmed for AI & voice (OpenAI/Anthropic, Deepgram, Twilio).
+  - *6 Dec 2026:* no consult audio goes to Deepgram, Groq or any AI provider, and no transcript is made (browser-recording BR-2, `bvr-05`); Twilio records nothing (`bvr-04`). Both in code, not yet deployed. Kept consult voice will live in our Supabase storage (built, off until launch).
 - [ ] **PHI pinned to an India region**; you can state where data lives.
 - [ ] **PHI redacted before external AI** (`redactPhiForAI`) on every call path.
 - [ ] **Breach response runbook** written and dry-run once, with the DPDP notification timeline.
@@ -93,7 +94,9 @@ For **every** vendor that can touch PHI: a signed **DPA** (BAA once US), data **
 - [ ] **[P0]** **Supabase** — DPA + India region + RLS verified.
 - [ ] **[P0]** **OpenAI / Anthropic** — DPA/data-processing terms + **no-training (API default)** + **zero-retention** where transcripts/PHI flow.
 - [ ] **[P0]** **Deepgram** (`voice-transcription-deepgram.ts`) — DPA + no-retention of audio/transcripts.
+  - *6 Dec 2026:* transcription is off (`bvr-05`), so Deepgram receives no consult audio once that ships. Needed again only if transcription is switched back on.
 - [ ] **[P0]** **Twilio** (`voice/video-session-twilio.ts`) — DPA; recordings stored in-region; retention controlled.
+  - *6 Dec 2026:* Twilio carries the live call and records nothing (`bvr-04`). Consult voice is saved in the doctor's browser to our Supabase storage (browser-recording plan, built, off until launch), so the recording lines move to **Supabase**: region (`bvr-01` 2.6) and retention.
 - [ ] **[P0]** **Meta (Instagram/WhatsApp)** — data-sharing minimised + disclosed in privacy policy.
 - [ ] **[P0]** **Meta App Review + Business Verification + Advanced Access** — required so real doctors (not only app role holders) can connect Instagram and the bot can message real patients. Track in [`ilr-01`](../../Work/Daily-plans/July%202026/25-07-2026/instagram-launch-readiness/p1-launch-critical/Tasks/task-ilr-01-meta-app-review-ops.md). Depends on a working data-deletion callback ([`ilr-02`](../../Work/Daily-plans/July%202026/25-07-2026/instagram-launch-readiness/p1-launch-critical/Tasks/task-ilr-02-data-deletion-callback.md)).
 - [ ] **[P0]** **Razorpay / PayPal** — only payment metadata stored; no card data (PCI handled by gateway).

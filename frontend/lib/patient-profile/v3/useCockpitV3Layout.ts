@@ -80,14 +80,17 @@ export function useCockpitV3Layout(opts: UseCockpitV3LayoutOptions) {
     ...shellOpts
   } = opts;
   const shell = useShellLayout({ storageKey, ...shellOpts });
-  const blankSeedAppliedRef = useRef(false);
+  /** The storage key the blank seed was last considered for (one try per key). */
+  const blankSeedKeyRef = useRef<string | null>(null);
   const { hydrated, applyLayout, setPersistSuspended } = shell;
   const paneTreeRef = useRef(shell.paneTree);
   paneTreeRef.current = shell.paneTree;
 
   useEffect(() => {
-    if (!blankDefaultTree || !hydrated || blankSeedAppliedRef.current) return;
-    blankSeedAppliedRef.current = true;
+    if (!blankDefaultTree || !hydrated || blankSeedKeyRef.current === storageKey) {
+      return;
+    }
+    blankSeedKeyRef.current = storageKey;
     if (typeof window === "undefined") return;
     const v4Key = v4TreeLayoutStorageKey(storageKey);
     if (window.localStorage.getItem(v4Key)) return;
@@ -122,6 +125,16 @@ export function useCockpitV3Layout(opts: UseCockpitV3LayoutOptions) {
     applyTree: applyFocusTree,
     setPersistSuspended,
   });
+
+  // prescribe-pad (pad-05): a Focus session belongs to the layout it was
+  // opened on. When the storage key changes in place (mode switch), drop it
+  // so Restore can never bring back the other mode's tree.
+  const focusKeyRef = useRef(storageKey);
+  useEffect(() => {
+    if (focusKeyRef.current === storageKey) return;
+    focusKeyRef.current = storageKey;
+    discardFocusSession();
+  }, [storageKey, discardFocusSession]);
 
   const dispatchEngine = useCallback(
     (

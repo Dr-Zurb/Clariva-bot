@@ -1,5 +1,5 @@
 /**
- * What Halo Sense may say about the app.
+ * What AxoAid may say about the app.
  * Written from the screens and the labels in the dashboard code.
  * No prices, no table names, no patient names.
  * A change to a page, a setting, or a label updates this file in the same change.
@@ -35,6 +35,9 @@ const GLOSSARY = [
   'The public page is where patients book.',
   'The booking link opens that page.',
   'Social cards sit in Ideas, Chosen, Making, and Ready.',
+  'A visit is written in one of two ways, picked with the Rx pad | SOAP switch at the start of the visit\'s top row and saved to the account. Both hold the same fields and print the same prescription. The Layouts menu on the same row only arranges the panels.',
+  'Rx pad is one page, written top to bottom, with the sections in order: Vitals, Patient background, Allergies, Chief complaints, Examination, Reports, Diagnoses, Investigations / orders, Medications, Advice & education, Follow-up. Manage sections shows, hides, moves, and resets them.',
+  'SOAP splits the same fields into tabs: complaints under Subjective, vitals and examination under Objective, the diagnosis under Assessment, medicines under Plan.',
 ].join(' ');
 
 const extras: Record<
@@ -48,7 +51,7 @@ const extras: Record<
   }
 > = {
   '/dashboard': {
-    about: 'Today is the day\'s list of visits. Halo Sense can explain the page. She cannot see who is on it.',
+    about: 'Today is the day\'s list of visits. AxoAid can explain the page. She cannot see who is on it.',
     reach: 'Sidebar, Today.',
     settings: [],
     offered: true,
@@ -135,7 +138,7 @@ const extras: Record<
     about: 'The page title is Pricing. The doctor sets one fee, or a fee for each service, including text, voice, and video when those are on.',
     reach: 'Settings, Practice setup, Pricing.',
     settings: [
-      { label: 'Pricing', changes: 'The fee patients are charged. Halo Sense does not quote a price. The number is on this page.' },
+      { label: 'Pricing', changes: 'The fee patients are charged. AxoAid does not quote a price. The number is on this page.' },
     ],
     offered: true,
   },
@@ -205,7 +208,7 @@ const extras: Record<
     offered: true,
   },
   '/dashboard/settings/billing': {
-    about: 'Billing shows the subscription, this month\'s consults, and invoices. Halo Sense does not quote a price. The figures are on this page.',
+    about: 'Billing shows the subscription, this month\'s consults, and invoices. AxoAid does not quote a price. The figures are on this page.',
     reach: 'Settings, Billing.',
     settings: [
       { label: 'Not billed', changes: 'Consults that have not been billed.' },
@@ -214,7 +217,7 @@ const extras: Record<
     offered: true,
   },
   '/dashboard/settings/payments': {
-    about: 'Payments is the doctor\'s own Razorpay, which is how patients pay the doctor. It is not Halo Aid\'s account. Do not paste keys into Halo Sense.',
+    about: 'Payments is the doctor\'s own Razorpay, which is how patients pay the doctor. It is not Halo Aid\'s account. Do not paste keys into AxoAid.',
     reach: 'Settings, Payments.',
     settings: [
       { label: 'Razorpay', changes: 'The doctor\'s payment account.' },
@@ -226,7 +229,7 @@ const extras: Record<
     offered: true,
   },
   '/dashboard/social': {
-    about: 'The Social board is where cards move through Ideas, Chosen, Making, and Ready. Halo Sense can explain the board. She does not write or post a card in this version.',
+    about: 'The Social board is where cards move through Ideas, Chosen, Making, and Ready. AxoAid can explain the board. She does not write or post a card in this version.',
     reach: 'Sidebar, Social.',
     settings: [
       { label: 'Ideas', changes: 'Cards the doctor is still thinking about.' },
@@ -237,13 +240,13 @@ const extras: Record<
     offered: true,
   },
   '/dashboard/social/idea': {
-    about: 'Idea is one card the doctor is shaping. Halo Sense can explain the page. She does not write the card in this version.',
+    about: 'Idea is one card the doctor is shaping. AxoAid can explain the page. She does not write the card in this version.',
     reach: 'Social board, open an idea.',
     settings: [],
     offered: true,
   },
   '/dashboard/social/making': {
-    about: 'Making card is an open card in Making or Ready. Halo Sense can draft a hook or a caption into the field the doctor is on. She does not post the card.',
+    about: 'Making card is an open card in Making or Ready. AxoAid can draft a hook or a caption into the field the doctor is on. She does not post the card.',
     reach: 'Social board, open a card in Making or Ready.',
     settings: [
       { label: 'Hook', changes: 'The first line of a Reel.' },
@@ -252,61 +255,66 @@ const extras: Record<
     offered: true,
   },
   '/dashboard/insights': {
-    about: 'Insights is the practice\'s counts. Halo Sense can explain the page. She cannot see the numbers.',
+    about: 'Insights is the practice\'s counts. AxoAid can explain the page. She cannot see the numbers.',
     reach: 'Sidebar, Insights.',
     settings: [],
     offered: true,
   },
   '/dashboard/opd-today': {
-    about: 'OPD is today\'s clinic session. Halo Sense can explain the page. She cannot see who is in the session.',
+    about: 'OPD is today\'s clinic session. AxoAid can explain the page. She cannot see who is in the session.',
     reach: 'Sidebar, OPD.',
     settings: [],
     offered: true,
   },
   '/dashboard/appointments': {
-    about: 'Appointments is the list of visits. Halo Sense can explain the page. She cannot see a visit.',
+    about: 'Appointments is the list of visits. AxoAid can explain the page. She cannot see a visit.',
     reach: 'From Today, or the appointments list.',
     settings: [],
     offered: true,
   },
   '/dashboard/patients-v2': {
-    about: 'Patients is the list of people registered with the clinic. Halo Sense can explain the page. She cannot see a person.',
+    about: 'Patients is the list of people registered with the clinic. AxoAid can explain the page. She cannot see a person.',
     reach: 'Sidebar, Patients.',
     settings: [],
     offered: true,
   },
   '/dashboard/booking-review': {
-    about: 'Booking review is the list of bookings that still need a look. Halo Sense can explain the page. She cannot see a booking.',
+    about: 'Booking review is the list of bookings that still need a look. AxoAid can explain the page. She cannot see a booking.',
     reach: 'From the dashboard when a booking needs review.',
     settings: [],
     offered: true,
   },
   '/dashboard/alerts': {
-    about: 'Alerts is the list of things waiting on the doctor. Halo Sense can explain the page. She cannot see an alert\'s details.',
+    about: 'Alerts is the list of things waiting on the doctor. AxoAid can explain the page. She cannot see an alert\'s details.',
     reach: 'Sidebar, Alerts.',
     settings: [],
     offered: true,
   },
   '/dashboard/appointments/:id/chat-history': {
-    about: 'Visit chat is one visit\'s conversation. Halo Sense does not open on a single visit.',
+    about: 'Visit chat is one visit\'s conversation. AxoAid does not open on a single visit.',
     reach: 'Open a visit, then its chat.',
     settings: [],
     offered: true,
   },
   '/dashboard/appointments/:id': {
-    about: 'A visit is one appointment. Halo Sense does not open on a single visit.',
+    about:
+      'A visit is one appointment. AxoAid does not open on a single visit. The visit is written on the Rx pad or in the SOAP tabs; both save the same prescription.',
     reach: 'Open one row from Appointments or Today.',
-    settings: [],
+    settings: [
+      { label: 'Rx pad | SOAP', changes: 'How the visit is written: one page, or four SOAP tabs. Saved to the account, on every device.' },
+      { label: 'Manage sections', changes: 'On the Rx pad: show, hide, and move sections, or reset to the default page.' },
+      { label: 'Custom section', changes: 'On the Rx pad: a new section under Subjective, Objective, Assessment, or Plan. It also shows in that SOAP tab and prints with that part.' },
+    ],
     offered: true,
   },
   '/dashboard/patients-v2/:id': {
-    about: 'A patient page is one person. Halo Sense does not open on a single patient.',
+    about: 'A patient page is one person. AxoAid does not open on a single patient.',
     reach: 'Open one row from Patients.',
     settings: [],
     offered: true,
   },
   '/dashboard/consult/:sessionId': {
-    about: 'Consult is one live visit. Halo Sense does not open during a single consult.',
+    about: 'Consult is one live visit. AxoAid does not open during a single consult.',
     reach: 'Start a consult from today\'s session.',
     settings: [],
     offered: true,

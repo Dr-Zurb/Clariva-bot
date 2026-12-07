@@ -13,6 +13,7 @@ import {
 import { ChartChangeList } from "@/components/clinical-ai/ChartChangeList";
 import { useRxForm } from "@/components/cockpit/rx/RxFormContext";
 import { usePrescriptionFormShell } from "@/components/cockpit/rx/PrescriptionFormShellContext";
+import { PlacedSection } from "@/components/cockpit/rx/placement/SectionPlacement";
 import { ComplaintList } from "@/components/cockpit/rx/subjective/ComplaintList";
 import { useHistoryFieldRegistry } from "@/components/cockpit/rx/subjective/HistoryFields";
 import { CarryForwardButton } from "@/components/cockpit/rx/subjective/CarryForwardButton";
@@ -32,6 +33,7 @@ import { SubjectiveSectionTemplateButton } from "@/components/cockpit/rx/subject
 import { DeleteCustomSectionDialog } from "@/components/cockpit/rx/subjective/DeleteCustomSectionDialog";
 import {
   CustomSubsectionsChrome,
+  CustomSubsectionsDefaultAutosave,
   createEmptyCustomSubsectionChild,
 } from "@/components/cockpit/rx/subjective/CustomSubsectionsField";
 import { createEmptyCustomSubsection } from "@/lib/cockpit/custom-subsections";
@@ -104,12 +106,21 @@ import {
 import {
   buildSubjectiveClearAllActions,
   rxFormHasClearableSubjectiveContent,
+  fullSubjectiveHasContent,
+  buildSubjectiveTemplateSavePayload,
+  buildSubjectiveTemplateApplyActions,
 } from "@/lib/cockpit/apply-subjective-template";
 import { ClearAllConfirmDialog } from "@/components/cockpit/rx/ClearAllConfirmDialog";
 import {
   SoapTabExpandCollapseClearButtons,
   SoapTabLayoutSaveStatus,
 } from "@/components/cockpit/rx/SoapTabChromeActions";
+import { pmhTemplateHasContent } from "@/lib/chart/use-pmh-template-apply";
+import { type DoctorRxTemplate } from "@/types/rx-template";
+import {
+  useRegisterPrescribePagePart,
+  useRegisterPrescribePageTemplatePart,
+} from "@/components/cockpit/rx/prescribe/prescribe-page-bulk";
 import { SoapPaneChromePortal } from "@/components/patient-profile/v3/SoapPaneChrome";
 
 const DOCTOR_LAYOUT_AUTOSAVE_MS = 500;
@@ -120,6 +131,14 @@ export interface SubjectiveSectionProps {
   patientId?: string | null;
   token?: string;
   chartMode?: PatientChartMode;
+  /**
+   * pad-02: placed mode. When set, the tab renders only these sections, each
+   * portalled into its `<SectionSlot tab="subjective">` (see `SectionPlacement`).
+   * The container owns order and visibility; this tab's hidden list, heading,
+   * tab chrome, and reorder handles are not used. Tab logic still runs once.
+   * Sections that are not available for this visit (no chart) render nothing.
+   */
+  placedSectionIds?: readonly SubjectiveSectionId[];
 }
 
 type DropTargetState = {
@@ -216,6 +235,7 @@ export function SubjectiveSection({
   patientId = null,
   token: tokenProp,
   chartMode = "default",
+  placedSectionIds,
 }: SubjectiveSectionProps) {
   const { state, dispatch, setField, setPastSurgicalHistoryStructured, token: formToken } =
     useRxForm();
@@ -367,22 +387,22 @@ export function SubjectiveSection({
   const expandAllSections = useCallback(() => {
     setOpenById((prev) => {
       const next = { ...prev };
-      for (const id of visibleSectionOrder) {
+      for (const id of placedSectionIds ?? visibleSectionOrder) {
         next[id] = true;
       }
       return next;
     });
-  }, [visibleSectionOrder]);
+  }, [placedSectionIds, visibleSectionOrder]);
 
   const collapseAllSections = useCallback(() => {
     setOpenById((prev) => {
       const next = { ...prev };
-      for (const id of visibleSectionOrder) {
+      for (const id of placedSectionIds ?? visibleSectionOrder) {
         next[id] = false;
       }
       return next;
     });
-  }, [visibleSectionOrder]);
+  }, [placedSectionIds, visibleSectionOrder]);
 
   const hasClearableSubjective = useMemo(() => {
     if (rxFormHasClearableSubjectiveContent(fields)) return true;
@@ -418,6 +438,31 @@ export function SubjectiveSection({
     }
     return bullets;
   }, [pmhBridge]);
+
+  // prescribe-pad: on the Rx pad the page's own Expand all, Collapse all and
+  // Clear all run these (the tab's buttons are not drawn in placed mode).
+  const placedBulkActions = useMemo(
+    () =>
+      placedSectionIds
+        ? {
+            expandAll: expandAllSections,
+            collapseAll: collapseAllSections,
+            hasClearable: !disabled && hasClearableSubjective,
+            clearBullets: clearConfirmBullets,
+            clearAll: clearAllSubjective,
+          }
+        : null,
+    [
+      placedSectionIds,
+      expandAllSections,
+      collapseAllSections,
+      disabled,
+      hasClearableSubjective,
+      clearConfirmBullets,
+      clearAllSubjective,
+    ],
+  );
+  useRegisterPrescribePagePart("subjective", placedBulkActions);
 
   const sectionOpenControl = useMemo(
     () =>
@@ -993,6 +1038,153 @@ export function SubjectiveSection({
 
   const SubjectiveTabIcon = SOAP_TAB_HEADING_ICON.subjective;
 
+  // One custom Subjective section, shared by the tab and placed mode (pad-10).
+  const renderCustomSubsectionNode = (sectionId: SubjectiveSectionId): ReactNode => {
+    const blockId = customBlockIdFromSectionId(sectionId);
+    const blockIndex = customSubsections.findIndex((section) => section.id === blockId);
+    const block = customSubsections[blockIndex];
+    if (!block) return null;
+    return (
+      <CustomSubsectionBlock
+        section={block}
+        sectionId={sectionId}
+        lastVisitScope="subjective"
+        disabled={disabled}
+        focusTitleOnMount={focusBlockIdRef.current === block.id}
+        pendingChildFocusId={focusChildIdRef.current}
+        templateActions={
+          !disabled ? (
+            <CustomSectionTemplateButton
+              sectionId={block.id}
+              sectionTitle={block.title}
+            />
+          ) : undefined
+        }
+        onUpdate={(patch) => {
+          if (disabled) return;
+          if (focusBlockIdRef.current === block.id) focusBlockIdRef.current = null;
+          dispatch({ type: "UPDATE_CUSTOM_SUBSECTION", index: blockIndex, patch });
+        }}
+        onRemove={() => {
+          if (disabled) return;
+          requestRemoveCustomSection(sectionId);
+        }}
+        onAddChild={() => {
+          if (disabled) return;
+          const child = createEmptyCustomSubsectionChild();
+          focusChildIdRef.current = child.id;
+          dispatch({
+            type: "ADD_CUSTOM_SUBSECTION_CHILD",
+            sectionId: block.id,
+            child,
+          });
+        }}
+        onUpdateChild={(childIndex, patch) => {
+          if (disabled) return;
+          dispatch({
+            type: "UPDATE_CUSTOM_SUBSECTION_CHILD",
+            sectionId: block.id,
+            childIndex,
+            patch,
+          });
+        }}
+        onRemoveChild={(childIndex) => {
+          if (disabled) return;
+          dispatch({
+            type: "REMOVE_CUSTOM_SUBSECTION_CHILD",
+            sectionId: block.id,
+            childIndex,
+          });
+        }}
+        onMoveChildUp={(childIndex) => {
+          if (disabled || childIndex <= 0) return;
+          dispatch({
+            type: "REORDER_CUSTOM_SUBSECTION_CHILDREN",
+            sectionId: block.id,
+            fromIndex: childIndex,
+            toIndex: childIndex - 1,
+          });
+        }}
+        onMoveChildDown={(childIndex) => {
+          if (disabled || childIndex >= block.children.length - 1) return;
+          dispatch({
+            type: "REORDER_CUSTOM_SUBSECTION_CHILDREN",
+            sectionId: block.id,
+            fromIndex: childIndex,
+            toIndex: childIndex + 1,
+          });
+        }}
+      />
+    );
+  };
+
+  // pad-02 placed mode: only the requested sections, each in its slot. Without
+  // the sortable shell there is no tab reorder context; a section's grip shows
+  // only when the page lets the doctor move it (`PlacedSection`, pad-08). No
+  // tab heading, chrome, empty state, or custom chrome (PT-4).
+  // prescribe-pad: this part's share of an Rx pad (whole-visit) template,
+  // built and applied as this part's own whole-tab template is.
+  const placedTemplateShare = useMemo(
+    () =>
+      placedSectionIds
+        ? {
+            savePayload: () => {
+              const pmh = pmhBridge?.snapshotForSave() ?? null;
+              return fullSubjectiveHasContent(fields, pmh)
+                ? buildSubjectiveTemplateSavePayload(fields, pmh)
+                : null;
+            },
+            apply: async (template: DoctorRxTemplate) => {
+              for (const action of buildSubjectiveTemplateApplyActions(template, fields)) {
+                dispatch(action);
+              }
+              if (pmhBridge && pmhTemplateHasContent(template.pmh_json)) {
+                await pmhBridge.applyFromTemplate(template);
+              }
+            },
+          }
+        : null,
+    [placedSectionIds, pmhBridge, fields, dispatch],
+  );
+  useRegisterPrescribePageTemplatePart("subjective", placedTemplateShare);
+
+  if (placedSectionIds) {
+    const mountable = new Set<string>(mountableIds);
+    return (
+      <SubjectivePmhBridgeProvider setBridge={setPmhBridge}>
+        <SoapTabFamilyProvider family="subjective">
+          {/* pad-10: the add panel is not on the page, so its title-default save runs here. */}
+          <CustomSubsectionsDefaultAutosave disabled={disabled} />
+          {layoutHydrated
+            ? placedSectionIds.map((sectionId) => {
+                if (!mountable.has(sectionId)) return null;
+                // pad-10: a custom section is placed like any other.
+                const node = isStaticSubjectiveSectionId(sectionId)
+                  ? staticSectionRegistry[sectionId]
+                  : renderCustomSubsectionNode(sectionId);
+                if (!node) return null;
+                return (
+                  <PlacedSection key={sectionId} tab="subjective" sectionId={sectionId}>
+                    <div data-subjective-section-id={sectionId}>{node}</div>
+                  </PlacedSection>
+                );
+              })
+            : null}
+        </SoapTabFamilyProvider>
+        {/* Removing a placed custom section asks first, as in the tab. */}
+        <DeleteCustomSectionDialog
+          open={deleteDialogOpen}
+          sectionTitle={pendingDeleteTitle}
+          counts={pendingDeleteCounts}
+          loading={deleteDialogLoading}
+          busy={deleteDialogBusy}
+          onCancel={handleCancelDeleteCustomSection}
+          onConfirm={handleConfirmDeleteCustomSection}
+        />
+      </SubjectivePmhBridgeProvider>
+    );
+  }
+
   return (
     <SubjectivePmhBridgeProvider setBridge={setPmhBridge}>
       <SoapTabFamilyProvider family="subjective">
@@ -1096,85 +1288,9 @@ export function SubjectiveSection({
 
           const { sectionId } = item;
           if (isCustomBlockSectionId(sectionId)) {
-            const blockId = customBlockIdFromSectionId(sectionId);
-            const blockIndex = customSubsections.findIndex((section) => section.id === blockId);
-            const block = customSubsections[blockIndex];
-            if (!block) return null;
-
-            return renderSortableSection(
-              sectionId,
-              index,
-              <CustomSubsectionBlock
-                section={block}
-                sectionId={sectionId}
-                lastVisitScope="subjective"
-                disabled={disabled}
-                focusTitleOnMount={focusBlockIdRef.current === block.id}
-                pendingChildFocusId={focusChildIdRef.current}
-                templateActions={
-                  !disabled ? (
-                    <CustomSectionTemplateButton
-                      sectionId={block.id}
-                      sectionTitle={block.title}
-                    />
-                  ) : undefined
-                }
-                onUpdate={(patch) => {
-                  if (disabled) return;
-                  if (focusBlockIdRef.current === block.id) focusBlockIdRef.current = null;
-                  dispatch({ type: "UPDATE_CUSTOM_SUBSECTION", index: blockIndex, patch });
-                }}
-                onRemove={() => {
-                  if (disabled) return;
-                  requestRemoveCustomSection(sectionId);
-                }}
-                onAddChild={() => {
-                  if (disabled) return;
-                  const child = createEmptyCustomSubsectionChild();
-                  focusChildIdRef.current = child.id;
-                  dispatch({
-                    type: "ADD_CUSTOM_SUBSECTION_CHILD",
-                    sectionId: block.id,
-                    child,
-                  });
-                }}
-                onUpdateChild={(childIndex, patch) => {
-                  if (disabled) return;
-                  dispatch({
-                    type: "UPDATE_CUSTOM_SUBSECTION_CHILD",
-                    sectionId: block.id,
-                    childIndex,
-                    patch,
-                  });
-                }}
-                onRemoveChild={(childIndex) => {
-                  if (disabled) return;
-                  dispatch({
-                    type: "REMOVE_CUSTOM_SUBSECTION_CHILD",
-                    sectionId: block.id,
-                    childIndex,
-                  });
-                }}
-                onMoveChildUp={(childIndex) => {
-                  if (disabled || childIndex <= 0) return;
-                  dispatch({
-                    type: "REORDER_CUSTOM_SUBSECTION_CHILDREN",
-                    sectionId: block.id,
-                    fromIndex: childIndex,
-                    toIndex: childIndex - 1,
-                  });
-                }}
-                onMoveChildDown={(childIndex) => {
-                  if (disabled || childIndex >= block.children.length - 1) return;
-                  dispatch({
-                    type: "REORDER_CUSTOM_SUBSECTION_CHILDREN",
-                    sectionId: block.id,
-                    fromIndex: childIndex,
-                    toIndex: childIndex + 1,
-                  });
-                }}
-              />,
-            );
+            const node = renderCustomSubsectionNode(sectionId);
+            if (!node) return null;
+            return renderSortableSection(sectionId, index, node);
           }
 
           if (!isStaticSubjectiveSectionId(sectionId)) return null;

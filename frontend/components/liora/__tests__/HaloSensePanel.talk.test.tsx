@@ -70,7 +70,7 @@ function renderPanel(props?: Parameters<typeof Panel>[0]) {
   );
 }
 
-describe("Halo Sense talks", () => {
+describe("AxoAid talks", () => {
   beforeEach(() => {
     window.localStorage.clear();
     api.getHaloSenseStatus.mockReset();
@@ -174,10 +174,10 @@ describe("Halo Sense talks", () => {
 
   it("keeps the typed text in the chat when the ask fails, and Try again sends it once", async () => {
     api.getHaloSenseStatus.mockResolvedValue(status({ agreed: true }));
-    api.askHaloSense.mockRejectedValueOnce(new Error("Halo Sense could not answer just now."));
+    api.askHaloSense.mockRejectedValueOnce(new Error("AxoAid could not answer just now."));
     renderPanel();
     fireEvent.click(await screen.findByRole("button", { name: "Send" }));
-    expect(await screen.findByText("Halo Sense could not answer just now.")).toBeInTheDocument();
+    expect(await screen.findByText("AxoAid could not answer just now.")).toBeInTheDocument();
     expect(screen.getByText("where is my fee")).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: `Message ${HALO_SENSE_NAME}` })).toHaveValue("");
     api.askHaloSense.mockResolvedValueOnce({
@@ -186,7 +186,7 @@ describe("Halo Sense talks", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Pricing.")).toBeInTheDocument();
     expect(screen.getAllByText("where is my fee")).toHaveLength(1);
-    expect(screen.queryByText("Halo Sense could not answer just now.")).not.toBeInTheDocument();
+    expect(screen.queryByText("AxoAid could not answer just now.")).not.toBeInTheDocument();
   });
 
   it("moves the message into the chat at once, clears the box, and shows she is thinking", async () => {
@@ -331,7 +331,7 @@ describe("Halo Sense talks", () => {
   });
 });
 
-describe("a page handing Halo Sense a summary and a field", () => {
+describe("a page handing AxoAid a summary and a field", () => {
   beforeEach(() => {
     api.getHaloSenseStatus.mockResolvedValue(status({ agreed: true, asksLeft: 10 }));
     api.askHaloSense.mockResolvedValue({

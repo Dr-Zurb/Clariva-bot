@@ -1,5 +1,5 @@
 /**
- * Halo Sense records. The agreement, today's counts, the profile, and notes the doctor approved.
+ * AxoAid records. The agreement, today's counts, the profile, and notes the doctor approved.
  * Chat text is not stored. A note is one short line, never a question or an answer.
  */
 
@@ -47,7 +47,7 @@ export interface LioraStore {
     tokensSent: number,
     tokensReceived: number
   ): Promise<void>;
-  /** Visit asks. Separate from Today's Halo Sense. */
+  /** Visit asks. Separate from Today's AxoAid. */
   getVisitAsks(doctorId: string, day: string): Promise<number>;
   countVisitAsk(
     doctorId: string,
@@ -220,7 +220,7 @@ export function createMemoryLioraStore(): LioraStore {
 function admin(): SupabaseClient {
   const client = getSupabaseAdminClient();
   if (!client) {
-    throw new ServiceUnavailableError('Halo Sense is not available right now.');
+    throw new ServiceUnavailableError('AxoAid is not available right now.');
   }
   return client;
 }
@@ -257,7 +257,7 @@ export function createSupabaseLioraStore(): LioraStore {
         .select('agreed_version, agreed_at, withdrawn_at')
         .eq('doctor_id', doctorId)
         .maybeSingle();
-      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      if (error) throw new ServiceUnavailableError('AxoAid is not available right now.');
       if (!data) return null;
       const row = data as { agreed_version: string; agreed_at: string; withdrawn_at: string | null };
       return {
@@ -273,14 +273,14 @@ export function createSupabaseLioraStore(): LioraStore {
         agreed_at: at,
         withdrawn_at: null,
       });
-      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      if (error) throw new ServiceUnavailableError('AxoAid is not available right now.');
     },
     async withdrawAgreement(doctorId, at): Promise<void> {
       const { error } = await admin()
         .from('liora_agreements')
         .update({ withdrawn_at: at })
         .eq('doctor_id', doctorId);
-      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      if (error) throw new ServiceUnavailableError('AxoAid is not available right now.');
     },
     async getAsks(doctorId, day): Promise<number> {
       const { data, error } = await admin()
@@ -289,7 +289,7 @@ export function createSupabaseLioraStore(): LioraStore {
         .eq('doctor_id', doctorId)
         .eq('day', day)
         .maybeSingle();
-      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      if (error) throw new ServiceUnavailableError('AxoAid is not available right now.');
       if (!data) return 0;
       return Number((data as { asks: number }).asks) || 0;
     },
@@ -300,7 +300,7 @@ export function createSupabaseLioraStore(): LioraStore {
         p_tokens_sent: tokensSent,
         p_tokens_received: tokensReceived,
       });
-      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      if (error) throw new ServiceUnavailableError('AxoAid is not available right now.');
     },
     async getVisitAsks(doctorId, day): Promise<number> {
       const { data, error } = await admin()
@@ -309,7 +309,7 @@ export function createSupabaseLioraStore(): LioraStore {
         .eq('doctor_id', doctorId)
         .eq('day', day)
         .maybeSingle();
-      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      if (error) throw new ServiceUnavailableError('AxoAid is not available right now.');
       if (!data) return 0;
       return Number((data as { asks: number }).asks) || 0;
     },
@@ -320,7 +320,7 @@ export function createSupabaseLioraStore(): LioraStore {
         p_tokens_sent: tokensSent,
         p_tokens_received: tokensReceived,
       });
-      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      if (error) throw new ServiceUnavailableError('AxoAid is not available right now.');
     },
     async getProfile(doctorId): Promise<LioraProfileFields> {
       const { data, error } = await admin()
@@ -328,7 +328,7 @@ export function createSupabaseLioraStore(): LioraStore {
         .select('city, languages, claims')
         .eq('doctor_id', doctorId)
         .maybeSingle();
-      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      if (error) throw new ServiceUnavailableError('AxoAid is not available right now.');
       if (!data) return { city: null, languages: [], claims: [] };
       const row = data as { city: string | null; languages: string[] | null; claims: string[] | null };
       return {
@@ -344,11 +344,11 @@ export function createSupabaseLioraStore(): LioraStore {
         languages: fields.languages,
         claims: fields.claims,
       });
-      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      if (error) throw new ServiceUnavailableError('AxoAid is not available right now.');
     },
     async clearProfile(doctorId): Promise<void> {
       const { error } = await admin().from('liora_profiles').delete().eq('doctor_id', doctorId);
-      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      if (error) throw new ServiceUnavailableError('AxoAid is not available right now.');
     },
     async listNotes(doctorId): Promise<LioraNote[]> {
       const { data, error } = await admin()
@@ -356,7 +356,7 @@ export function createSupabaseLioraStore(): LioraStore {
         .select('id, line, updated_at')
         .eq('doctor_id', doctorId)
         .order('updated_at', { ascending: false });
-      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      if (error) throw new ServiceUnavailableError('AxoAid is not available right now.');
       return ((data ?? []) as NoteRow[]).map(noteFromRow);
     },
     async addNote(doctorId, note): Promise<void> {
@@ -366,7 +366,7 @@ export function createSupabaseLioraStore(): LioraStore {
         line: note.text,
         updated_at: note.updatedAt,
       });
-      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      if (error) throw new ServiceUnavailableError('AxoAid is not available right now.');
     },
     async updateNote(doctorId, id, text, _at): Promise<boolean> {
       const { data, error } = await admin()
@@ -376,7 +376,7 @@ export function createSupabaseLioraStore(): LioraStore {
         .eq('id', id)
         .select('id')
         .maybeSingle();
-      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      if (error) throw new ServiceUnavailableError('AxoAid is not available right now.');
       return Boolean(data);
     },
     async deleteNote(doctorId, id): Promise<boolean> {
@@ -386,12 +386,12 @@ export function createSupabaseLioraStore(): LioraStore {
         .eq('doctor_id', doctorId)
         .eq('id', id)
         .select('id');
-      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      if (error) throw new ServiceUnavailableError('AxoAid is not available right now.');
       return Array.isArray(data) && data.length > 0;
     },
     async clearNotes(doctorId): Promise<void> {
       const { error } = await admin().from('liora_notes').delete().eq('doctor_id', doctorId);
-      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      if (error) throw new ServiceUnavailableError('AxoAid is not available right now.');
     },
     async getRating(doctorId, id): Promise<LioraRating | null> {
       const { data, error } = await admin()
@@ -400,7 +400,7 @@ export function createSupabaseLioraStore(): LioraStore {
         .eq('doctor_id', doctorId)
         .eq('id', id)
         .maybeSingle();
-      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      if (error) throw new ServiceUnavailableError('AxoAid is not available right now.');
       if (!data) return null;
       return ratingFromRow(data as RatingRow);
     },
@@ -410,7 +410,7 @@ export function createSupabaseLioraStore(): LioraStore {
         .select('doctor_id')
         .eq('id', rating.id)
         .maybeSingle();
-      if (readError) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      if (readError) throw new ServiceUnavailableError('AxoAid is not available right now.');
       const owner = existing as { doctor_id: string } | null;
       if (owner && owner.doctor_id !== doctorId) return null;
       if (owner) {
@@ -421,7 +421,7 @@ export function createSupabaseLioraStore(): LioraStore {
           .eq('id', rating.id)
           .select('id, skill, rating, model, page_kind, rated_at')
           .maybeSingle();
-        if (error || !data) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+        if (error || !data) throw new ServiceUnavailableError('AxoAid is not available right now.');
         return ratingFromRow(data as RatingRow);
       }
       const { data, error } = await admin()
@@ -436,7 +436,7 @@ export function createSupabaseLioraStore(): LioraStore {
         })
         .select('id, skill, rating, model, page_kind, rated_at')
         .single();
-      if (error || !data) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      if (error || !data) throw new ServiceUnavailableError('AxoAid is not available right now.');
       return ratingFromRow(data as RatingRow);
     },
     async clearRating(doctorId, id): Promise<boolean> {
@@ -446,7 +446,7 @@ export function createSupabaseLioraStore(): LioraStore {
         .eq('doctor_id', doctorId)
         .eq('id', id)
         .select('id');
-      if (error) throw new ServiceUnavailableError('Halo Sense is not available right now.');
+      if (error) throw new ServiceUnavailableError('AxoAid is not available right now.');
       return Array.isArray(data) && data.length > 0;
     },
   };

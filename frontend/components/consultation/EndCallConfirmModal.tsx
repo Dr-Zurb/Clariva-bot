@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
+import { EndBoxVoiceKeep } from "@/components/voice-capture/VoiceKeepChoice";
+import type { VoiceKeepChoiceView } from "@/lib/voice-capture/client";
+
 const FADE_MS = 150;
 
 /**
@@ -24,26 +27,38 @@ const FADE_MS = 150;
  *
  * Shift-click bypass lives on the trigger button upstream — this modal
  * does not need to know about it.
+ *
+ * browser-recording bvr-13 §2.1: on the doctor's side, when the server
+ * reports a keep choice, the box also offers "Keep the voice recording of
+ * this consult", unticked every time it opens (BR-4), or says why there is
+ * nothing to keep. The tick goes back through `onConfirm`; every end path
+ * that skips this box leaves it unticked (§2.5).
  */
 export interface EndCallConfirmModalProps {
   isOpen: boolean;
   onCancel: () => void;
-  onConfirm: () => void;
+  onConfirm: (choice: { keepVoice: boolean }) => void;
+  /** Doctor only. Null or absent hides the voice part. */
+  voiceKeep?: VoiceKeepChoiceView | null;
 }
 
 export default function EndCallConfirmModal({
   isOpen,
   onCancel,
   onConfirm,
+  voiceKeep = null,
 }: EndCallConfirmModalProps) {
   const titleId = useId();
   const bodyId = useId();
   const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
   const [rendered, setRendered] = useState(false);
   const [visible, setVisible] = useState(false);
+  const [keepVoice, setKeepVoice] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
+      // Never pre-ticked: every opening starts unticked.
+      setKeepVoice(false);
       setRendered(true);
       const raf = window.requestAnimationFrame(() => setVisible(true));
       return () => window.cancelAnimationFrame(raf);
@@ -109,9 +124,17 @@ export default function EndCallConfirmModal({
           End this call?
         </h2>
         <p id={bodyId} className="mt-2 text-sm text-gray-700">
-          Are you sure you want to end the call? Your conversation will not be
-          deleted.
+          {voiceKeep
+            ? "Are you sure you want to end the call? The chat is not deleted."
+            : "Are you sure you want to end the call? Your conversation will not be deleted."}
         </p>
+        {voiceKeep ? (
+          <EndBoxVoiceKeep
+            choice={voiceKeep}
+            checked={keepVoice}
+            onCheckedChange={setKeepVoice}
+          />
+        ) : null}
         <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
           <button
             ref={cancelBtnRef}
@@ -124,7 +147,9 @@ export default function EndCallConfirmModal({
           </button>
           <button
             type="button"
-            onClick={onConfirm}
+            onClick={() =>
+              onConfirm({ keepVoice: voiceKeep?.status === "open" && keepVoice })
+            }
             className="rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2"
             data-testid="end-call-confirm-modal-confirm"
           >

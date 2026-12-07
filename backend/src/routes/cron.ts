@@ -26,6 +26,8 @@ import { runGhostAccountSweepJob } from '../workers/ghost-account-sweep-cron';
 import { runVoiceTranscriptionJob } from '../workers/voice-transcription-worker';
 import { runVideoEscalationTimeoutJob } from '../workers/video-escalation-timeout-worker';
 import { runVideoGrantExpiryJob } from '../workers/video-grant-expiry-worker';
+import { runVoiceCaptureFinishJob } from '../services/consult-voice/service';
+import { runVoiceCleanupJob } from '../workers/consult-voice-cleanup-worker';
 import { runRecordingAutoResumeJob } from '../workers/recording-auto-resume-worker';
 import { runRecordingOrphanReconcileJob } from '../workers/recording-orphan-reconciliation-worker';
 import { runModalityPendingTimeoutJob } from '../workers/modality-pending-timeout-worker';
@@ -731,6 +733,80 @@ router.post('/video-grant-expiry', async (req: Request, res: Response) => {
     return res.status(500).json({
       success: false,
       error: { code: 'InternalError', message: 'Video grant expiry job failed' },
+    });
+  }
+});
+
+/**
+ * POST /cron/voice-capture-finish
+ *
+ * browser-recording bvr-09 §4.2 — join the pieces of captures whose
+ * consult ended more than two minutes ago and that nobody finished.
+ * Tick every minute. No-op unless RECORDING_MODE=browser. Concurrent
+ * ticks are safe (state moves capturing → awaiting_choice only once).
+ */
+router.post('/voice-capture-finish', async (req: Request, res: Response) => {
+  if (!verifyCronAuth(req)) {
+    return res.status(401).json({
+      success: false,
+      error: { code: 'Unauthorized', message: 'Invalid or missing cron secret' },
+    });
+  }
+
+  const correlationId = `cron-voice-capture-finish-${Date.now()}`;
+
+  try {
+    const data = await runVoiceCaptureFinishJob(correlationId);
+    return res.status(200).json({ success: true, data });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.error({ correlationId, error: msg }, 'Cron voice capture finish failed');
+    return res.status(500).json({
+      success: false,
+      error: { code: 'InternalError', message: 'Voice capture finish job failed' },
+    });
+  }
+});
+
+/**
+ * POST /cron/voice-cleanup
+ *
+ * browser-recording bvr-14 — the 24-hour clean-up of consult voice: lock
+ * choices whose 24 hours are up, delete for real every file the doctor did
+ * not keep or the patient withdrew, finish abandoned captures, sweep
+ * leftover pieces, and log an error for any not-kept file still held 26
+ * hours after its consult (BC-10). Never touches a kept file.
+ *
+ * Tick every 15 minutes (at least hourly). Locking and deleting run in
+ * every RECORDING_MODE; only finishing captures needs browser mode. Does
+ * not read ARCHIVAL_HARD_DELETE_ENABLED (BC-9). Concurrent ticks are safe. Answers 500 when a whole step failed,
+ * so the scheduler shows the failure.
+ */
+router.post('/voice-cleanup', async (req: Request, res: Response) => {
+  if (!verifyCronAuth(req)) {
+    return res.status(401).json({
+      success: false,
+      error: { code: 'Unauthorized', message: 'Invalid or missing cron secret' },
+    });
+  }
+
+  const correlationId = `cron-voice-cleanup-${Date.now()}`;
+
+  try {
+    const data = await runVoiceCleanupJob(correlationId);
+    if (data.phaseErrors.length > 0) {
+      return res.status(500).json({
+        success: false,
+        error: { code: 'InternalError', message: 'Voice clean-up job failed' },
+      });
+    }
+    return res.status(200).json({ success: true, data });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.error({ correlationId, error: msg }, 'Cron voice clean-up failed');
+    return res.status(500).json({
+      success: false,
+      error: { code: 'InternalError', message: 'Voice clean-up job failed' },
     });
   }
 });

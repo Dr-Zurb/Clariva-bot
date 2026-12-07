@@ -29,6 +29,11 @@ import VideoConsentModal from "./VideoConsentModal";
 import PatientVideoOfferButton from "./PatientVideoOfferButton";
 import DoctorVideoGrantExtendButton from "./DoctorVideoGrantExtendButton";
 import VideoRecordingIndicator from "./VideoRecordingIndicator";
+import { DoctorVoiceMark } from "@/components/voice-capture/DoctorVoiceMark";
+import { PatientVoiceMark } from "@/components/voice-capture/PatientVoiceMark";
+import { useConsultVoiceCapture } from "@/hooks/useConsultVoiceCapture";
+import { endBoxKeepChoice } from "@/components/voice-capture/VoiceKeepChoice";
+import { sendKeepTick } from "@/lib/voice-capture/pending-keep";
 import RecordingStatusSurface, {
   deriveVideoStatusKind,
 } from "./RecordingStatusSurface";
@@ -434,6 +439,12 @@ interface VideoRoomProps {
   recordingSessionId?: string;
   recordingToken?: string;
   /**
+   * browser-recording bvr-11: the patient's consultation token from the join
+   * link. Lets the patient's side show the voice mark and change a yes to
+   * no. Ignored on the doctor's side.
+   */
+  voiceConsultToken?: string;
+  /**
    * Sub-batch A · task-video-A7 — pre-call device selection.
    *
    * When the patient join page (`/consult/join`) renders
@@ -621,6 +632,7 @@ export default function VideoRoom({
   companion,
   recordingSessionId,
   recordingToken,
+  voiceConsultToken,
   chosenCameraId,
   chosenMicId,
   skipAudio = false,
@@ -2695,7 +2707,7 @@ export default function VideoRoom({
   // ------------------------------------------------------------------------
   // Plan 02 · Task 28 — recording pause/resume state (optional, off by default)
   // ------------------------------------------------------------------------
-  const recordingEnabled = Boolean(recordingSessionId && recordingToken);
+  const recordingSessionReady = Boolean(recordingSessionId && recordingToken);
   const recordingRole: "doctor" | "patient" =
     role === "patient" ? "patient" : "doctor";
   const {
@@ -2705,7 +2717,32 @@ export default function VideoRoom({
   } = useRecordingState({
     sessionId: recordingSessionId ?? "",
     token: recordingToken ?? "",
-    enabled: recordingEnabled,
+    enabled: recordingSessionReady,
+  });
+  // browser-recording bvr-06 (BO-3): every recording surface below keys
+  // off this. It stays false until the server says Twilio records.
+  const recordingEnabled =
+    recordingSessionReady && recordingState.recordingMode === "twilio";
+  // browser-recording bvr-12: pause, resume and the paused banner work in
+  // browser mode too. Twilio-only surfaces (REC pill, video escalation)
+  // stay on `recordingEnabled`.
+  const pauseControlsEnabled =
+    recordingSessionReady &&
+    (recordingState.recordingMode === "twilio" ||
+      recordingState.recordingMode === "browser");
+  const browserPaused = Boolean(
+    recordingState.recordingMode === "browser" && recordingState.paused,
+  );
+
+  // browser-recording bvr-11: the voice recorder on the doctor's side only.
+  // It reads the room's tracks and never touches the call.
+  const voiceCapture = useConsultVoiceCapture({
+    enabled: role !== "patient",
+    sessionId: recordingSessionId,
+    token: recordingToken,
+    room: roomState,
+    connected: status === "connected",
+    paused: browserPaused,
   });
 
   // Plan 08 · Task 42 — derive the video-recording indicator's visibility
@@ -4753,6 +4790,21 @@ export default function VideoRoom({
     handleLeave();
   }, [handleLeave]);
 
+  // browser-recording bvr-13 §2.1, §2.6: the box's "keep the voice
+  // recording" tick. Sent as the call ends, before the file is joined;
+  // held in memory until the server accepts it, and sent again by the
+  // ended card if this send fails. Every other end path (Shift-click, the
+  // media keys, the patient leaving) passes no tick (§2.5).
+  const handleEndBoxConfirm = useCallback(
+    (choice: { keepVoice: boolean }) => {
+      if (choice.keepVoice && role !== "patient" && recordingSessionId && recordingToken) {
+        void sendKeepTick(recordingSessionId, recordingToken);
+      }
+      handleEndConfirmConfirm();
+    },
+    [role, recordingSessionId, recordingToken, handleEndConfirmConfirm],
+  );
+
   // ------------------------------------------------------------------------
   // Sub-batch F · task-video-F3 — MediaSession + persistent
   // foreground notification.
@@ -5031,7 +5083,7 @@ export default function VideoRoom({
           }
         />
       ) : null}
-      {recordingEnabled && recordingSessionId && recordingToken ? (
+      {pauseControlsEnabled && recordingSessionId && recordingToken ? (
         <div className="flex flex-col gap-2">
           <RecordingPausedIndicator
             state={recordingState}
@@ -5053,21 +5105,23 @@ export default function VideoRoom({
                   button self-filters on `currentUserRole === 'patient'` and
                   hides itself when video is already recording (Task 42's
                   indicator takes over), so the mount is unconditional. */}
-            {!isDesktopChrome ? (
+            {recordingEnabled && !isDesktopChrome ? (
               <VideoEscalationButton
                 sessionId={recordingSessionId}
                 token={recordingToken}
                 currentUserRole={recordingRole}
               />
             ) : null}
-            <PatientVideoOfferButton
-              sessionId={recordingSessionId}
-              token={recordingToken}
-              currentUserRole={recordingRole}
-              state={escalationHook.state}
-              cooldownSecondsRemaining={escalationHook.cooldownSecondsRemaining}
-              onRefresh={() => void escalationHook.refresh()}
-            />
+            {recordingEnabled ? (
+              <PatientVideoOfferButton
+                sessionId={recordingSessionId}
+                token={recordingToken}
+                currentUserRole={recordingRole}
+                state={escalationHook.state}
+                cooldownSecondsRemaining={escalationHook.cooldownSecondsRemaining}
+                onRefresh={() => void escalationHook.refresh()}
+              />
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -5236,6 +5290,20 @@ export default function VideoRoom({
                 restoreInFlight={restoreInFlight}
               />
             </div>
+          </div>
+        ) : null}
+        {/* browser-recording bvr-11: the voice mark, both sides. */}
+        {role === "patient" ? (
+          <div className="absolute right-3 top-3 z-20 max-w-xs">
+            <PatientVoiceMark
+              sessionId={recordingSessionId ?? companion?.sessionId ?? null}
+              consultToken={voiceConsultToken ?? null}
+              paused={browserPaused}
+            />
+          </div>
+        ) : voiceCapture.mark.kind !== "hidden" ? (
+          <div className="absolute right-3 top-3 z-20 max-w-xs">
+            <DoctorVoiceMark mark={voiceCapture.mark} />
           </div>
         ) : null}
         {recordingEnabled ? (
@@ -7057,7 +7125,7 @@ export default function VideoRoom({
                         </>
                       ) : null}
                       {/* Recording */}
-                      {recordingEnabled &&
+                      {pauseControlsEnabled &&
                       recordingSessionId &&
                       recordingToken &&
                       recordingRole === "doctor" ? (
@@ -7377,7 +7445,8 @@ export default function VideoRoom({
       <EndCallConfirmModal
         isOpen={endConfirmOpen}
         onCancel={handleEndConfirmCancel}
-        onConfirm={handleEndConfirmConfirm}
+        onConfirm={handleEndBoxConfirm}
+        voiceKeep={role !== "patient" ? endBoxKeepChoice(voiceCapture.view) : null}
       />
       {/*
        * Sub-batch C · task-video-C4 — annotation overlay mount.

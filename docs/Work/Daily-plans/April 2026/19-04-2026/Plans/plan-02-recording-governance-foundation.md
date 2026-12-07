@@ -7,6 +7,8 @@
 > **Sequencing index:** [plan-00-multi-modality-implementation-index.md](./plan-00-multi-modality-implementation-index.md). Depends only on Plan 01's `consultation_sessions.id` as FK source.
 >
 > **Superseded in part (REC-D1):** the consent checkbox and re-pitch on decline are replaced by a disclosed audio mandate. See [recording-governance-v2 charter §Reversals](../../../August%202026/17-08-2026/recording-governance-v2/plan-recording-governance-v2-charter.md#reversals--what-this-charter-overturns).
+>
+> **6 Dec 2026 — replaced in part again** by the [browser-recording plan](../../../../Product%20plans/browser-recording/v1.md): per-consult patient Yes or No and a keep tick replace the audio mandate; new voice lives in our storage, not Twilio. The audit, retention-policy and deletion tables stay in use.
 
 ---
 

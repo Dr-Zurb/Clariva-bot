@@ -22,6 +22,8 @@ export interface SectionDragHandleProps {
   count: number;
   onMoveUp: () => void;
   onMoveDown: () => void;
+  /** Defaults to the Subjective tab's test id. */
+  testId?: string;
 }
 
 export function SectionDragHandle({
@@ -32,6 +34,7 @@ export function SectionDragHandle({
   count,
   onMoveUp,
   onMoveDown,
+  testId = "subjective-section-drag-handle",
 }: SectionDragHandleProps) {
   return (
     <div
@@ -40,7 +43,7 @@ export function SectionDragHandle({
       tabIndex={disabled ? -1 : 0}
       aria-label={ariaLabel}
       aria-disabled={disabled || undefined}
-      data-testid="subjective-section-drag-handle"
+      data-testid={testId}
       className={cn(DRAG_HANDLE_CLASS, disabled && "cursor-not-allowed opacity-40")}
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {

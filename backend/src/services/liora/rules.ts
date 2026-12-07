@@ -1,5 +1,5 @@
 /**
- * Halo Sense skill slot.
+ * AxoAid skill slot.
  * This file does not import a skill. The skill list does.
  * The rules here cannot be switched off by a skill.
  */
@@ -20,8 +20,8 @@ import {
 
 export const LIORA_TEXT_LIMIT = 1200;
 export const LIORA_DRAFT_LIMIT = 2000;
-export const LIORA_CANNOT_HELP = 'Halo Sense cannot help with that here.';
-export const LIORA_NOT_ON_PAGE = 'Halo Sense is not on this page.';
+export const LIORA_CANNOT_HELP = 'AxoAid cannot help with that here.';
+export const LIORA_NOT_ON_PAGE = 'AxoAid is not on this page.';
 /** App help and every skill that does not declare its own. */
 export const LIORA_STRICT_TEMPERATURE = 0.2;
 /**
@@ -49,7 +49,7 @@ export interface LioraModelCall {
   messages: readonly LioraModelMessage[];
   temperature: number;
   maxTokens: number;
-  /** Visit agent only. Omitted calls use the shared Halo Sense model. */
+  /** Visit agent only. Omitted calls use the shared AxoAid model. */
   model?: string;
   reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
   responseFormat?: {
@@ -78,7 +78,7 @@ export interface LioraReply {
   note?: string;
   /** Chart edits. The core does not read the values. The skill checks each one. */
   operations?: unknown[];
-  /** Visit turn. Omitted on Today's Halo Sense. */
+  /** Visit turn. Omitted on Today's AxoAid. */
   turnType?: string;
   /** True only when the doctor asked to undo. */
   undo?: boolean;
@@ -120,7 +120,7 @@ export interface LioraSkill {
   replyKinds: readonly LioraReplyKind[];
   /** How freely it writes. Omitted stays strict. */
   temperature?: number;
-  /** Longest completion, in tokens. Omitted uses the Halo Sense setting. */
+  /** Longest completion, in tokens. Omitted uses the AxoAid setting. */
   maxTokens?: number;
   /** Longest text the doctor sees. Omitted stays at the strict limit. */
   textLimit?: number;

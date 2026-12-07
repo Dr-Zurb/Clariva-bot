@@ -159,6 +159,12 @@ export interface PatientRxViewModel {
     body: string | null;
     children: Array<{ title: string; body: string | null }>;
   }>;
+  /** pad-10: custom Objective sections, stored on their own (migration 299). */
+  objectiveCustomSections?: Array<{
+    title: string;
+    body: string | null;
+    children: Array<{ title: string; body: string | null }>;
+  }>;
   provisionalDiagnosis: string | null;
   investigations: string | null;
   /** plan-p1 — patient-facing lifestyle / advice (education folded in). */

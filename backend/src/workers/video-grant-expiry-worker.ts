@@ -35,6 +35,7 @@ import { logger } from '../config/logger';
 import { emitVideoRecordingStopped } from '../services/consultation-message-service';
 import { findSessionById } from '../services/consultation-session-service';
 import { revertToAudioOnlyRecording } from '../services/recording-track-service';
+import { isTwilioRecordingOn } from '../services/recording-mode';
 
 const BATCH_SIZE_CAP = 100;
 
@@ -64,6 +65,12 @@ export async function runVideoGrantExpiryJob(
     raced:   0,
     errors:  [],
   };
+
+  // browser-recording bvr-04: with recording off no grant is live and
+  // there is no Twilio rule to revert.
+  if (!isTwilioRecordingOn()) {
+    return result;
+  }
 
   const admin = getSupabaseAdminClient();
   if (!admin) {

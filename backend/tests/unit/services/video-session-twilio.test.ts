@@ -8,6 +8,7 @@
  */
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { env } from '../../../src/config/env';
 import {
   createTwilioRoom,
   generateVideoAccessToken,
@@ -71,7 +72,7 @@ jest.mock('twilio', () => {
 });
 
 jest.mock('../../../src/config/env', () => ({
-  env: {
+  env: { RECORDING_MODE: 'twilio',
     TWILIO_ACCOUNT_SID: 'ACtest123',
     TWILIO_AUTH_TOKEN: 'test-auth-token',
     TWILIO_API_KEY_SID: 'SKtest456',
@@ -120,6 +121,25 @@ describe('Video Session Twilio Adapter', () => {
     it('throws ValidationError for empty room name', async () => {
       await expect(createTwilioRoom('', correlationId)).rejects.toThrow(ValidationError);
       await expect(createTwilioRoom('   ', correlationId)).rejects.toThrow(ValidationError);
+    });
+
+    // browser-recording bvr-04 (BO-2): with recording off the room is
+    // created with recording explicitly off, which wins over the
+    // Console's "record by default" room setting.
+    it('with RECORDING_MODE=off, creates the room with recordParticipantsOnConnect=false', async () => {
+      const mutableEnv = env as unknown as { RECORDING_MODE: string };
+      mutableEnv.RECORDING_MODE = 'off';
+      try {
+        await createTwilioRoom('appointment-uuid-1', correlationId);
+        expect(mockRoomCreate).toHaveBeenCalledWith({
+          uniqueName: 'appointment-uuid-1',
+          type: 'group',
+          mediaRegion: 'in1',
+          recordParticipantsOnConnect: false,
+        });
+      } finally {
+        mutableEnv.RECORDING_MODE = 'twilio';
+      }
     });
   });
 

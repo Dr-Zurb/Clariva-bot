@@ -4,6 +4,11 @@
  * Parse the reserved query, restore + activate the SOAP pane on the
  * persisted tree (no snap-rail), then scroll the section. Hidden
  * *sections* stay hidden — this module does not write doctor_settings.
+ *
+ * prescribe-pad PF-1 (pad-12): when the visit shows the Prescribe page, the
+ * same target lands on the page instead. The page shows the section if it is
+ * off the page (through the page's own list, never a SOAP tab's), opens it if
+ * folded, scrolls to it and focuses the field. SOAP mode is unchanged (PF-3).
  */
 
 import { useEffect, useRef } from "react";
@@ -13,6 +18,13 @@ import { setActiveTab } from "@/lib/patient-profile/layout-tree-mutations";
 import type { PaneTreeNode } from "@/lib/patient-profile/layout-tree";
 import { LAYOUT_VERSION } from "@/lib/patient-profile/useShellLayout";
 import { listRxFieldIndex, type RxFieldPaneId } from "@/lib/search/rx-fields";
+import { showHiddenTarget } from "@/components/cockpit/rx/command-bar/rx-hidden-set";
+
+/**
+ * The Prescribe tab's pane id. Kept as a literal so this module does not pull
+ * in the tab registry; a test locks it to `PRESCRIBE_TAB_ID`.
+ */
+export const RX_FOCUS_PRESCRIBE_PANE_ID = "prescribe";
 
 const PANES = new Set<RxFieldPaneId>([
   "subjective",
@@ -178,6 +190,65 @@ export function revealRxFocusTarget(target: RxFocusTarget): boolean {
 
 const REVEAL_FRAMES = 12;
 
+/**
+ * The page may need to add the section and draw it, then open it, so it gets
+ * a little longer than a SOAP tab.
+ */
+const PAGE_REVEAL_FRAMES = 30;
+
+export interface PrescribePageRevealState {
+  /** The page has been asked once to show the section. */
+  askedToShow: boolean;
+  /**
+   * The section's fold control has been clicked. It is clicked once only: a
+   * second click before the section redraws would fold it again.
+   */
+  openedFold?: boolean;
+}
+
+/** The section's own fold control is its first toggle (its header). */
+function foldedToggle(section: HTMLElement): HTMLElement | null {
+  const toggle = section.querySelector('[aria-label^="Toggle "]');
+  if (!(toggle instanceof HTMLElement)) return null;
+  return toggle.getAttribute("aria-expanded") === "false" ? toggle : null;
+}
+
+/**
+ * One step of landing on the Prescribe page (PF-1). Returns `true` when the
+ * section is open and scrolled to; `false` means try again next frame.
+ */
+export function revealRxFocusOnPrescribePage(
+  target: RxFocusTarget,
+  state: PrescribePageRevealState
+): boolean {
+  const section = querySection(target);
+  if (!section) {
+    if (!state.askedToShow) {
+      state.askedToShow = true;
+      // Only the page's own source answers for a whole section; it adds the
+      // section through the page's list (PA-7). A section the visit cannot
+      // have (a chart section with no chart) is never offered, so nothing
+      // happens and the jump stops quietly.
+      showHiddenTarget({
+        kind: "section",
+        pane: target.pane,
+        section: target.section,
+        label: target.section,
+      });
+    }
+    return false;
+  }
+  const toggle = foldedToggle(section);
+  if (toggle) {
+    if (!state.openedFold) {
+      state.openedFold = true;
+      toggle.click();
+    }
+    return false;
+  }
+  return revealRxFocusTarget(target);
+}
+
 export interface RxFocusLayoutApi {
   hydrated: boolean;
   paneTree: PaneTreeNode;
@@ -192,7 +263,16 @@ export interface RxFocusLayoutApi {
  * host pane in place (no snap-rail), strips `rxFocus`, then retries reveal
  * until the section mounts. Does not log the query value.
  */
-export function useRxFocusDeepLink(layout: RxFocusLayoutApi): void {
+export interface RxFocusDeepLinkOptions {
+  /** The visit shows the Prescribe page in place of the SOAP tabs. */
+  prescribePage?: boolean;
+}
+
+export function useRxFocusDeepLink(
+  layout: RxFocusLayoutApi,
+  options: RxFocusDeepLinkOptions = {}
+): void {
+  const prescribePage = options.prescribePage === true;
   const searchParams = useSearchParams();
   const pathname = usePathname();
   const router = useRouter();
@@ -214,7 +294,10 @@ export function useRxFocusDeepLink(layout: RxFocusLayoutApi): void {
     if (!target) return;
 
     handledRawRef.current = raw;
-    const next = applyRxFocusPane(paneTree, target.pane);
+    const next = applyRxFocusPane(
+      paneTree,
+      prescribePage ? RX_FOCUS_PRESCRIBE_PANE_ID : target.pane
+    );
     if (next) {
       applyLayout(
         { version: LAYOUT_VERSION, paneTree: next },
@@ -226,11 +309,25 @@ export function useRxFocusDeepLink(layout: RxFocusLayoutApi): void {
     router.replace(nextUrl, { scroll: false });
 
     let attempts = 0;
+    const pageState: PrescribePageRevealState = { askedToShow: false };
+    const step = prescribePage
+      ? () => revealRxFocusOnPrescribePage(target, pageState)
+      : () => revealRxFocusTarget(target);
+    const maxFrames = prescribePage ? PAGE_REVEAL_FRAMES : REVEAL_FRAMES;
     const reveal = () => {
-      if (revealRxFocusTarget(target)) return;
+      if (step()) return;
       attempts += 1;
-      if (attempts < REVEAL_FRAMES) requestAnimationFrame(reveal);
+      if (attempts < maxFrames) requestAnimationFrame(reveal);
     };
     requestAnimationFrame(reveal);
-  }, [applyLayout, hydrated, paneTree, pathname, raw, router, searchParams]);
+  }, [
+    applyLayout,
+    hydrated,
+    paneTree,
+    pathname,
+    prescribePage,
+    raw,
+    router,
+    searchParams,
+  ]);
 }

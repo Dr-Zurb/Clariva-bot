@@ -9,16 +9,20 @@ import {
 } from "@/lib/patient-profile/v3/foundation";
 import {
   DEFAULT_LAYOUTS,
+  type BuiltInLayoutEntry,
+  type BuiltInLayoutId,
   type DefaultLayoutEntry,
-  type DefaultLayoutId,
 } from "@/lib/patient-profile/v3/default-layouts";
 import { COCKPIT_TAB_ORDER } from "@/lib/patient-profile/v3/cockpit-tabs";
 import { prunePaneTreeToKnownLeaves } from "@/lib/patient-profile/v3/prune-layout-leaves";
 import type { CockpitV3Layout } from "@/lib/patient-profile/v3/useCockpitV3Layout";
 
-function findMatchingLayoutId(tree: PaneTreeNode): DefaultLayoutId | null {
+function findMatchingLayoutId(
+  tree: PaneTreeNode,
+  entries: readonly BuiltInLayoutEntry[],
+): BuiltInLayoutId | null {
   const live = serialiseTree(tree);
-  for (const entry of DEFAULT_LAYOUTS) {
+  for (const entry of entries) {
     if (serialiseTree(entry.tree) === live) return entry.id;
   }
   return null;
@@ -42,17 +46,18 @@ export const LAYOUT_MENU_SECTIONS: readonly LayoutMenuSection[] = [
 ] as const;
 
 export interface CockpitLayoutSwitcher {
-  activeLayoutId: DefaultLayoutId | null;
+  activeLayoutId: BuiltInLayoutId | null;
   activeSavedPresetId: string | null;
-  applyDefaultLayout: (id: DefaultLayoutId) => void;
+  applyDefaultLayout: (id: BuiltInLayoutId) => void;
   applySavedLayout: (paneTree: PaneTreeNode, presetId: string) => void;
 }
 
 export function useCockpitLayoutSwitcher(
   layout: CockpitV3Layout,
   savedPresets: readonly { id: string; paneTreeV3: PaneTreeNode }[] = [],
+  entries: readonly BuiltInLayoutEntry[] = DEFAULT_LAYOUTS,
 ): CockpitLayoutSwitcher {
-  const [lastAppliedId, setLastAppliedId] = useState<DefaultLayoutId | null>(
+  const [lastAppliedId, setLastAppliedId] = useState<BuiltInLayoutId | null>(
     null,
   );
   const [lastAppliedSavedId, setLastAppliedSavedId] = useState<string | null>(
@@ -60,13 +65,15 @@ export function useCockpitLayoutSwitcher(
   );
 
   const activeLayoutId = useMemo(() => {
-    const matched = findMatchingLayoutId(layout.paneTree);
+    const matched = findMatchingLayoutId(layout.paneTree, entries);
     if (matched) return matched;
     const matchesSaved = savedPresets.some(
       (p) => serialiseTree(p.paneTreeV3) === serialiseTree(layout.paneTree),
     );
-    return matchesSaved ? null : lastAppliedId;
-  }, [layout.paneTree, lastAppliedId, savedPresets]);
+    if (matchesSaved) return null;
+    // prescribe-pad: a layout applied in the other mode is not active here.
+    return entries.some((e) => e.id === lastAppliedId) ? lastAppliedId : null;
+  }, [layout.paneTree, lastAppliedId, savedPresets, entries]);
 
   const activeSavedPresetId = useMemo(() => {
     const live = serialiseTree(layout.paneTree);
@@ -77,8 +84,8 @@ export function useCockpitLayoutSwitcher(
   }, [layout.paneTree, lastAppliedSavedId, savedPresets]);
 
   const applyDefaultLayout = useCallback(
-    (id: DefaultLayoutId) => {
-      const entry = DEFAULT_LAYOUTS.find((e) => e.id === id);
+    (id: BuiltInLayoutId) => {
+      const entry = entries.find((e) => e.id === id);
       if (!entry) return;
       // Preset while Focused: drop Focus session, keep the preset tree (ctf-02).
       layout.discardFocusSession();
@@ -86,7 +93,7 @@ export function useCockpitLayoutSwitcher(
       setLastAppliedId(id);
       setLastAppliedSavedId(null);
     },
-    [layout],
+    [layout, entries],
   );
 
   const applySavedLayout = useCallback(

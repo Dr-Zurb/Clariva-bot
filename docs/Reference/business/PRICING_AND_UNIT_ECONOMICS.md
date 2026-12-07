@@ -22,7 +22,7 @@ Cost basis lives in [`PRICING_MODEL_DECISIONS.md`](./PRICING_MODEL_DECISIONS.md)
 | Input | Source | Confidence |
 |---|---|---|
 | FX ₹95.5 / USD | Aug 2026 average | Firm — rebase if the rupee moves |
-| Today's cost ₹36.46 / 6-min consult | Twilio room + recording + composition + blended STT + AI guess | **Use this until Gate 1 ships** |
+| Today's cost ₹36.46 / 6-min consult | Twilio room + recording + composition + blended STT + AI guess | **Use this until Gate 1 ships.** *6 Dec 2026:* recording, composition and STT describe the old Twilio path. In code (not yet deployed) Twilio records nothing and transcription is off (`bvr-04`, `bvr-05`). Consult voice kept by the doctor's choice is free, with no meter (browser-recording BR-11), built and off until launch |
 | After-cut ₹6.55 / 6-min consult | LiveKit + Groq Turbo + Luna + no compose + R2 | Planning only — not shipped |
 | Planning number ₹8 | Rounded up from ₹6.55 | Until Gate 3 measures AI |
 | Consult length ~6 min | Indian teleconsult benchmarks | **Measure in our pilots** |
@@ -45,4 +45,6 @@ unlimited in-clinic + 20 teleconsults; ₹49 per further teleconsult; cap ₹12,
 desk logins free. Relock numbers after the first five paying doctors.
 **3 Nov 2026:** that sheet is under review and still what the site shows. The rethink is
 [`NOTE-2026-11-03-launch-repricing.md`](./NOTE-2026-11-03-launch-repricing.md). Not applied.
+**4 Dec 2026:** the owner chose flat plans as the working sheet: Clinic ₹1,499 and Creator ₹2,499 a month,
+no charge per consult. [`NOTE-2026-12-04-flat-plans-repricing.md`](./NOTE-2026-12-04-flat-plans-repricing.md). Not applied.
 **Capital context:** Bootstrapping (GTM-Q1 answered) — every customer must be gross-margin positive from month one.

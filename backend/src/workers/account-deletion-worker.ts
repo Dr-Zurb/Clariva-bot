@@ -52,6 +52,16 @@
  * covers REC1-D1 URIs. `enumerateArtifactPrefixes` still emits only
  * the Supabase prefix; the Twilio prefixes come from the erasure plan.
  *
+ * bvr-18: the patient's replay of their kept browser voice is cut by the
+ * same `recordings/patient_<uuid>/` entry (bvr-16's voice check matches it
+ * for the patient only, and also refuses the patient from the moment
+ * deletion is requested). No per-consult `consult-voice/<session id>/`
+ * entry is written: bvr-16 applies those to every caller, which would
+ * lock the doctor out of a kept record. The worker then raises an erasure
+ * request on each consult with browser voice. It never deletes the voice
+ * itself, whatever the archival flag: the doctor is asked about any
+ * complaint or claim first, and an operator erases by hand (BR-18, BP-8).
+ *
  * ## Failure posture
  *
  * The worker is a multi-step operation against an external system
@@ -93,6 +103,7 @@ import {
   serializeErasureAuditNotes,
   type PlanAndMaybeEraseResult,
 } from '../services/recording-erasure-service';
+import { raiseErasureRequest } from '../services/consult-voice/kept-voice';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const REASON_MAX_LENGTH = 500;
@@ -475,8 +486,23 @@ export async function finalizeAccountDeletion(
     }
   }
 
+  // Step 1b (bvr-18): an erasure request on each kept browser voice
+  // recording. A flag for the operator; nothing is deleted here. Safe to
+  // repeat. A failure must not stamp finalized_at, so the cron retries.
+  let voiceErasureRequested = 0;
+  for (const sessionId of plan.voiceSessionIds) {
+    const outcome = await raiseErasureRequest({
+      sessionId,
+      source: 'account_deletion',
+      actor: { kind: 'system' },
+      correlationId: input.correlationId,
+    });
+    if (outcome === 'raised') voiceErasureRequested += 1;
+  }
+
   // Step 2: eligible media destroy. Gated by the archival flag
-  // (REC5-D10). Failure must not stamp finalized_at.
+  // (REC5-D10). Failure must not stamp finalized_at. Browser voice is
+  // never in this plan (bvr-18).
   const mediaDeleteEnabled = env.ARCHIVAL_HARD_DELETE_ENABLED === true;
   let deleted = 0;
   let deletedArtifactIds: string[] = [];
@@ -505,6 +531,8 @@ export async function finalizeAccountDeletion(
       heldBack: plan.heldBack,
       eligibleNow: plan.eligibleNow,
     }),
+    voiceSessions: plan.voiceSessionIds.length,
+    voiceErasureRequested,
   };
 
   // Step 3: PII scrub. If this fails we intentionally bail before
@@ -560,6 +588,8 @@ export async function finalizeAccountDeletion(
       erasure_held_back: erasureAfter.heldBack,
       erasure_outcome: erasureAfter.outcome,
       erasure_media_delete_enabled: erasureAfter.mediaDeleteEnabled,
+      voice_sessions: plan.voiceSessionIds.length,
+      voice_erasure_requested: voiceErasureRequested,
     },
   });
 
@@ -572,6 +602,8 @@ export async function finalizeAccountDeletion(
       erasure_deleted: erasureAfter.deleted,
       erasure_held_back: erasureAfter.heldBack,
       erasure_outcome: erasureAfter.outcome,
+      voice_sessions: plan.voiceSessionIds.length,
+      voice_erasure_requested: voiceErasureRequested,
       dm_sent: dmResult.sent,
     },
     'account_deletion_finalized',

@@ -3,6 +3,7 @@
 .env.local
 .env.*.local
 Clariva-bot render.env
+*.env
 
 # Local company folder — statutory docs, social drafts, Instagram export, filings.
 # Never push to a remote.

@@ -21,13 +21,17 @@ export interface CustomSubsectionsChromeProps {
   variant: "empty" | "footer";
 }
 
-/** Empty add panel or add-more footer + doctor-default autosave for custom sections. */
-export function CustomSubsectionsChrome({ disabled = false, variant }: CustomSubsectionsChromeProps) {
-  const { state, dispatch, token } = useRxForm();
+type DefaultSaveStatus = "idle" | "saving" | "saved" | "error";
+
+/**
+ * Saves the custom sections' titles and structure as the doctor's default
+ * whenever they change. Used by the tab's add panel and, on the Prescribe page
+ * where that panel is not shown, by `CustomSubsectionsDefaultAutosave` (pad-10).
+ */
+export function useCustomSubsectionsDefaultAutosave(disabled: boolean): DefaultSaveStatus {
+  const { state, token } = useRxForm();
   const sections = state.fields.customSubsections;
-  const [saveDefaultStatus, setSaveDefaultStatus] = useState<"idle" | "saving" | "saved" | "error">(
-    "idle",
-  );
+  const [saveDefaultStatus, setSaveDefaultStatus] = useState<DefaultSaveStatus>("idle");
   const lastPersistedStructureRef = useRef<string>(
     customSubsectionsStructureKey(state.fields.customSubsections),
   );
@@ -59,6 +63,21 @@ export function CustomSubsectionsChrome({ disabled = false, variant }: CustomSub
 
     return () => window.clearTimeout(timer);
   }, [disabled, sections, token]);
+
+  return saveDefaultStatus;
+}
+
+/** The default autosave alone, for a place that shows the sections without the add panel. */
+export function CustomSubsectionsDefaultAutosave({ disabled = false }: { disabled?: boolean }): null {
+  useCustomSubsectionsDefaultAutosave(disabled);
+  return null;
+}
+
+/** Empty add panel or add-more footer + doctor-default autosave for custom sections. */
+export function CustomSubsectionsChrome({ disabled = false, variant }: CustomSubsectionsChromeProps) {
+  const { state, dispatch } = useRxForm();
+  const sections = state.fields.customSubsections;
+  const saveDefaultStatus = useCustomSubsectionsDefaultAutosave(disabled);
 
   const handleAddSection = useCallback(() => {
     if (disabled) return;

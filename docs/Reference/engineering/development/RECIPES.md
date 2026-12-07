@@ -33,7 +33,7 @@ These are **canonical, project-specific patterns** — prefer them over improvis
 18. [Standard Controller Skeleton (Canonical Template)](#standard-controller-skeleton-canonical-template)
 19. [Service catalog matcher (ARM-04)](#19-service-catalog-matcher-arm-04)
 20. [Public booking payment gate (ARM-10)](#20-public-booking-payment-gate-arm-10)
-21. [Add a Halo Sense skill](#21-add-a-halo-sense-skill)
+21. [Add a AxoAid skill](#21-add-a-halo-sense-skill)
 
 ---
 
@@ -1452,9 +1452,9 @@ Interacts with **ARM-10** (payment gate) and **ARM-09** ( `/book` pre-fill): pat
 
 ---
 
-## 21. Add a Halo Sense skill
+## 21. Add a AxoAid skill
 
-**When:** A new thing Halo Sense can help with. One skill is one file plus one line in `backend/src/services/liora/registry.ts`. Do not edit `rules.ts` to name the skill.
+**When:** A new thing AxoAid can help with. One skill is one file plus one line in `backend/src/services/liora/registry.ts`. Do not edit `rules.ts` to name the skill.
 
 **A skill declares:**
 

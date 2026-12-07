@@ -74,6 +74,12 @@ import {
   sanitizeAssessmentSectionHidden,
 } from '../types/assessment-section-order';
 import { VITALS_HIDDEN_MAX, sanitizeVitalsHidden } from '../types/vitals-hidden';
+import {
+  PRESCRIBE_SECTION_ORDER_MAX,
+  VISIT_WRITING_MODE_VALUES,
+  isPrescribeSectionName,
+  sanitizePrescribeSectionNames,
+} from '../types/prescribe-section-order';
 
 // ============================================================================
 // Constants (RECIPES: E.164-like phone)
@@ -1638,6 +1644,36 @@ export const assessmentSectionHiddenSchema = z
   .max(ASSESSMENT_SECTION_ORDER_MAX)
   .transform((ids) => sanitizeAssessmentSectionHidden(ids));
 
+/** prescribe-pad: how the doctor writes visits (PP-7). */
+export const visitWritingModeSchema = z.enum(VISIT_WRITING_MODE_VALUES, {
+  message: 'visit_writing_mode must be soap or prescribe',
+});
+
+/**
+ * prescribe-pad: a list of tab-qualified Prescribe section names (PP-10).
+ * Stricter than the per-tab lists: a name that is not a section is refused,
+ * not dropped. Duplicates are removed, first one kept.
+ */
+const prescribeSectionNamesBase = z
+  .array(z.string().max(100))
+  .max(PRESCRIBE_SECTION_ORDER_MAX, {
+    message: `Rx pad section lists hold at most ${PRESCRIBE_SECTION_ORDER_MAX} names`,
+  });
+
+/** prescribe-pad: Prescribe page section order. */
+export const prescribeSectionOrderSchema = prescribeSectionNamesBase
+  .refine((names) => names.every((name) => isPrescribeSectionName(name)), {
+    message: 'prescribe_section_order contains a name that is not a section',
+  })
+  .transform((names) => sanitizePrescribeSectionNames(names));
+
+/** prescribe-pad: Prescribe page hidden sections (delta array). */
+export const prescribeSectionHiddenSchema = prescribeSectionNamesBase
+  .refine((names) => names.every((name) => isPrescribeSectionName(name)), {
+    message: 'prescribe_section_hidden contains a name that is not a section',
+  })
+  .transform((names) => sanitizePrescribeSectionNames(names));
+
 /**
  * vit-07: per-doctor hidden vitals set (delta array of registry vital-key strings).
  * Tolerant: drops unknown ids + dedupes rather than rejecting (a stale/removed id
@@ -1843,6 +1879,12 @@ export const patchDoctorSettingsSchema = z
     assessment_section_collapsed: assessmentSectionCollapsedSchema.optional(),
     /** assessment chrome: per-doctor hidden Assessment-tab section set (delta array). */
     assessment_section_hidden: assessmentSectionHiddenSchema.optional(),
+    /** prescribe-pad: Prescribe page or SOAP tabs. */
+    visit_writing_mode: visitWritingModeSchema.optional(),
+    /** prescribe-pad: Prescribe page section order (tab-qualified names). */
+    prescribe_section_order: prescribeSectionOrderSchema.optional(),
+    /** prescribe-pad: Prescribe page hidden sections (tab-qualified names). */
+    prescribe_section_hidden: prescribeSectionHiddenSchema.optional(),
     /** assessment-plan-custom-sections: per-doctor default custom Assessment sections template. */
     assessment_custom_sections: objectiveCustomSectionsSchema.optional(),
     /** assessment-plan-custom-sections: per-doctor default custom Plan sections template. */
@@ -3375,6 +3417,9 @@ const structuredSoapFieldsSchema = {
   // Reuse the subjective custom-subsection schema (id/title/body + children).
   assessmentCustomSections: customSubsectionsSchema,
   planCustomSections: customSubsectionsSchema,
+  // prescribe-pad pad-10 / migration 299 — custom Objective sections, stored on
+  // their own instead of added to `examinationFindings`.
+  objectiveCustomSections: customSubsectionsSchema,
 };
 
 function refineFollowUpPairing<

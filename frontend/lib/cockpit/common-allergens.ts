@@ -128,3 +128,26 @@ export function filterCommonAllergenCatalog(
   if (!q) return sortByLabel(options);
   return sortByLabel(options.filter((def) => commonAllergenMatchesQuery(def, q)));
 }
+
+/**
+ * Filter for a combobox whose options are `{ value, label }` pairs taken from
+ * the catalogue. Looks each option up in the catalogue so its search terms are
+ * used. An option missing from the catalogue matches on its label only.
+ * (Before this, the allergy search passed bare pairs to the catalogue filter,
+ * and typing an allergen that is not a catalogue label crashed the screen.)
+ */
+export function filterCommonAllergenOptions<T extends { value: string; label: string }>(
+  options: readonly T[],
+  query: string,
+): T[] {
+  const q = query.trim().toLowerCase();
+  const matching = q
+    ? options.filter((opt) => {
+        const def = ALLERGEN_BY_VALUE.get(opt.value);
+        return def
+          ? commonAllergenMatchesQuery(def, q)
+          : opt.label.toLowerCase().includes(q);
+      })
+    : [...options];
+  return sortByLabel(matching);
+}

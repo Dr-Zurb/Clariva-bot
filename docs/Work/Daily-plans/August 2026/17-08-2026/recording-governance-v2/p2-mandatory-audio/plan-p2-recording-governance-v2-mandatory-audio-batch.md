@@ -6,6 +6,7 @@
 > **Charter:** [`../plan-recording-governance-v2-charter.md`](../plan-recording-governance-v2-charter.md) (REC-D1…REC-D25 — inherited, not re-litigated)
 > **Program:** [`../README.md`](../README.md) · Prefix `rec` · Numbering continues from p1 (`rec-01..06`)
 > **Exec order:** [`Tasks/EXECUTION-ORDER-p2-recording-governance-v2-mandatory-audio.md`](./Tasks/EXECUTION-ORDER-p2-recording-governance-v2-mandatory-audio.md)
+> **6 Dec 2026 — replaced.** Mandatory audio (REC-D1) and its counsel gate (REC-D2) are retired. The patient now answers Yes or No before each consult, and the doctor ticks keep at the end ([browser-recording plan](../../../../../Product%20plans/browser-recording/v1.md), BR-3, BR-4). Do not ship this phase's disclosure.
 
 ---
 

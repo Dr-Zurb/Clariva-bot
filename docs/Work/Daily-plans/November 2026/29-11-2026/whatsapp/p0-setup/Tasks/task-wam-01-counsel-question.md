@@ -9,7 +9,7 @@ Add a WhatsApp question to the L10 counsel packet and send it. WA-12 keeps real 
 **Batch:** [`plan-p0-whatsapp-setup-batch.md`](../plan-p0-whatsapp-setup-batch.md)
 **Execution order:** [`EXECUTION-ORDER-p0-whatsapp-setup.md`](./EXECUTION-ORDER-p0-whatsapp-setup.md)
 **Estimated Time:** 30 minutes of owner time
-**Status:** ⏳ **PENDING**
+**Status:** ✅ **ANSWERED** — owner, 30 Nov 2026, in `tracks.md` L10 point 8. Not an outside attorney. Go-live and the PDF send flag stay off.
 
 **Change Type:**
 - [x] **Docs only** — `tracks.md`
@@ -53,17 +53,23 @@ Add a WhatsApp question to the L10 counsel packet and send it. WA-12 keeps real 
 
 ## ✅ Acceptance & Verification Criteria
 
-- [ ] Point 8 is in the L10 draft
-- [ ] The send date is recorded
-- [ ] Nobody treats "sent" as "answered". WA-12 stays in force until the answer is recorded.
+- [x] Point 8 is in the L10 draft
+- [x] The answer date is recorded: 30 Nov 2026, by the owner. No outside send.
+- [x] The answer is recorded. Go-live and the PDF send flag stay off.
 
 ---
 
 ## 🔗 Related Tasks
 
-- [`wam-14`](../../p2-visits/Tasks/task-wam-14-prescription-on-whatsapp.md) — PDF mode waits on this answer
-- [`wam-16`](../../p2-visits/Tasks/task-wam-16-phase-2-gate.md) — go-live with real patients waits on this answer
+- [`wam-14`](../../p2-visits/Tasks/task-wam-14-prescription-on-whatsapp.md) — PDF mode waits on Meta approval
+- [`wam-16`](../../p2-visits/Tasks/task-wam-16-phase-2-gate.md) — go-live still waits on the owner's word
 
 ---
 
-**Last Updated:** 2026-11-29
+## 📝 Notes
+
+**30 Nov 2026.** The owner accepted the four recommendations. Visit messages are limited to clinic, time, and a button. The PDF is accepted after Meta approves `rx_ready_pdf`. The clinic is responsible for the care, Axolem for the messaging product, and Meta for delivery. One Axolem number sends for every clinic, and one STOP stops that phone everywhere. The PDF flag was not turned on.
+
+---
+
+**Last Updated:** 2026-11-30

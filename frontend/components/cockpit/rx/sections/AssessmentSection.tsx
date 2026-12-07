@@ -35,6 +35,10 @@ import {
   SoapTabExpandCollapseClearButtons,
   SoapTabLayoutSaveStatus,
 } from "@/components/cockpit/rx/SoapTabChromeActions";
+import {
+  useRegisterPrescribePagePart,
+  useRegisterPrescribePageTemplatePart,
+} from "@/components/cockpit/rx/prescribe/prescribe-page-bulk";
 import { SoapPaneChromePortal } from "@/components/patient-profile/v3/SoapPaneChrome";
 import { SoapTabCustomSectionsAddChrome } from "@/components/cockpit/rx/SoapTabCustomSectionsAddChrome";
 import {
@@ -49,10 +53,17 @@ import {
   soapTabHeadingClassName,
 } from "@/components/cockpit/rx/sections/section-chrome";
 import { CollapsibleContainer } from "@/components/ui/CollapsibleContainer";
+import {
+  PlacedSection,
+  WithPlacedSectionGrip,
+} from "@/components/cockpit/rx/placement/SectionPlacement";
 import { ASSESSMENT_SCROLL_TOP_SELECTOR } from "@/lib/cockpit/exam-card-scroll";
 import {
   buildAssessmentClearAllActions,
   rxFormHasClearableAssessmentContent,
+  assessmentScopeHasContent,
+  buildAssessmentTemplateSavePayload,
+  buildAssessmentTemplateApplyActions,
 } from "@/lib/cockpit/apply-assessment-template";
 import {
   ASSESSMENT_SECTION_DRAG_MIME,
@@ -109,11 +120,15 @@ import {
   knownConditionsHasContent,
   snapshotKnownConditions,
   useKnownConditionsTemplateApply,
+  knownConditionsTemplateHasContent,
 } from "@/lib/chart/use-known-conditions-template-apply";
 import { useQueryClient } from "@tanstack/react-query";
 import { ClipboardList, NotebookPen, Stethoscope } from "lucide-react";
 import type { KnownConditionsTemplateBridge } from "@/components/cockpit/rx/assessment/AssessmentSectionTemplateButton";
-import type { RxTemplateKnownCondition } from "@/types/rx-template";
+import {
+  type RxTemplateKnownCondition,
+  type DoctorRxTemplate,
+} from "@/types/rx-template";
 
 export { ASSESSMENT_TAB_DX_INPUT_ID };
 
@@ -191,12 +206,20 @@ export interface AssessmentSectionProps {
    * glance) owns editing (cmr-01 / asmt-01).
    */
   dxLifted?: boolean;
+  /**
+   * Placed mode (pad-03, FRONTEND_RECIPES F8): render only these sections,
+   * each portalled into its `SectionSlot`. No tab heading, chrome, reorder
+   * grip, empty state or custom-section chrome; the tab's hidden list is not
+   * consulted.
+   */
+  placedSectionIds?: readonly AssessmentSectionId[];
 }
 
 export function AssessmentSection({
   heading = "Assessment",
   disabled = false,
   dxLifted = false,
+  placedSectionIds,
 }: AssessmentSectionProps) {
   // Keep the hook call so this section stays a valid RxForm consumer even when
   // dxLifted short-circuits (Plan pane).
@@ -206,15 +229,23 @@ export function AssessmentSection({
     return null;
   }
 
-  return <AssessmentSectionChrome heading={heading} disabled={disabled} />;
+  return (
+    <AssessmentSectionChrome
+      heading={heading}
+      disabled={disabled}
+      placedSectionIds={placedSectionIds}
+    />
+  );
 }
 
 function AssessmentSectionChrome({
   heading = "Assessment",
   disabled = false,
+  placedSectionIds,
 }: {
   heading?: string | null;
   disabled?: boolean;
+  placedSectionIds?: readonly AssessmentSectionId[];
 }) {
   const { token, patientId, state, setField, dispatch } = useRxForm();
   const shell = usePrescriptionFormShell();
@@ -393,22 +424,22 @@ function AssessmentSectionChrome({
   const expandAllSections = useCallback(() => {
     setOpenById((prev) => {
       const next = { ...prev };
-      for (const id of visibleSectionOrder) {
+      for (const id of placedSectionIds ?? visibleSectionOrder) {
         next[id] = true;
       }
       return next;
     });
-  }, [visibleSectionOrder]);
+  }, [placedSectionIds, visibleSectionOrder]);
 
   const collapseAllSections = useCallback(() => {
     setOpenById((prev) => {
       const next = { ...prev };
-      for (const id of visibleSectionOrder) {
+      for (const id of placedSectionIds ?? visibleSectionOrder) {
         next[id] = false;
       }
       return next;
     });
-  }, [visibleSectionOrder]);
+  }, [placedSectionIds, visibleSectionOrder]);
 
   const hasClearableAssessment = useMemo(
     () => rxFormHasClearableAssessmentContent(state.fields),
@@ -434,6 +465,30 @@ function AssessmentSectionChrome({
     hasClearableAssessment,
     state.fields,
   ]);
+
+  // prescribe-pad: on the Rx pad the page's own Expand all, Collapse all and
+  // Clear all run these (the tab's buttons are not drawn in placed mode).
+  const placedBulkActions = useMemo(
+    () =>
+      placedSectionIds
+        ? {
+            expandAll: expandAllSections,
+            collapseAll: collapseAllSections,
+            hasClearable: !disabled && hasClearableAssessment,
+            clearBullets: ASSESSMENT_CLEAR_ALL_BULLETS,
+            clearAll: clearAllAssessment,
+          }
+        : null,
+    [
+      placedSectionIds,
+      expandAllSections,
+      collapseAllSections,
+      disabled,
+      hasClearableAssessment,
+      clearAllAssessment,
+    ],
+  );
+  useRegisterPrescribePagePart("assessment", placedBulkActions);
 
   // ---- Hydration: shell prefetch or standalone settings fetch --------------
   useEffect(() => {
@@ -1007,6 +1062,41 @@ function AssessmentSectionChrome({
     );
   };
 
+  /** One static section card; used by the tab list and by placed mode (pad-03). */
+  const renderStaticSectionContainer = (
+    sectionId: StaticAssessmentSectionId,
+    leadingActions: ReactNode
+  ) => {
+    const meta = sectionMeta(sectionId);
+    return (
+      <CollapsibleContainer
+        title={meta.title}
+        sectionIcon={sectionHeaderIcon(meta.icon)}
+        toggleLabel={`Toggle ${meta.title.replace(" (private)", "")}`}
+        testId={meta.testId}
+        count={meta.count}
+        depthTone
+        stickyHeader
+        scrollIntoViewIfNeeded
+        leadingActions={leadingActions}
+        actions={meta.actions}
+        open={collapseControlled ? displayOpenById[sectionId] : undefined}
+        onOpenChange={
+          collapseControlled
+            ? (open) => handleSectionOpenChange(sectionId, open)
+            : undefined
+        }
+        defaultOpen={
+          collapseControlled
+            ? undefined
+            : ASSESSMENT_COLLAPSE_DEFAULTS[sectionId]
+        }
+      >
+        {sectionBody(sectionId)}
+      </CollapsibleContainer>
+    );
+  };
+
   const renderSection = (sectionId: AssessmentSectionId) => {
     const index = sectionOrder.indexOf(sectionId);
     const isDropTarget = dropTarget?.index === index;
@@ -1030,34 +1120,7 @@ function AssessmentSectionChrome({
       inner = renderCustomBlockInner(sectionId, leadingActions);
       if (inner === null) return null;
     } else {
-      const meta = sectionMeta(sectionId);
-      inner = (
-        <CollapsibleContainer
-          title={meta.title}
-          sectionIcon={sectionHeaderIcon(meta.icon)}
-          toggleLabel={`Toggle ${meta.title.replace(" (private)", "")}`}
-          testId={meta.testId}
-          count={meta.count}
-          depthTone
-          stickyHeader
-          scrollIntoViewIfNeeded
-          leadingActions={leadingActions}
-          actions={meta.actions}
-          open={collapseControlled ? displayOpenById[sectionId] : undefined}
-          onOpenChange={
-            collapseControlled
-              ? (open) => handleSectionOpenChange(sectionId, open)
-              : undefined
-          }
-          defaultOpen={
-            collapseControlled
-              ? undefined
-              : ASSESSMENT_COLLAPSE_DEFAULTS[sectionId]
-          }
-        >
-          {sectionBody(sectionId)}
-        </CollapsibleContainer>
-      );
+      inner = renderStaticSectionContainer(sectionId, leadingActions);
     }
 
     return (
@@ -1094,6 +1157,59 @@ function AssessmentSectionChrome({
       </AssessmentSortableSectionShell>
     );
   };
+
+  // prescribe-pad: this part's share of an Rx pad (whole-visit) template,
+  // built and applied as this part's own whole-tab template is.
+  const placedTemplateShare = useMemo(
+    () =>
+      placedSectionIds
+        ? {
+            savePayload: () => {
+              const knownSnap = knownConditionsBridge.snapshotForSave() ?? [];
+              return assessmentScopeHasContent("assessment_full", state.fields, knownSnap)
+                ? buildAssessmentTemplateSavePayload("assessment_full", state.fields, knownSnap)
+                : null;
+            },
+            apply: async (template: DoctorRxTemplate) => {
+              for (const action of buildAssessmentTemplateApplyActions("assessment_full", template)) {
+                dispatch(action);
+              }
+              if (knownConditionsTemplateHasContent(template)) {
+                await knownConditionsBridge.applyFromTemplate(template);
+              }
+            },
+          }
+        : null,
+    [placedSectionIds, knownConditionsBridge, state.fields, dispatch],
+  );
+  useRegisterPrescribePageTemplatePart("assessment", placedTemplateShare);
+
+  if (placedSectionIds) {
+    return (
+      <SoapTabFamilyProvider family="assessment">
+        {layoutHydrated
+          ? placedSectionIds.map((sectionId) => (
+              <PlacedSection
+                key={sectionId}
+                tab="assessment"
+                sectionId={sectionId}
+              >
+                <div data-assessment-section-id={sectionId}>
+                  <WithPlacedSectionGrip tab="assessment" sectionId={sectionId}>
+                    {(grip) =>
+                      // pad-10: a custom section is placed like any other.
+                      isCustomBlockSectionId(sectionId)
+                        ? renderCustomBlockInner(sectionId, grip)
+                        : renderStaticSectionContainer(sectionId, grip)
+                    }
+                  </WithPlacedSectionGrip>
+                </div>
+              </PlacedSection>
+            ))
+          : null}
+      </SoapTabFamilyProvider>
+    );
+  }
 
   return (
     <SoapTabFamilyProvider family="assessment">

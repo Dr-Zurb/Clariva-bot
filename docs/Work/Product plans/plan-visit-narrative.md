@@ -10,6 +10,8 @@
 >
 > **Status:** Phase 1 **Shipped** 2026-08-30 → [`Daily-plans/August 2026/30-08-2026/visit-narrative/`](../Daily-plans/August%202026/30-08-2026/visit-narrative/). Phase 2 **Gate-green** 2026-08-30 → [`p2-transcript-amendment/`](../Daily-plans/August%202026/30-08-2026/visit-narrative/p2-transcript-amendment/). VN-Q5 = **(b)** (provenance, not text). VN-Q6 **skipped by owner**. Transcript accept rate **not collected**. Production ship blocked on attestation STOP (`vnt-02` §1). **Opus throughout — Auto must not execute.** Phase 3 Deferred (counsel).
 >
+> **6 Dec 2026 — Phase 2 is off.** The owner dropped transcripts and notes drafted from a consult (VN-DL-7, VN-DL-8, VN-DL-12; [browser-recording plan](./browser-recording/v1.md), BR-2). `/visit-narrative/extract` refuses with `TRANSCRIPTION_OFF` (`bvr-05`, in code, not yet deployed). Phase 3's in-clinic capture stays deferred. Phase 1, the describe box, is unchanged.
+>
 > **Status legend:** `Drafted` → `Selected` → `Committed` → `Shipped` / `Deferred` / `Killed`.
 
 ---

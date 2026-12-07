@@ -25,6 +25,8 @@ Instead: the DM is the login, the hub is per-doctor, and clinical tabs sit behin
 | **p3** Records read | _(not planned yet)_ | — | Visits, prescriptions (PDF links), lab reports, vitals trends, transcripts/replay, payment receipts, follow-up due. Read-only. |
 | **p4** Accounts | _(not planned yet)_ | — | Only on a PHH-D13 trigger, with the demand documented. Default is that this never ships. |
 
+*6 Dec 2026:* p3 should not link transcripts. New consults have none, and transcripts are not shown ([browser-recording plan](../../../../Product%20plans/browser-recording/v1.md), BR-2). Replay means a kept browser voice recording: the patient can play it for 90 days after the doctor's choice locks, play only (BR-8, BR-9). Built and off until launch.
+
 Execute phases in order. Later phases inherit the [charter decision lock](./plan-patient-health-hub-charter.md) (PHH-D1…D13).
 
 > **p1 before p2 is deliberate.** p1 is the cheapest phase and the only one that produces a demand signal. If patients do not use DM retrieval, that is a cheap answer about whether p2's migration and auth work are worth doing at all.

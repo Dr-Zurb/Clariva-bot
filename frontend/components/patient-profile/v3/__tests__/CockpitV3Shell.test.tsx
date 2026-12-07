@@ -43,6 +43,28 @@ describe("CockpitV3Shell", () => {
     localStorage.clear();
   });
 
+  it("fades the canvas in once when the tab set is swapped in place, not on first draw (prescribe-pad)", () => {
+    const animate = vi.fn();
+    const proto = HTMLElement.prototype as unknown as { animate?: unknown };
+    const hadAnimate = "animate" in proto;
+    const originalAnimate = proto.animate;
+    proto.animate = animate;
+    try {
+      const { rerender } = render(
+        <CockpitV3Shell panes={makePanes(["a"])} storageKey="shell-swap-soap" />,
+      );
+      expect(animate).not.toHaveBeenCalled();
+      rerender(<CockpitV3Shell panes={makePanes(["b"])} storageKey="shell-swap-rx-pad" />);
+      expect(animate).toHaveBeenCalledTimes(1);
+      expect(animate.mock.calls[0]?.[0]).toEqual([{ opacity: 0.55 }, { opacity: 1 }]);
+      rerender(<CockpitV3Shell panes={makePanes(["b"])} storageKey="shell-swap-rx-pad" />);
+      expect(animate).toHaveBeenCalledTimes(1);
+    } finally {
+      if (hadAnimate) proto.animate = originalAnimate;
+      else delete proto.animate;
+    }
+  });
+
   it("desktop renders docks in order (safety → palette → canvas → action)", () => {
     render(
       <CockpitV3Shell

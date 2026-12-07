@@ -1,6 +1,5 @@
 import Link from "next/link";
-import { getAppointmentById, getAppointmentMessages } from "@/lib/api";
-import type { AppointmentMessagesData } from "@/lib/api";
+import { getAppointmentById } from "@/lib/api";
 import { redirect } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { ConsultVitalsHydrated } from "@/components/patient-profile/streaming/ConsultVitalsHydrated";
@@ -84,42 +83,7 @@ export default async function AppointmentDetailPage({
 
   if (!appointment) return null;
 
-  let messages: AppointmentMessagesData | null = null;
-  let messagesUnavailable = false;
-  try {
-    const messageRes = await getAppointmentMessages(id, token);
-    messages = messageRes.data;
-  } catch {
-    messagesUnavailable = true;
-  }
-
-  return (
-    <div className="space-y-4">
-      <section className="rounded-md border border-border bg-card p-3 text-sm">
-        <h2 className="font-medium text-foreground">Messages</h2>
-        {messagesUnavailable ? (
-          <p className="mt-1 text-muted-foreground">Messages could not be loaded.</p>
-        ) : (
-          <>
-            {messages?.whatsappOptInState !== "opted_in" ? (
-              <p className="mt-1 text-muted-foreground">Not on WhatsApp</p>
-            ) : null}
-            {messages && messages.messages.length > 0 ? (
-              <ul className="mt-2 space-y-1">
-                {messages.messages.map((row) => (
-                  <li key={row.id} className="text-muted-foreground">
-                    {row.channel} · {row.moment} ·{" "}
-                    {row.status === "failed" ? "Failed" : row.status}
-                  </li>
-                ))}
-              </ul>
-            ) : messages?.whatsappOptInState === "opted_in" ? (
-              <p className="mt-1 text-muted-foreground">No messages yet.</p>
-            ) : null}
-          </>
-        )}
-      </section>
-      <ConsultVitalsHydrated appointment={appointment} token={token} />
-    </div>
-  );
+  // The cockpit owns the full page height. Patient-message status lives in
+  // the cockpit ribbon (`PatientMessagesControl`), not above it.
+  return <ConsultVitalsHydrated appointment={appointment} token={token} />;
 }

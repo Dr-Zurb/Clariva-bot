@@ -565,3 +565,14 @@ export function trackCockpitV2RHistoryLanded(payload: {
     payload as Record<string, string | number | boolean>,
   );
 }
+
+/**
+ * prescribe-pad (pad-05): the doctor switched the visit-writing mode on the
+ * top row. Ids and the mode only — nothing about the patient.
+ */
+export function trackVisitWritingModeSwitched(payload: {
+  appointmentId: string;
+  mode: "soap" | "prescribe";
+}): void {
+  logCockpitEvent("prescribe_pad.mode_switched", payload);
+}

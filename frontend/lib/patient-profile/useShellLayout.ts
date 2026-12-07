@@ -534,10 +534,44 @@ export function useShellLayout(opts: UseShellLayoutOptions): UseShellLayoutResul
     [hydrated, v4Key],
   );
 
+  /**
+   * prescribe-pad (pad-05): the storage key can change in place (Prescribe |
+   * SOAP switch) without remounting the shell, so a live call keeps running.
+   * On a change, the old key's pending write is flushed to the old key, the
+   * undo history is cleared, and with nothing saved under the new key the
+   * layout falls back to the new default — never the other key's tree (PP-8).
+   */
+  const hydratedV4KeyRef = useRef<string | null>(null);
+
   useLayoutEffect(() => {
     if (typeof window === "undefined") {
       setHydrated(true);
       return;
+    }
+    const previousV4Key = hydratedV4KeyRef.current;
+    const keyChanged = previousV4Key !== null && previousV4Key !== v4Key;
+    hydratedV4KeyRef.current = v4Key;
+    if (keyChanged) {
+      if (writeTimerRef.current !== null) {
+        clearTimeout(writeTimerRef.current);
+        writeTimerRef.current = null;
+        if (!persistSuspendedRef.current) {
+          try {
+            window.localStorage.setItem(
+              previousV4Key,
+              JSON.stringify(layoutRef.current),
+            );
+          } catch {
+            // quota exceeded or private-browsing restriction
+          }
+        }
+      }
+      persistSuspendedRef.current = false;
+      pastRef.current = [];
+      futureRef.current = [];
+      lastCommitKindRef.current = null;
+      prevLayoutRef.current = null;
+      setHistoryTick((t) => t + 1);
     }
     let validated: PatientProfileLayout | null = null;
     let discardedStaleLayout = false;
@@ -611,8 +645,9 @@ export function useShellLayout(opts: UseShellLayoutOptions): UseShellLayoutResul
         setLayoutVersion((v) => v + 1);
         return validated!;
       });
-    } else if (discardedStaleLayout) {
-      // Stale persisted layout — seed the live default tree once.
+    } else if (discardedStaleLayout || keyChanged) {
+      // Stale persisted layout, or a new key with nothing saved under it —
+      // seed the live default tree once.
       setLayout((prev) => {
         if (serialiseTree(prev.paneTree) === serialiseTree(defaultTree)) {
           return prev;

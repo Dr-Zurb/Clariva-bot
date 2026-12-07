@@ -56,25 +56,34 @@ jest.mock('../../../src/services/twilio-recordings', () => ({
   deleteRecording: jest.fn().mockReturnValue(Promise.resolve()),
 }));
 
+// bvr-18: the kept-voice module has its own tests (consult-voice/kept-voice.test.ts).
+// Here only the worker's routing is under test.
+jest.mock('../../../src/services/consult-voice/kept-voice', () => ({
+  voiceRetentionGate: jest.fn(),
+  deleteKeptVoice: jest.fn(),
+}));
+
 import {
   runHardDeletePhase,
   runHidePhase,
   scanDeleteCandidates,
   scanHideCandidates,
 } from '../../../src/workers/recording-archival-worker';
+import * as keptVoice from '../../../src/services/consult-voice/kept-voice';
 import * as database from '../../../src/config/database';
 import * as retention from '../../../src/services/regulatory-retention-service';
 import * as storage from '../../../src/services/storage-service';
 import * as twilioCompositions from '../../../src/services/twilio-compositions';
 import * as twilioRecordings from '../../../src/services/twilio-recordings';
 import { logger } from '../../../src/config/logger';
-import { InternalError, NotFoundError } from '../../../src/utils/errors';
+import { ConflictError, InternalError, NotFoundError } from '../../../src/utils/errors';
 
 const mockedDb = database as jest.Mocked<typeof database>;
 const mockedRetention = retention as jest.Mocked<typeof retention>;
 const mockedStorage = storage as jest.Mocked<typeof storage>;
 const mockedTwilio = twilioCompositions as jest.Mocked<typeof twilioCompositions>;
 const mockedTwilioRecordings = twilioRecordings as jest.Mocked<typeof twilioRecordings>;
+const mockedKeptVoice = keptVoice as jest.Mocked<typeof keptVoice>;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -455,6 +464,23 @@ describe('runHidePhase', () => {
     expect(result.candidates).toBe(0);
     expect(result.hidden).toBe(0);
     expect(state.calls.indexUpdates).toHaveLength(0);
+  });
+
+  // bvr-18 §4.1: the hide phase reads the same window as replay
+  // (`recording-replay-window.ts`), including its 90-day default.
+  it('uses the replay window: a policy with no self-serve days falls back to 90, not 0', async () => {
+    const state = makeState();
+    state.artifacts.push(
+      makeArtifact({ id: 'a-1', sessionId: 's-1', doctorId: 'd-1', patientId: 'pat-1', endedAt: new Date(Date.now() - 30 * MS_PER_DAY) }),
+      makeArtifact({ id: 'a-2', sessionId: 's-2', doctorId: 'd-1', patientId: 'pat-1', endedAt: new Date(Date.now() - 91 * MS_PER_DAY) }),
+    );
+    state.doctors['d-1'] = { country: 'IN', specialty: '*' };
+    mockedDb.getSupabaseAdminClient.mockReturnValue(buildAdminClient(state));
+    mockPolicy({ patientSelfServeDays: 0 });
+
+    const result = await runHidePhase({ dryRun: false, correlationId: 'c' });
+    expect(result.candidates).toBe(1);
+    expect(state.calls.indexUpdates).toHaveLength(1);
   });
 
   it('dry-run identifies candidates but does not mutate', async () => {
@@ -999,5 +1025,205 @@ describe('runHardDeletePhase — rec-31 provider routing', () => {
       }),
       'archival_delete_phase_dry_run',
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// bvr-18: kept browser consult voice
+// ---------------------------------------------------------------------------
+
+describe('kept consult voice at the end of retention (bvr-18)', () => {
+  const MS_PER_YEAR = 365.25 * MS_PER_DAY;
+
+  function voiceArtifact(id: string, sessionId: string, endedAt: Date, patientId = 'pat-v'): Row {
+    return makeArtifact({
+      id,
+      sessionId,
+      doctorId: 'd-v',
+      patientId,
+      endedAt,
+      kind: 'consult_voice',
+      storageUri: `consult-voice/${sessionId}/voice.m4a`,
+      visible: false,
+      bytes: 2048,
+    });
+  }
+
+  function gate(verdicts: Record<string, 'eligible' | 'not_kept' | 'held' | 'no_record'>) {
+    mockedKeptVoice.voiceRetentionGate.mockImplementation(async (ids) => {
+      return new Map(ids.map((id) => [id, verdicts[id] ?? 'no_record']));
+    });
+  }
+
+  beforeEach(() => {
+    mockedKeptVoice.deleteKeptVoice.mockReset();
+    mockedKeptVoice.deleteKeptVoice.mockResolvedValue({ outcome: 'deleted', files: 1, pieces: 0 });
+  });
+
+  it('§1.1 adult: a kept recording gets the general cutoff, 3 years after the consult', async () => {
+    const state = makeState();
+    const endedAt = new Date(Date.now() - (3 * MS_PER_YEAR + 2 * MS_PER_DAY));
+    state.artifacts.push(voiceArtifact('v-1', 's-v1', endedAt));
+    state.doctors['d-v'] = { country: 'IN', specialty: 'general' };
+    state.patients['pat-v'] = { date_of_birth: '1980-01-01' };
+    mockedDb.getSupabaseAdminClient.mockReturnValue(buildAdminClient(state));
+    mockPolicy({ policyId: 'p-in-general', retentionYears: 3, retentionUntilAge: null });
+    gate({ 's-v1': 'eligible' });
+
+    const candidates = await scanDeleteCandidates();
+
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]).toMatchObject({
+      artifactKind: 'consult_voice',
+      storageHost: 'supabase_storage',
+      retentionCutoffAt: new Date(endedAt.getTime() + 3 * MS_PER_YEAR).toISOString(),
+      policy: { policyId: 'p-in-general', retentionYears: 3, retentionUntilAge: null },
+    });
+  });
+
+  it('§1.1 child: under the until-21 policy the cutoff is the 21st birthday, not 3 years', async () => {
+    const state = makeState();
+    const endedAt = new Date(Date.now() - (4 * MS_PER_YEAR));
+    const dob = new Date(Date.now() - 10 * MS_PER_YEAR); // ten years old today
+    state.artifacts.push(voiceArtifact('v-2', 's-v2', endedAt, 'pat-child'));
+    state.doctors['d-v'] = { country: 'IN', specialty: 'pediatrics' };
+    state.patients['pat-child'] = { date_of_birth: dob.toISOString() };
+    mockedDb.getSupabaseAdminClient.mockReturnValue(buildAdminClient(state));
+    mockPolicy({ policyId: 'p-in-peds', retentionYears: 3, retentionUntilAge: 21, matchedSpecialty: 'pediatrics' });
+    gate({ 's-v2': 'eligible' });
+
+    // Four years after the consult: past 3 years, but the child is 10.
+    expect(await scanDeleteCandidates()).toHaveLength(0);
+
+    // The day after the 21st birthday it is due.
+    const after21 = new Date(dob.getTime() + 21 * MS_PER_YEAR + MS_PER_DAY);
+    const due = await scanDeleteCandidates(after21);
+    expect(due).toHaveLength(1);
+    expect(due[0]!.retentionCutoffAt).toBe(new Date(dob.getTime() + 21 * MS_PER_YEAR).toISOString());
+  });
+
+  it('§1.6: only kept, unheld voice is a candidate; not-kept, held and unrecorded voice is left alone', async () => {
+    const state = makeState();
+    const old = new Date(Date.now() - 4 * MS_PER_YEAR);
+    state.artifacts.push(voiceArtifact('v-k', 's-k', old));
+    state.artifacts.push(voiceArtifact('v-n', 's-n', old));
+    state.artifacts.push(voiceArtifact('v-h', 's-h', old));
+    state.artifacts.push(voiceArtifact('v-x', 's-x', old));
+    state.artifacts.push(makeArtifact({ id: 'a-twilio', sessionId: 's-t', doctorId: 'd-v', patientId: 'pat-v', endedAt: old }));
+    state.doctors['d-v'] = { country: 'IN', specialty: null };
+    state.patients['pat-v'] = { date_of_birth: null };
+    mockedDb.getSupabaseAdminClient.mockReturnValue(buildAdminClient(state));
+    mockPolicy();
+    gate({ 's-k': 'eligible', 's-n': 'not_kept', 's-h': 'held' });
+
+    const ids = (await scanDeleteCandidates()).map((c) => c.artifactId).sort();
+
+    expect(ids).toEqual(['a-twilio', 'v-k']);
+    expect(mockedKeptVoice.voiceRetentionGate).toHaveBeenCalledWith(['s-k', 's-n', 's-h', 's-x']);
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ count: 1, sessionIds: ['s-x'] }),
+      'archival_delete_phase_voice_no_record',
+    );
+  });
+
+  it('no voice in the index: the gate is never asked', async () => {
+    const state = makeState();
+    state.artifacts.push(makeArtifact({ id: 'a-1', sessionId: 's-1', doctorId: 'd-1', endedAt: new Date(Date.now() - 4 * MS_PER_YEAR) }));
+    state.doctors['d-1'] = { country: 'IN', specialty: null };
+    mockedDb.getSupabaseAdminClient.mockReturnValue(buildAdminClient(state));
+    mockPolicy();
+    await scanDeleteCandidates();
+    expect(mockedKeptVoice.voiceRetentionGate).not.toHaveBeenCalled();
+  });
+
+  it('§1.3 dry run lists the recording past its cutoff and deletes nothing', async () => {
+    const state = makeState();
+    state.artifacts.push(voiceArtifact('v-1', 's-v1', new Date(Date.now() - 4 * MS_PER_YEAR)));
+    state.doctors['d-v'] = { country: 'IN', specialty: null };
+    state.patients['pat-v'] = { date_of_birth: null };
+    mockedDb.getSupabaseAdminClient.mockReturnValue(buildAdminClient(state));
+    mockPolicy();
+    gate({ 's-v1': 'eligible' });
+
+    const result = await runHardDeletePhase({ dryRun: true, correlationId: 'dry' });
+
+    expect(result).toMatchObject({ candidates: 1, deleted: 0 });
+    expect(mockedKeptVoice.deleteKeptVoice).not.toHaveBeenCalled();
+    expect(mockedStorage.deleteObject).not.toHaveBeenCalled();
+    expect(state.calls.archivalHistoryInserts).toHaveLength(0);
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'archival_dry_run', phase: 'delete', count: 1, providerSplit: expect.objectContaining({ supabase_storage: 1 }) }),
+      'archival_delete_phase_dry_run',
+    );
+  });
+
+  it('a real run hands voice to deleteKeptVoice with the retention reason and policy, never to the generic storage delete', async () => {
+    const state = makeState();
+    state.artifacts.push(voiceArtifact('v-1', 's-v1', new Date(Date.now() - 4 * MS_PER_YEAR)));
+    state.doctors['d-v'] = { country: 'IN', specialty: null };
+    state.patients['pat-v'] = { date_of_birth: null };
+    mockedDb.getSupabaseAdminClient.mockReturnValue(buildAdminClient(state));
+    mockPolicy({ policyId: 'p-in-general' });
+    gate({ 's-v1': 'eligible' });
+
+    const result = await runHardDeletePhase({ dryRun: false, correlationId: 'real' });
+
+    expect(mockedKeptVoice.deleteKeptVoice).toHaveBeenCalledWith({
+      sessionId: 's-v1',
+      reason: 'retention_expired',
+      historyReason: 'retention_expired_country=IN_specialty=*_years=3_provider=supabase_storage',
+      policyId: 'p-in-general',
+      actor: { kind: 'system' },
+      correlationId: 'real',
+    });
+    expect(mockedStorage.deleteObject).not.toHaveBeenCalled();
+    // deleteKeptVoice writes history and the stamp itself.
+    expect(state.calls.archivalHistoryInserts).toHaveLength(0);
+    expect(result).toMatchObject({ candidates: 1, deleted: 1, deletedSupabase: 1, deletedTwilio: 0, bytesFreed: 2048 });
+  });
+
+  it('a record held or deleted since the scan is skipped, not failed', async () => {
+    const state = makeState();
+    state.artifacts.push(voiceArtifact('v-1', 's-v1', new Date(Date.now() - 4 * MS_PER_YEAR)));
+    state.doctors['d-v'] = { country: 'IN', specialty: null };
+    state.patients['pat-v'] = { date_of_birth: null };
+    mockedDb.getSupabaseAdminClient.mockReturnValue(buildAdminClient(state));
+    mockPolicy();
+    gate({ 's-v1': 'eligible' });
+    mockedKeptVoice.deleteKeptVoice.mockRejectedValueOnce(new ConflictError('held', { code: 'VOICE_ERASURE_HELD' }));
+
+    const result = await runHardDeletePhase({ dryRun: false, correlationId: 'real' });
+
+    expect(result.deleted).toBe(0);
+    expect(logger.info).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: 's-v1', refusal: 'VOICE_ERASURE_HELD' }),
+      'archival_delete_phase_voice_skipped',
+    );
+    expect(logger.error).not.toHaveBeenCalledWith(expect.anything(), 'archival_delete_phase_row_failed');
+  });
+
+  it('a storage failure is a row failure; the next run retries', async () => {
+    const state = makeState();
+    state.artifacts.push(voiceArtifact('v-1', 's-v1', new Date(Date.now() - 4 * MS_PER_YEAR)));
+    state.doctors['d-v'] = { country: 'IN', specialty: null };
+    state.patients['pat-v'] = { date_of_birth: null };
+    mockedDb.getSupabaseAdminClient.mockReturnValue(buildAdminClient(state));
+    mockPolicy();
+    gate({ 's-v1': 'eligible' });
+    mockedKeptVoice.deleteKeptVoice.mockRejectedValueOnce(new InternalError('storage down'));
+
+    const result = await runHardDeletePhase({ dryRun: false, correlationId: 'real' });
+
+    expect(result.deleted).toBe(0);
+    expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({ artifactId: 'v-1' }), 'archival_delete_phase_row_failed');
+  });
+
+  it('the hide phase never touches voice (it is never patient self-serve visible)', async () => {
+    const state = makeState();
+    state.artifacts.push(voiceArtifact('v-1', 's-v1', new Date(Date.now() - 200 * MS_PER_DAY)));
+    state.doctors['d-v'] = { country: 'IN', specialty: null };
+    mockedDb.getSupabaseAdminClient.mockReturnValue(buildAdminClient(state));
+    mockPolicy();
+    expect(await scanHideCandidates()).toHaveLength(0);
   });
 });

@@ -1,5 +1,5 @@
 /**
- * Halo Sense calls. Shapes match CONTRACTS.md.
+ * AxoAid calls. Shapes match CONTRACTS.md.
  * Nothing typed here is written to storage or the console.
  */
 
@@ -82,7 +82,7 @@ async function lioraRequest<T>(
     }
   }
   if (!res.ok || isApiError(parsed)) {
-    const message = isApiError(parsed) ? parsed.error.message : "Halo Sense is not available right now.";
+    const message = isApiError(parsed) ? parsed.error.message : "AxoAid is not available right now.";
     const error = new Error(message) as Error & { status?: number };
     error.status = res.status;
     throw error;
@@ -282,14 +282,14 @@ function isAbortError(error: unknown): boolean {
 
 async function messageFromResponse(res: Response): Promise<string> {
   const text = await res.text();
-  if (text.length === 0) return "Halo Sense is not available right now.";
+  if (text.length === 0) return "AxoAid is not available right now.";
   try {
     const parsed = JSON.parse(text) as unknown;
     if (isApiError(parsed)) return parsed.error.message;
   } catch {
     // Not a JSON error. The words are not useful to show.
   }
-  return "Halo Sense is not available right now.";
+  return "AxoAid is not available right now.";
 }
 
 function askFromJson(payload: unknown): HaloSenseAskResult | null {

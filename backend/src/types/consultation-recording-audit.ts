@@ -10,7 +10,7 @@
  * @see backend/migrations/196_recording_pause_reason_codes_and_auto_resume_stamps.sql
  */
 
-/** Mirrors `recording_audit_action` (064 + 071). */
+/** Mirrors `recording_audit_action` (064 + 071 + 296 + 298). */
 export type RecordingAuditAction =
   | 'recording_started'
   | 'recording_paused'
@@ -19,7 +19,40 @@ export type RecordingAuditAction =
   | 'patient_declined_pre_session'
   | 'patient_revoked_video_mid_session'
   | 'video_recording_started'
-  | 'video_recording_reverted';
+  | 'video_recording_reverted'
+  | ConsultVoiceAuditAction;
+
+/**
+ * Browser voice capture ledger actions (browser-recording bvr-08,
+ * migration 296). Status stays in `metadata.status`, as for 064/071.
+ */
+export const CONSULT_VOICE_AUDIT_ACTIONS = [
+  'voice_patient_answered',
+  'voice_patient_answer_changed',
+  'voice_capture_started',
+  'voice_capture_stopped',
+  'voice_keep_choice_made',
+  'voice_keep_choice_changed',
+  'voice_deleted_not_kept',
+  'voice_deleted_patient_withdrew',
+] as const;
+
+/**
+ * Kept browser voice: deletion at the end of retention, erasure on the
+ * patient's request, and the complaint or claim hold (bvr-18, migration
+ * 298). Kept apart from the 296 list, which mirrors 296 exactly.
+ */
+export const CONSULT_VOICE_ERASURE_AUDIT_ACTIONS = [
+  'voice_deleted_retention',
+  'voice_deleted_patient_erasure',
+  'voice_erasure_requested',
+  'voice_erasure_hold_set',
+  'voice_erasure_hold_cleared',
+] as const;
+
+export type ConsultVoiceAuditAction =
+  | (typeof CONSULT_VOICE_AUDIT_ACTIONS)[number]
+  | (typeof CONSULT_VOICE_ERASURE_AUDIT_ACTIONS)[number];
 
 /** Mirrors `action_by_role` CHECK (064). rec-13 does not widen this. */
 export type RecordingAuditActionByRole = 'doctor' | 'patient' | 'system' | 'support_staff';

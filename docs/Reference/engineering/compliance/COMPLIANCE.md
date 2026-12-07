@@ -92,7 +92,7 @@
 - Users may request structured export of their data
 - Export format: JSON or CSV
 - Export includes: appointments, profile data, consent records
-- No doctor data export exists yet. When one is built, it must include Halo Sense notes and the Halo Sense profile.
+- No doctor data export exists yet. When one is built, it must include AxoAid notes and the AxoAid profile.
 - Export excludes: internal logs, security metadata, audit logs (unless required by law)
 
 **Export Process:**
@@ -119,28 +119,49 @@
 
 **AI Agents:** When integrating external AI services, always check COMPLIANCE.md first and ensure consent mechanisms are in place.
 
-### Halo Sense memory notes
+### AxoAid memory notes
 
 Added 25 Nov 2026. The owner approved the agreement sentences the same day, as written. The phase 8 gate has not passed.
 
 - **Purpose.** A short line the doctor approves about themselves or their social work: audience, languages, goals, how often they post, tone, and topics they like or avoid. Not a patient record. Not anyone's health, including the doctor's own.
 - **Class.** The doctor's own content. A line that names a person, a contact, a private detail the mask would hide, a patient, or anyone's health is refused and is not stored.
 - **What is sent.** The question and the page name go to OpenAI. Notes go only with a skill that declares them. Names and numbers the mask recognises are hidden first. The chat itself is not saved.
-- **Retention.** A note stays until the doctor edits it, deletes it, clears all notes, turns Halo Sense off, or the account is deleted.
-- **Deletion.** Turning Halo Sense off deletes the notes and keeps the profile. Account deletion deletes the notes and the profile. The login cascade also removes the rows.
+- **Retention.** A note stays until the doctor edits it, deletes it, clears all notes, turns AxoAid off, or the account is deleted.
+- **Deletion.** Turning AxoAid off deletes the notes and keeps the profile. Account deletion deletes the notes and the profile. The login cascade also removes the rows.
 - **Audit.** Save, edit, delete, and clear record who, which action, and when. The note text is not in the audit row.
-- **Agreement.** Version `2026-11-25`. Approved by the owner 25 Nov 2026, as written. The doctor agrees again before the next ask. The card says a note is saved only when they approve it.
+- **Agreement.** Version `2026-11-29`. The name in the card is AxoAid. The rest of the wording was approved by the owner 25 Nov 2026. The doctor agrees again before the next ask. The card says a note is saved only when they approve it.
 
-### Halo Sense ratings
+### AxoAid ratings
 
 Added 25 Nov 2026. A thumb on one reply. Not a chat record.
 
 - **Purpose.** Tuning which skills doctors find useful. The row is metadata: skill key, up or down, model name, page kind, and time.
 - **Class.** The doctor's own feedback. No question, no answer, no title, and no note.
 - **What is sent.** Nothing in a rating goes to an external AI service. The ask that produced the reply is unchanged.
-- **Retention.** A rating stays until the doctor clears it or the account is deleted. Turning Halo Sense off does not delete ratings.
+- **Retention.** A rating stays until the doctor clears it or the account is deleted. Turning AxoAid off does not delete ratings.
 - **Deletion.** Account deletion deletes the ratings. The login cascade also removes the rows.
 - **Audit.** The rating row is the record. Logs do not include the rating, the skill, or any reply text.
+
+### Consult voice recordings
+
+Added 6 Dec 2026 (browser-recording `bvr-19`). **Built, and off until launch.** `RECORDING_MODE` defaults to `off`, and it stays off for real doctors until the `bvr-20` close gate passes, the wording has its final read (`bvr-02`), and a lawyer confirms the open questions below (BR-15). The design is in the [browser-recording product plan](../../../Work/Product%20plans/browser-recording/v1.md).
+
+- **Purpose.** The voice of a voice or video consult, kept as part of the patient's medical record when the doctor chooses to keep it. Not for AI, not for a transcript, not for training.
+- **Class.** Sensitive health data (PHI).
+- **The patient's consent.** Before each consult the patient answers Yes or No in the waiting room. For a child, a parent or guardian answers. No means nothing is captured and the consult goes ahead. A patient can change a yes to a no during the call, and then nothing from that consult is kept. A guest who joins by invite sees a notice, and joining is their yes. The doctor's keep tick is not the patient's consent. The answer, who gave it, the notice version and language, and the attestation version are stored on the capture record.
+- **What is stored.** One voice file per consult, made in the doctor's browser from the doctor's microphone and the patient's voice, in the private `consult-voice` bucket. No video. No transcript. The bucket has no storage policy, so no doctor or patient token can read, list, write or delete it; the server reads it. The record is `consult_voice_captures`, one row per session, holding states, times, sizes, gaps and the keep choice. No name, path or free text is stored on it.
+- **What is sent.** No consult audio goes to any AI provider, and no transcript is made (BR-2). `VOICE_TRANSCRIPTION_ENABLED` is off unless set to `true` or `1`. Twilio carries the live call and records nothing when `RECORDING_MODE` is `off` or `browser`.
+- **Retention.**
+  - Not kept: the doctor's tick starts unticked and can change for 24 hours after the consult ends. Anything not kept is deleted from storage within that window by the clean-up job (`POST /cron/voice-cleanup`).
+  - Kept: part of the medical record. 3 years from the consult for an adult, until age 21 for a child, from the retention policy table. The end-of-retention deletion runs only behind `ARCHIVAL_HARD_DELETE_ENABLED`, which is off in production.
+  - The patient can play a kept recording for 90 days after the choice locks, then asks the clinic. The doctor can always play a kept recording, and can play it before the lock while the tick is on. Play only: no download.
+- **Deletion and erasure on request.** The doctor cannot delete a kept recording. A patient's erasure request deletes the voice and keeps the notes and prescription, unless the doctor says there is a complaint or a legal claim, which sets a hold. In v1 the Grievance Officer handles requests by hand through the admin consult-voice routes; there is no patient or doctor button. A hold blocks both erasure and the end-of-retention deletion. A patient's account deletion raises an erasure request for each consult with voice and never deletes voice by itself.
+- **Audit.** The patient's answer and any change, capture start and stop, pause and resume, the keep choice and any change, every deletion (not kept, withdrawn, retention, erasure), erasure requests, and holds are written to `consultation_recording_audit` with ids only. Every play is audited; the patient is told when the clinic plays it, and the doctor sees when the patient plays it.
+- **Agreement.** The doctor accepts a recording attestation, one accept for all clauses. The eight clauses approved in `bvr-02` wait for the owner's final read and a version string; the constant still holds the older six clauses at `DRAFT-REC-D2-UNAPPROVED`. A changed text gets a new version, and the doctor accepts again ([Legal shelf](../../../Legal/README.md), L7).
+- **Open for a lawyer (not settled).**
+  - `bvr-01` questions 1, 3 and 4: whether a Yes or No each consult is the right consent; the retention years; that the doctor cannot delete, and that a patient's erasure request wins unless there is a complaint or a claim.
+  - `bvr-01` 2.7.1: the age-21 rule sits on the India paediatrics policy row only, so a child seen by any other doctor gets 3 years. Whether until-21 applies to every child. If yes, a migration aligns the policy table before retention deletion is switched on.
+  - `bvr-01` 2.7.2, **a conflict with §F below.** §F says a doctor's account deletion cascade-deletes all associated data. The owner chose on 6 Dec 2026 to keep the patients' kept recordings until retention ends, as part of the medical record (BR-7). This section does not resolve it. Until a lawyer answers, no doctor-deletion flow exists, and nothing may be built that deletes kept voice with a doctor's account. The lawyer also says who becomes the custodian.
 
 ---
 
@@ -294,6 +315,7 @@ Added 25 Nov 2026. A thumb on one reply. Not a chat record.
 - **MUST:** Support soft delete (mark as deleted, retain for retention period).
 - **MUST:** Support hard delete (purge) after retention period expires.
 - **MUST:** Cascade delete: if doctor account deleted, delete all associated data.
+  - *Open, 6 Dec 2026:* for kept consult voice this conflicts with the owner's choice to keep recordings until retention ends. See "Consult voice recordings" above. A lawyer decides; this rule is unchanged until then.
 - **MUST:** Log all deletion events in audit log.
 - **SHOULD:** Support data export before deletion (GDPR/DPDPA).
 

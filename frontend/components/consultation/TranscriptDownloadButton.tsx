@@ -153,9 +153,11 @@ export default function TranscriptDownloadButton(
 // ---------------------------------------------------------------------------
 
 function resolveLabel(phase: ButtonPhase, sessionLive?: boolean): string {
-  if (sessionLive === true) return "Download transcript";
-  if (phase.kind === "downloading") return "Preparing transcript…";
-  return "Download transcript (PDF)";
+  // browser-recording (owner, 6 Dec 2026): consults are no longer
+  // transcribed, so the PDF is the chat and files. Say that.
+  if (sessionLive === true) return "Download chat and files";
+  if (phase.kind === "downloading") return "Preparing PDF…";
+  return "Download chat and files (PDF)";
 }
 
 function isTerminalDenial(
@@ -177,15 +179,15 @@ function friendlyMessage(
 ): string {
   switch (code) {
     case "session_not_ended":
-      return "Transcript is available after the consult ends.";
+      return "The PDF is available after the consult ends.";
     case "beyond_self_serve_window":
       return callerRole === "patient"
         ? "This download window has closed. Please contact support to request access."
-        : "The retention window for this transcript has expired.";
+        : "The retention window for this PDF has expired.";
     case "revoked":
-      return "Access to this transcript has been revoked by the clinic.";
+      return "Access to this PDF has been revoked by the clinic.";
     case "not_a_participant":
-      return "You don't have access to this transcript.";
+      return "You don't have access to this PDF.";
     case "support_reason_required":
       return "Support access requires a documented reason.";
     default:

@@ -6,8 +6,8 @@
 import type { LioraReply, LioraSkill, LioraTurnInput } from '../rules';
 
 export const APP_HELP_SLICE = 6000;
-export const CLINICAL_LINE = 'Halo Sense helps with the app, not with patient care.';
-export const PATIENT_LINE = 'Halo Sense cannot see patients.';
+export const CLINICAL_LINE = 'AxoAid helps with the app, not with patient care.';
+export const PATIENT_LINE = 'AxoAid cannot see patients.';
 
 const CLINICAL =
   /\b(diagnos\w*|dose|dosing|what medicine|which medicine|what drug|which drug|treatment plan)\b/i;

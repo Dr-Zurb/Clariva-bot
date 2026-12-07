@@ -98,6 +98,11 @@ import {
   type TabPresenceRole,
 } from "@/hooks/useTabPresenceClaim";
 import { useCallMediaSession } from "@/hooks/useCallMediaSession";
+import { useConsultVoiceCapture } from "@/hooks/useConsultVoiceCapture";
+import { endBoxKeepChoice } from "@/components/voice-capture/VoiceKeepChoice";
+import { sendKeepTick } from "@/lib/voice-capture/pending-keep";
+import { DoctorVoiceMark } from "@/components/voice-capture/DoctorVoiceMark";
+import { PatientVoiceMark } from "@/components/voice-capture/PatientVoiceMark";
 import { IOSPWABanner } from "./IOSPWABanner";
 
 /**
@@ -236,6 +241,12 @@ export interface VoiceConsultRoomProps {
   recordingSessionId?: string;
   recordingToken?: string;
   /**
+   * browser-recording bvr-11: the patient's consultation token from the join
+   * link, for the patient's voice mark and the change from yes to no.
+   * Ignored on the doctor's side.
+   */
+  voiceConsultToken?: string;
+  /**
    * task-cockpit-fix-5 — fired when the first remote participant enters
    * the Twilio room (patient joined). Mirrors the VideoRoom callback so
    * the launcher can show/hide `<PatientJoinLink>` for voice consults too.
@@ -365,6 +376,7 @@ export default function VoiceConsultRoom({
   patientGraceMs = DEFAULT_PATIENT_GRACE_MS,
   recordingSessionId,
   recordingToken,
+  voiceConsultToken,
   onRemoteJoined,
   onRemoteLeft,
   mode = "default",
@@ -692,7 +704,7 @@ export default function VoiceConsultRoom({
   // Plan 07 · Task 28 — recording pause/resume state (Decision 4 LOCKED).
   // --------------------------------------------------------------------------
 
-  const recordingEnabled = Boolean(recordingSessionId && recordingToken);
+  const recordingSessionReady = Boolean(recordingSessionId && recordingToken);
   const {
     state: recordingState,
     applyIncomingMessage: applyRecordingSystemMessage,
@@ -700,7 +712,31 @@ export default function VoiceConsultRoom({
   } = useRecordingState({
     sessionId: recordingSessionId ?? null,
     token:     recordingToken ?? null,
-    enabled:   recordingEnabled,
+    enabled:   recordingSessionReady,
+  });
+  // browser-recording bvr-06 (BO-3): the REC pill, pause item and paused
+  // banner key off this. False until the server says Twilio records.
+  const recordingEnabled =
+    recordingSessionReady && recordingState.recordingMode === "twilio";
+  // browser-recording bvr-12: pause, resume and the paused banner work in
+  // browser mode too. The REC pill stays Twilio-only.
+  const pauseControlsEnabled =
+    recordingSessionReady &&
+    (recordingState.recordingMode === "twilio" ||
+      recordingState.recordingMode === "browser");
+  const browserPaused = Boolean(
+    recordingState.recordingMode === "browser" && recordingState.paused,
+  );
+
+  // browser-recording bvr-11: the voice recorder on the doctor's side only.
+  // It reads the room's tracks and never touches the call.
+  const voiceCapture = useConsultVoiceCapture({
+    enabled: role !== "patient",
+    sessionId: recordingSessionId,
+    token: recordingToken,
+    room: roomState,
+    connected: status === "connected",
+    paused: browserPaused,
   });
 
   const callHold = useVoiceCallHoldState();
@@ -1227,6 +1263,21 @@ export default function VoiceConsultRoom({
     handleLeave();
   }, [handleLeave]);
 
+  // browser-recording bvr-13 §2.1, §2.6: the box's "keep the voice
+  // recording" tick. Sent as the call ends, before the file is joined;
+  // held in memory until the server accepts it, and sent again by the
+  // ended card if this send fails. Every other end path (Shift-click, the
+  // media keys, the patient leaving) passes no tick (§2.5).
+  const handleEndBoxConfirm = useCallback(
+    (choice: { keepVoice: boolean }) => {
+      if (choice.keepVoice && role !== "patient" && recordingSessionId && recordingToken) {
+        void sendKeepTick(recordingSessionId, recordingToken);
+      }
+      handleEndConfirmConfirm();
+    },
+    [role, recordingSessionId, recordingToken, handleEndConfirmConfirm],
+  );
+
   const handleResendLink = useCallback(async () => {
     if (!onResendLink) return;
     setResendState({ phase: "sending" });
@@ -1563,11 +1614,21 @@ export default function VoiceConsultRoom({
             ? `${remoteLabel} on the line`
             : `Waiting for ${remoteLabel.toLowerCase()}…`}
         </span>
+        {/* browser-recording bvr-11: the voice mark, both sides. */}
+        {role === "patient" ? (
+          <PatientVoiceMark
+            sessionId={recordingSessionId ?? companion?.sessionId ?? null}
+            consultToken={voiceConsultToken ?? null}
+            paused={browserPaused}
+          />
+        ) : voiceCapture.mark.kind !== "hidden" ? (
+          <DoctorVoiceMark mark={voiceCapture.mark} />
+        ) : null}
         {/* task-cockpit-fix-3: In cockpit mode, show compact recording pill instead of full controls.
             Full RecordingControls accessible via More ▾. */}
-        {recordingEnabled && recordingSessionId && recordingToken ? (
+        {pauseControlsEnabled && recordingSessionId && recordingToken ? (
           <>
-            {isCockpit ? (
+            {recordingEnabled && isCockpit ? (
               recordingState.loading ? null : recordingState.paused ? (
                 <div className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
                   <span aria-hidden>⏸</span>
@@ -1776,7 +1837,7 @@ export default function VoiceConsultRoom({
                 </>
               ) : null}
               {/* Recording */}
-              {recordingEnabled && recordingSessionId && recordingToken &&
+              {pauseControlsEnabled && recordingSessionId && recordingToken &&
               role !== "patient" ? (
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger>Recording</DropdownMenuSubTrigger>
@@ -1818,7 +1879,7 @@ export default function VoiceConsultRoom({
   // Plan 07 · Task 28 — "Recording paused" banner visible to both sides.
   // --------------------------------------------------------------------------
 
-  const recordingBanner = recordingEnabled ? (
+  const recordingBanner = pauseControlsEnabled ? (
     <RecordingPausedIndicator
       state={recordingState}
       currentUserRole={role === "patient" ? "patient" : "doctor"}
@@ -2060,7 +2121,8 @@ export default function VoiceConsultRoom({
       <EndCallConfirmModal
         isOpen={endConfirmOpen}
         onCancel={handleEndConfirmCancel}
-        onConfirm={handleEndConfirmConfirm}
+        onConfirm={handleEndBoxConfirm}
+        voiceKeep={role !== "patient" ? endBoxKeepChoice(voiceCapture.view) : null}
       />
     </div>
   );

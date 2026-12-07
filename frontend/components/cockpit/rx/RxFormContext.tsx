@@ -135,7 +135,10 @@ import {
   seedPrimaryDiagnosisFromLegacy,
   sortDiagnosesPrimaryFirst,
 } from "@/lib/cockpit/diagnoses";
-import { hydrateFollowUpNotes } from "@/lib/cockpit/follow-up-format";
+import {
+  followUpIntervalForSave,
+  hydrateFollowUpNotes,
+} from "@/lib/cockpit/follow-up-format";
 import {
   hydrateReferralFields,
   resolveReferralForOutput,
@@ -158,6 +161,7 @@ import {
   DEFAULT_BP_CONTEXT,
   hydrateBpContextFromPrescription,
   hydrateBpReadingsFromPrescription,
+  mirrorPrimaryBpReading,
   resolvePrimaryBpForPayload,
 } from "@/lib/cockpit/bp-readings";
 import {
@@ -166,6 +170,7 @@ import {
   glucoseReadingRowHasData,
   hydrateGlucoseContextFromPrescription,
   hydrateGlucoseReadingsFromPrescription,
+  mirrorPrimaryGlucoseReading,
   resolvePrimaryGlucoseForPayload,
 } from "@/lib/cockpit/glucose-readings";
 import {
@@ -1294,9 +1299,10 @@ export function rxFormFieldsFromPrescription(
     ...hydrateJsonVitalFields(rx.vitals_json),
     examinationFindings: rx.examination_findings ?? "",
     examFindings: normalizeExamFindings(rx.examination_json),
-    // obj-13: per-visit instances seed from the doctor default (in ObjectiveSection),
-    // not from the row — their content already derived into examination_findings (OBJ-D2).
-    objectiveCustomSections: [],
+    // pad-10 (migration 299): stored on their own, like Assessment and Plan, so
+    // they come back on reopen. Rows saved before 299 have none here; their
+    // text stays inside examination_findings (obj-13, OBJ-D2 at the time).
+    objectiveCustomSections: normalizeCustomSubsections(rx.objective_custom_sections),
     // assessment-plan-custom-sections: dedicated columns (mirror subjective customs).
     // Hydrate from the row; fresh visits seed from doctor defaults in provider setup.
     assessmentCustomSections: normalizeCustomSubsections(
@@ -1485,24 +1491,20 @@ export function buildRxPayload(
   const storedPlanCustomSections = serializeCustomSubsectionsForPayload(
     fields.planCustomSections
   );
+  // pad-10: Objective custom sections have their own column too (migration 299).
+  const storedObjectiveCustomSections = serializeCustomSubsectionsForPayload(
+    fields.objectiveCustomSections
+  );
 
   // objective-tab / OBJ-D2 — derive examination_findings from the structured
   // exam when present; otherwise leave the legacy free-text untouched (the
-  // byte-parity passthrough contract, P1-D2). obj-13 appends any non-empty
-  // objective custom-section text after the base block; empty custom sections
-  // contribute nothing, so legacy/empty rows stay byte-identical.
+  // byte-parity passthrough contract, P1-D2). Objective custom sections are
+  // no longer added here (pad-10): they are saved in their own column.
   const storedExamFindings = normalizeExamFindings(fields.examFindings);
-  const baseExaminationFindings =
-    storedExamFindings.length > 0
-      ? deriveExaminationFindingsFromExam(storedExamFindings, options)
-      : fields.examinationFindings.trim();
-  const objectiveCustomText = serializeCustomSubsections(
-    fields.objectiveCustomSections
-  );
   const derivedExaminationFindings =
-    [baseExaminationFindings, objectiveCustomText]
-      .filter((block) => Boolean(block && block.trim()))
-      .join("\n\n") || null;
+    (storedExamFindings.length > 0
+      ? deriveExaminationFindingsFromExam(storedExamFindings, options)
+      : fields.examinationFindings.trim()) || null;
 
   // objective-tab / OBJ-D2 (obj-20) — derive test_results from the structured
   // result rows when present; otherwise leave the legacy free-text untouched
@@ -1574,6 +1576,7 @@ export function buildRxPayload(
     customSubsectionsText: derivedCustomSubsectionsText,
     assessmentCustomSections: storedAssessmentCustomSections,
     planCustomSections: storedPlanCustomSections,
+    objectiveCustomSections: storedObjectiveCustomSections,
     // asmt-03 / ASMT-D4: when structured diagnoses are present, derive
     // provisionalDiagnosis from the primary label (byte-identical for a
     // single-Dx visit). Empty structured set = legacy free-text passthrough.
@@ -1634,8 +1637,7 @@ export function buildRxPayload(
     assessmentNote: fields.assessmentNote.trim() || null,
     assessmentAcuity: null,
     advice: fields.advice.trim() || null,
-    followUpValue: fields.followUpValue,
-    followUpUnit: fields.followUpUnit,
+    ...followUpIntervalForSave(fields.followUpValue, fields.followUpUnit),
     // Chips + notes compose into the single `referral` TEXT column.
     referral: resolveReferralForOutput(referralPartsFromFields(fields)),
     testResults: derivedTestResults,
@@ -1683,6 +1685,21 @@ export function rxFormReducer(
   switch (action.type) {
     case "SET_FIELD": {
       const nextFields = { ...state.fields, [action.key]: action.value };
+      // The save falls back to the flat BP / glucose fields when the first
+      // reading is empty. Keep them equal to the first reading, so a value
+      // the doctor clears is cleared on save too and does not come back.
+      if (action.key === "vitalsBpReadings") {
+        const bp = mirrorPrimaryBpReading(nextFields.vitalsBpReadings);
+        nextFields.vitalsBpSystolic = bp.systolic;
+        nextFields.vitalsBpDiastolic = bp.diastolic;
+        nextFields.vitalsBpPosture = bp.posture;
+        nextFields.vitalsBpLimb = bp.limb;
+      }
+      if (action.key === "vitalsGlucoseReadings") {
+        const glucose = mirrorPrimaryGlucoseReading(nextFields.vitalsGlucoseReadings);
+        nextFields.vitalsGlucoseMgDl = glucose.valueMgDl;
+        nextFields.vitalsGlucoseTiming = glucose.timing;
+      }
       if (action.key === "hopi") {
         nextFields.hopiManualOverride = true;
       }

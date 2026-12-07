@@ -48,7 +48,8 @@
 | F4   | Page loading/error states     | Data fetch UI states |
 | F5   | `cn()` for Tailwind classes   | Conditional/merged classes |
 | F6   | Env usage in Next.js          | Safe env access (client vs server) |
-| F7   | Halo Sense page handoff       | A page offers a summary or a draft field |
+| F7   | AxoAid page handoff       | A page offers a summary or a draft field |
+| F8   | Section placement             | Show a SOAP tab's sections outside the tab |
 
 ---
 
@@ -214,9 +215,9 @@ const secret = process.env.SOME_SECRET;
 
 ---
 
-## F7 – Halo Sense page handoff
+## F7 – AxoAid page handoff
 
-**When:** A page wants Halo Sense to see a short summary, or to drop a draft into a field. The open idea sheet hands the title, the topic, and the note. The note is the draft field. Insert does not save the card.
+**When:** A page wants AxoAid to see a short summary, or to drop a draft into a field. The open idea sheet hands the title, the topic, and the note. The note is the draft field. Insert does not save the card.
 
 **Rules:**
 
@@ -233,5 +234,23 @@ The backend skill recipe is RECIPES §21.
 
 ---
 
-**Last Updated:** 2026-11-21  
-**Version:** 1.1.0
+## F8 – Section placement
+
+**When:** A container needs some of a SOAP tab's sections in an order it chooses, mixed with sections from other tabs (the Prescribe page). Files: `components/cockpit/rx/placement/SectionPlacement.tsx`.
+
+**Rules:**
+
+- Wrap the container and the tab mounts in one `SectionPlacementProvider`.
+- The container renders one `SectionSlot` per section (`tab` + section id), in its own order. Slots are empty portal targets.
+- Mount the tab once with `placedSectionIds`. It renders only those sections, each through `PlacedSection`, portalled into its slot. A section with no slot renders nothing.
+- Never copy or rebuild a section for another container. The section stays in its tab's React tree, so its state and contexts are the tab's own, and the tab's logic runs once.
+- In placed mode a tab shows no heading, tab chrome, reorder grip, empty state, or custom-section chrome. Its own hidden list is ignored: the container decides what shows.
+- Each placed section keeps its `data-<tab>-section-id` wrapper, so field jumps can find it.
+- Do not mount a tab in placed mode and in tab mode at the same time.
+- Plan is mounted by the visit form (`PrescriptionFormCompositionRoot`), not by a tab. Place its sections by passing `placedSectionIds` through the form, so the medicine rows, the checks and Send stay the form's.
+- A placed tab draws nothing until its layout has loaded. The container shows its own loading state.
+
+---
+
+**Last Updated:** 2026-12-06  
+**Version:** 1.2.0

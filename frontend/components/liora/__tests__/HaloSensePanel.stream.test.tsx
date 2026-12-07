@@ -55,7 +55,7 @@ async function send() {
   fireEvent.click(await screen.findByRole("button", { name: "Send" }));
 }
 
-describe("Halo Sense streams", () => {
+describe("AxoAid streams", () => {
   beforeEach(() => {
     api.getHaloSenseStatus.mockReset();
     api.askHaloSense.mockReset();
@@ -124,7 +124,7 @@ describe("Halo Sense streams", () => {
       onEvent({
         event: "reply",
         replaced: true,
-        reply: { kind: "text", text: "Halo Sense cannot help with that here." },
+        reply: { kind: "text", text: "AxoAid cannot help with that here." },
       });
       onEvent({ event: "end", asksLeft: 49, resetsAt: RESET });
       return "streamed";
@@ -135,7 +135,7 @@ describe("Halo Sense streams", () => {
       </HaloSenseHandoffProvider>,
     );
     await send();
-    expect(await screen.findByText("Halo Sense cannot help with that here.")).toBeInTheDocument();
+    expect(await screen.findByText("AxoAid cannot help with that here.")).toBeInTheDocument();
     expect(screen.queryByText("Hello there")).not.toBeInTheDocument();
   });
 
@@ -213,7 +213,7 @@ describe("Halo Sense streams", () => {
 
   it("marks an error the way a failed ask is marked", async () => {
     api.streamHaloSenseAsk.mockImplementation(async (_token, _body, _signal, onEvent: (event: HaloSenseStreamEvent) => void) => {
-      onEvent({ event: "error", message: "Halo Sense could not answer just now.", status: 503 });
+      onEvent({ event: "error", message: "AxoAid could not answer just now.", status: 503 });
       return "streamed";
     });
     render(
@@ -222,7 +222,7 @@ describe("Halo Sense streams", () => {
       </HaloSenseHandoffProvider>,
     );
     await send();
-    expect(await screen.findByText("Halo Sense could not answer just now.")).toBeInTheDocument();
+    expect(await screen.findByText("AxoAid could not answer just now.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     expect(api.askHaloSense).not.toHaveBeenCalled();
   });

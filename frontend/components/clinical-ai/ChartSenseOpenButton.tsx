@@ -1,5 +1,5 @@
 /**
- * Opens Halo Sense on this visit. Desktop palette and the phone shell share it.
+ * Opens AxoAid on this visit. Desktop palette and the phone shell share it.
  */
 
 "use client";
@@ -19,8 +19,8 @@ export function ChartSenseOpenButton({ className }: { className?: string }): JSX
       type="button"
       data-testid="cockpit-chart-sense"
       disabled={!allowed}
-      title={allowed ? "Halo Sense on this visit" : reason}
-      aria-label={allowed ? "Halo Sense" : reason}
+      title={allowed ? "AxoAid on this visit" : reason}
+      aria-label={allowed ? "AxoAid" : reason}
       onClick={() => requestOpenChartSense()}
       className={cn(
         "inline-flex h-7 shrink-0 items-center gap-1 rounded border border-ai/40 bg-ai/10 px-2 text-xs font-medium text-ai",
@@ -31,7 +31,7 @@ export function ChartSenseOpenButton({ className }: { className?: string }): JSX
       )}
     >
       <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden />
-      Halo Sense
+      AxoAid
     </button>
   );
 }

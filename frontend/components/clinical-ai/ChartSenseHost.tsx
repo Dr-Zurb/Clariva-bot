@@ -1,5 +1,5 @@
 /**
- * Opens Halo Sense on the visit (cai-52).
+ * Opens AxoAid on the visit (cai-52).
  * The sheet is the default. A pane is available through Layouts.
  * The choice is remembered on this browser.
  */
@@ -118,7 +118,7 @@ export function ChartSenseHost({ showPane }: { showPane: (paneId: string) => voi
     if (!target) return;
     return registerCommand({
       id: "chart-sense",
-      label: "Halo Sense on this visit",
+      label: "AxoAid on this visit",
       keywords: ["chart", "sense", "halo", "write"],
       shortcutHint: "⌘K",
       group: "Other",
@@ -141,7 +141,7 @@ export function ChartSenseHost({ showPane }: { showPane: (paneId: string) => voi
       const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       side.open({
         id: "chart-sense",
-        title: "Halo Sense",
+        title: "AxoAid",
         defaultWidth: phone ? window.innerWidth : 480,
         // A phone stays full screen and modal. A desktop sits beside the chart.
         overlay: phone,

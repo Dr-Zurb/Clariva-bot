@@ -13,6 +13,8 @@
 import { getSupabaseAdminClient } from '../config/database';
 import { logger } from '../config/logger';
 import { handleSupabaseError } from '../utils/db-helpers';
+import { effectiveLockAt, voiceKeepStatus, type VoiceKeepStatus } from './consult-voice/keep-status';
+import type { ConsultVoiceCaptureRow } from '../types/consult-voice-capture';
 import { InternalError, NotFoundError } from '../utils/errors';
 import { findPatientByIdWithAdmin } from './patient-service';
 
@@ -45,6 +47,17 @@ export interface ConsultTimelineEntry {
    * review offer gates on this field.
    */
   transcriptStatus: ConsultTranscriptStatus | null;
+  /**
+   * bvr-13: the browser-recorded voice and the doctor's keep choice. Null
+   * when the consult has no voice capture record.
+   */
+  voice: ConsultTimelineVoice | null;
+}
+
+export interface ConsultTimelineVoice {
+  status: VoiceKeepStatus;
+  /** When the keep choice locks (or locked). */
+  locksAt: string | null;
 }
 
 export interface ConsultTimelineResult {
@@ -210,9 +223,10 @@ export async function listPatientConsultTimeline(
   for (const id of sessionIds) bySession.set(id, emptyArtifacts());
   const transcriptBySession = new Map<string, ConsultTranscriptStatus | null>();
   for (const id of sessionIds) transcriptBySession.set(id, null);
+  const voiceBySession = new Map<string, ConsultTimelineVoice>();
 
   if (sessionIds.length > 0) {
-    const [artifactRes, rxRes, snapRes, transcriptRes] = await Promise.all([
+    const [artifactRes, rxRes, snapRes, transcriptRes, voiceRes] = await Promise.all([
       admin
         .from('recording_artifact_index')
         .select('session_id, artifact_kind, hard_deleted_at')
@@ -234,12 +248,17 @@ export async function listPatientConsultTimeline(
         .from('consultation_transcripts')
         .select('consultation_session_id, status')
         .in('consultation_session_id', sessionIds),
+      admin
+        .from('consult_voice_captures')
+        .select('session_id, state, patient_answer, keep, choice_locks_at, deleted_reason')
+        .in('session_id', sessionIds),
     ]);
 
     if (artifactRes.error) handleSupabaseError(artifactRes.error, input.correlationId);
     if (rxRes.error) handleSupabaseError(rxRes.error, input.correlationId);
     if (snapRes.error) handleSupabaseError(snapRes.error, input.correlationId);
     if (transcriptRes.error) handleSupabaseError(transcriptRes.error, input.correlationId);
+    if (voiceRes.error) handleSupabaseError(voiceRes.error, input.correlationId);
 
     for (const raw of (artifactRes.data ?? []) as Array<{
       session_id: string;
@@ -287,6 +306,18 @@ export async function listPatientConsultTimeline(
         pickBetterStatus(transcriptBySession.get(raw.consultation_session_id) ?? null, next),
       );
     }
+
+    const endedAtBySession = new Map(sessions.map((s) => [s.id, s.actual_ended_at]));
+    const now = new Date();
+    for (const raw of (voiceRes.data ?? []) as Array<
+      Pick<ConsultVoiceCaptureRow, 'session_id' | 'state' | 'patient_answer' | 'keep' | 'choice_locks_at' | 'deleted_reason'>
+    >) {
+      const endedAt = endedAtBySession.get(raw.session_id) ?? null;
+      voiceBySession.set(raw.session_id, {
+        status: voiceKeepStatus(raw, endedAt, now),
+        locksAt: effectiveLockAt(raw, endedAt),
+      });
+    }
   }
 
   const items: ConsultTimelineEntry[] = sessions.map((session) => ({
@@ -301,6 +332,7 @@ export async function listPatientConsultTimeline(
     durationSeconds: durationSeconds(session.actual_started_at, session.actual_ended_at),
     artifacts: bySession.get(session.id) ?? emptyArtifacts(),
     transcriptStatus: transcriptBySession.get(session.id) ?? null,
+    voice: voiceBySession.get(session.id) ?? null,
   }));
 
   logger.info(

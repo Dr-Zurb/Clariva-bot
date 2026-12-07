@@ -1,5 +1,7 @@
 # Privacy Policy
 
+> **Pending, 6 Dec 2026 (`bvr-19`):** drafts wait for the owner: deletions for the Phase 1 deploy (transcription and Twilio recording off), and what launch must say about kept consult voice (owner to write). Not applied; the page source is unchanged. See [bvr-19 drafts](../../Work/Daily-plans/December%202026/06-12-2026/browser-recording/p3-replay/Tasks/bvr-19-drafts-for-owner.md) §A4 and §B3.
+
 Matches the page source on 30 Nov 2026. The page says last updated 30 November 2026. It goes live on the next deploy of `main`.
 
 - Who sees it: anyone at `/privacy`

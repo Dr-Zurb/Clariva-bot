@@ -193,4 +193,22 @@ describe("obj-14 · modality/specialty seed wiring (OBJ-D6)", () => {
     );
     expect(seedPersistCalls).toEqual([]);
   });
+
+  it("never saves the voice seed's hidden Examination, even after the autosave delay (pad-15)", async () => {
+    // Found in the prescribe-pad close gate: opening a voice or text visit
+    // saved ["exam"] as the doctor's Objective hidden list, so Examination
+    // then stayed hidden on every visit, in-clinic included. The 50 ms wait
+    // above is shorter than the 500 ms autosave delay and could not catch it.
+    const { container } = renderWithShell({
+      objectiveSeed: resolveDefaultLayout({ modality: "voice" }),
+    });
+
+    await waitFor(() => expect(renderedOrder(container)[0]).toBe("test_results"));
+    await new Promise((r) => setTimeout(r, 800));
+
+    const hiddenWrites = mockPatchDoctorSettings.mock.calls.filter(
+      (c) => c[1] && "objective_section_hidden" in c[1],
+    );
+    expect(hiddenWrites).toEqual([]);
+  });
 });

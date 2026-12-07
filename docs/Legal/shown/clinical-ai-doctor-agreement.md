@@ -1,5 +1,7 @@
 # Clinical AI — doctor agreement
 
+> **Pending, 6 Dec 2026 (`bvr-19`):** a draft change waits for the owner, to apply with the Phase 1 deploy that turns transcription off. Not applied. See [bvr-19 drafts](../../Work/Daily-plans/December%202026/06-12-2026/browser-recording/p3-replay/Tasks/bvr-19-drafts-for-owner.md) §A1.
+
 The owner approved these sentences on 28 Nov 2026. A lawyer has not reviewed them.
 
 - Version: `2026-11-26`

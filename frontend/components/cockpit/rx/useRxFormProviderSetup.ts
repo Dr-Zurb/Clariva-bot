@@ -47,6 +47,10 @@ import type { PlanSectionHiddenSet } from "@/lib/cockpit/plan-section-visibility
 import type { AssessmentSectionId } from "@/lib/cockpit/assessment-section-order";
 import type { AssessmentSectionCollapseMap } from "@/lib/cockpit/assessment-section-collapse";
 import type { AssessmentSectionHiddenSet } from "@/lib/cockpit/assessment-section-visibility";
+import {
+  EMPTY_PRESCRIBE_PAGE_SETTINGS,
+  type PrescribePageSettings,
+} from "@/lib/cockpit/prescribe-page-order";
 
 /** obj-10: doctor default Objective-tab layout config (no consumer yet — obj-11/12 consume). */
 export interface DoctorObjectiveDefaults {
@@ -103,6 +107,8 @@ type DoctorLayoutDefaultsBundle = {
   objective: DoctorObjectiveDefaults;
   plan: DoctorPlanDefaults;
   assessment: DoctorAssessmentDefaults;
+  /** prescribe-pad (pad-07): the Prescribe page's own order and hidden list (PA-7). */
+  prescribePage: PrescribePageSettings;
   specialty: string | null;
   timezone: string;
 };
@@ -134,6 +140,10 @@ function doctorLayoutDefaultsFromSettings(
       sectionHidden: (settings.assessment_section_hidden ??
         []) as AssessmentSectionHiddenSet,
       customSections: settings.assessment_custom_sections ?? [],
+    },
+    prescribePage: {
+      order: settings.prescribe_section_order ?? [],
+      hidden: settings.prescribe_section_hidden ?? [],
     },
     specialty: settings.specialty ?? null,
     timezone: settings.timezone?.trim() || "Asia/Kolkata",
@@ -184,6 +194,7 @@ async function loadDoctorSubjectiveDefaults(
       objective: EMPTY_OBJECTIVE_DEFAULTS,
       plan: EMPTY_PLAN_DEFAULTS,
       assessment: EMPTY_ASSESSMENT_DEFAULTS,
+      prescribePage: EMPTY_PRESCRIBE_PAGE_SETTINGS,
       specialty: null,
       timezone: "Asia/Kolkata",
     };
@@ -286,6 +297,16 @@ export interface RxFormProviderSetup {
     React.SetStateAction<DoctorAssessmentDefaults | null>
   >;
   /**
+   * prescribe-pad (pad-07): the Prescribe page's order and hidden list; `null`
+   * until the first settings read resolves. Read in the same single load as
+   * the per-tab settings. Never written by a SOAP tab, and the reverse (PA-7).
+   * Optional so a shell can be built without it (the page then uses PP-3).
+   */
+  prescribePageSettings?: PrescribePageSettings | null;
+  setPrescribePageSettings?: React.Dispatch<
+    React.SetStateAction<PrescribePageSettings | null>
+  >;
+  /**
    * obj-14 (OBJ-D6): modality/specialty default-layout seed for the Objective
    * tab. View-only (never persisted, never reaches `buildRxPayload`); a doctor
    * override always wins over it. Optional so the shell can be constructed
@@ -376,6 +397,8 @@ export function useRxFormProviderSetup({
   );
   const [assessmentDefaults, setAssessmentDefaults] =
     useState<DoctorAssessmentDefaults | null>(layoutSeed?.assessment ?? null);
+  const [prescribePageSettings, setPrescribePageSettings] =
+    useState<PrescribePageSettings | null>(layoutSeed?.prescribePage ?? null);
   const [objectiveSeed, setObjectiveSeed] = useState<DefaultLayout | null>(null);
   const [consultationType, setConsultationType] = useState<string | null>(null);
   const [noteClosed, setNoteClosed] = useState<boolean | undefined>(undefined);
@@ -425,6 +448,7 @@ export function useRxFormProviderSetup({
       setObjectiveDefaults(defaults.objective);
       setPlanDefaults(defaults.plan);
       setAssessmentDefaults(defaults.assessment);
+      setPrescribePageSettings(defaults.prescribePage);
       setObjectiveSeed(
         resolveDefaultLayout({
           modality: appt.consultationType,
@@ -448,6 +472,7 @@ export function useRxFormProviderSetup({
       setObjectiveDefaults(defaults.objective);
       setPlanDefaults(defaults.plan);
       setAssessmentDefaults(defaults.assessment);
+      setPrescribePageSettings(defaults.prescribePage);
     };
 
     const adoptDraft = (
@@ -626,6 +651,8 @@ export function useRxFormProviderSetup({
     setPlanDefaults,
     assessmentDefaults,
     setAssessmentDefaults,
+    prescribePageSettings,
+    setPrescribePageSettings,
     objectiveSeed,
     noteClosed,
     closedSibling,

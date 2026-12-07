@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { ConsultTimelinePane } from "../ConsultTimelinePane";
+import { ConsultTimelinePane, voiceChip } from "../ConsultTimelinePane";
 import {
   getPatientConsultTimeline,
   type ConsultTimelineEntry,
@@ -194,5 +194,34 @@ describe("ConsultTimelinePane", () => {
     expect(
       screen.queryByRole("link", { name: "Review transcript for uncharted items" }),
     ).not.toBeInTheDocument();
+  });
+
+  // bvr-13 §3.3: the timeline says what the ended consult says.
+  it("shows the voice keep outcome as a chip, and nothing when there was no voice", async () => {
+    expect(voiceChip(entry({ voice: { status: "kept", locksAt: null } }))).toBe("Voice kept. It cannot be deleted.");
+    expect(voiceChip(entry({ voice: { status: "not_kept", locksAt: null } }))).toBe("Voice not kept.");
+    expect(voiceChip(entry({ voice: { status: "patient_withdrew", locksAt: null } }))).toBe(
+      "Voice not kept (patient said no)",
+    );
+    expect(voiceChip(entry({ voice: { status: "open", locksAt: "2026-08-02T10:15:00.000Z" } }))).toMatch(
+      /^Voice: keep or not until /,
+    );
+    expect(voiceChip(entry({ voice: { status: "deleted_retention", locksAt: null } }))).toBe(
+      "Voice deleted at the end of the retention period.",
+    );
+    expect(voiceChip(entry({ voice: { status: "deleted_on_request", locksAt: null } }))).toBe(
+      "Voice deleted at the patient's request.",
+    );
+    expect(voiceChip(entry({ voice: { status: "patient_said_no", locksAt: null } }))).toBeNull();
+    expect(voiceChip(entry({ voice: { status: "nothing_captured", locksAt: null } }))).toBeNull();
+    expect(voiceChip(entry({ voice: null }))).toBeNull();
+    expect(voiceChip(entry())).toBeNull();
+
+    mockedTimeline.mockResolvedValue({
+      items: [entry({ voice: { status: "kept", locksAt: "2026-08-02T10:15:00.000Z" } })],
+      hasMore: false,
+    });
+    render(<ConsultTimelinePane patientId={PATIENT_ID} token="t1" />);
+    expect(await screen.findByText(/Voice kept\. It cannot be deleted\./)).toBeInTheDocument();
   });
 });

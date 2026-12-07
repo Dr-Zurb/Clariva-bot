@@ -13,6 +13,16 @@
  * Media destroy is gated by the caller (`mediaDeleteEnabled`). The
  * default flag (`ARCHIVAL_HARD_DELETE_ENABLED`) stays false until
  * rec-33 + founder confirmation of this carve-out.
+ *
+ * Browser consult voice (bvr-18, BR-18): `consult_voice` entries are never
+ * planned for deletion here, at any age. For voice the patient's request
+ * wins over retention, but only after the doctor is asked about any
+ * complaint or claim, so a person decides each one (BP-8). The plan lists
+ * the consults (`voiceSessionIds`) so the account-deletion job can raise
+ * an erasure request on each. The patient's access is cut by the
+ * patient-scoped `recordings/patient_<id>/` entry, not a per-consult one:
+ * a `consult-voice/<session id>/` entry would also lock out the doctor
+ * (bvr-16's check applies it to every caller).
  */
 
 import { getSupabaseAdminClient } from '../config/database';
@@ -36,6 +46,7 @@ import {
   computeRetentionCutoff,
   type ClassifiedStorageUri,
 } from '../workers/recording-archival-worker';
+import { CONSULT_VOICE_ARTIFACT_KIND } from '../types/consult-voice-capture';
 
 const TWILIO_COMPOSITION_STORAGE_URI_PREFIX = 'twilio-composition:';
 const TWILIO_RECORDING_STORAGE_URI_PREFIX = 'twilio-recording:';
@@ -60,10 +71,13 @@ export interface HeldErasureArtifact {
 }
 
 export interface PatientErasurePlan {
+  /** Twilio-era artifacts only. Browser voice is counted in `voiceSessionIds`. */
   enumerated: number;
   eligibleNow: number;
   heldBack: number;
   twilioRevocationPrefixes: string[];
+  /** bvr-18: consults with a live browser voice file. Never deleted by this plan. */
+  voiceSessionIds: string[];
   held: HeldErasureArtifact[];
   eligible: Array<{
     artifactId: string;
@@ -87,6 +101,7 @@ export interface ApplyPatientErasureResult {
 }
 
 export interface PlanAndMaybeEraseResult {
+  /** Twilio-era artifacts only. */
   enumerated: number;
   deleted: number;
   heldBack: number;
@@ -96,6 +111,10 @@ export interface PlanAndMaybeEraseResult {
   deletedArtifactIds: string[];
   latestHeldUntil: string | null;
   outcome: ErasureDmOutcome;
+  /** bvr-18: consults with browser voice; each gets an erasure request at account deletion. */
+  voiceSessions?: number;
+  /** bvr-18: erasure requests raised by this run (already-raised ones not counted). */
+  voiceErasureRequested?: number;
 }
 
 interface ArtifactSession {
@@ -198,7 +217,15 @@ export async function buildPatientErasurePlan(input: {
     });
   }
 
-  if (live.length === 0) return emptyPlan();
+  // bvr-18: browser voice leaves the automatic plan. At account deletion
+  // its consults get an erasure request.
+  const voiceSessionIds = unique(
+    live.filter((r) => r.artifact_kind === CONSULT_VOICE_ARTIFACT_KIND).map((r) => r.session_id),
+  );
+  const twilioEra = live.filter((r) => r.artifact_kind !== CONSULT_VOICE_ARTIFACT_KIND);
+  if (twilioEra.length === 0) {
+    return { ...emptyPlan(), voiceSessionIds };
+  }
 
   const { data: patientRow, error: patErr } = await admin
     .from('patients')
@@ -220,16 +247,17 @@ export async function buildPatientErasurePlan(input: {
   const policyCache = new Map<string, ResolveRetentionPolicyResult>();
 
   const plan: PatientErasurePlan = {
-    enumerated: live.length,
+    enumerated: twilioEra.length,
     eligibleNow: 0,
     heldBack: 0,
     twilioRevocationPrefixes: [],
+    voiceSessionIds,
     held: [],
     eligible: [],
     latestHeldUntil: null,
   };
 
-  for (const row of live) {
+  for (const row of twilioEra) {
     const classified = classifyStorageUri(row.storage_uri);
     if (classified.host === 'unclassifiable') {
       logger.error(
@@ -334,6 +362,11 @@ export async function applyPatientErasurePlan(input: {
   const deletedArtifactIds: string[] = [];
 
   for (const artifact of input.plan.eligible) {
+    // bvr-18: never reached (the plan leaves voice out). Refuse rather
+    // than delete a kept recording without the doctor being asked.
+    if (artifact.artifactKind === CONSULT_VOICE_ARTIFACT_KIND) {
+      throw new InternalError('recording-erasure: browser voice is erased by an operator, not by this plan');
+    }
     await destroyErasureMedia(artifact.classified, artifact.storageUri);
 
     const deletionReason = buildPatientErasureReason(artifact);
@@ -479,6 +512,8 @@ export function serializeErasureAuditNotes(result: PlanAndMaybeEraseResult): str
         reason: h.reason,
       })),
       deleted_ids: result.deletedArtifactIds,
+      voice_sessions: result.voiceSessions ?? 0,
+      voice_erasure_requested: result.voiceErasureRequested ?? 0,
     },
   });
 }
@@ -489,6 +524,7 @@ function emptyPlan(): PatientErasurePlan {
     eligibleNow: 0,
     heldBack: 0,
     twilioRevocationPrefixes: [],
+    voiceSessionIds: [],
     held: [],
     eligible: [],
     latestHeldUntil: null,

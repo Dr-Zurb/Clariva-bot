@@ -11,6 +11,7 @@
  */
 
 import type { CustomSubsection } from './prescription';
+import type { VisitWritingMode } from './prescribe-section-order';
 import type { LetterheadPageSize, LetterheadPreset } from './letterhead';
 import type {
   ServiceCatalogTemplatesJsonV1,
@@ -420,6 +421,22 @@ export interface DoctorSettingsRow {
    * a delta set of static section-id strings. Empty array = nothing hidden. View-only.
    */
   assessment_section_hidden: string[];
+  /**
+   * prescribe-pad / migration 297: how the doctor writes visits — the four SOAP
+   * tabs or the single Prescribe page. Default `soap`. UI-only.
+   */
+  visit_writing_mode: VisitWritingMode;
+  /**
+   * prescribe-pad / migration 297: Prescribe page section order, as
+   * tab-qualified names (`plan:medications`). Empty = canonical default.
+   * Independent of the SOAP tab orders (PP-10). Section names only (not PHI).
+   */
+  prescribe_section_order: string[];
+  /**
+   * prescribe-pad / migration 297: Prescribe page hidden sections, as
+   * tab-qualified names. Delta set; empty = canonical default. View-only.
+   */
+  prescribe_section_hidden: string[];
   /**
    * assessment-plan-custom-sections / migration 178: per-doctor default custom
    * Assessment-tab sections. Seeds fresh visits when empty; doctor-authored

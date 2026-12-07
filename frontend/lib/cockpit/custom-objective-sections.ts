@@ -5,9 +5,13 @@
  * (`custom-subsections.ts`): same `CustomSubsection` identity (`custom_block:<uuid>`),
  * the same add/edit/remove/serialize/seed helpers, and the same doctor-default
  * template shape. The only objective-specific concerns live here:
- *   - derived-text contract (OBJ-D2): custom content reaches the PDF/SMS/snapshot
- *     ONLY through the derived `examination_findings` text — never a new column;
  *   - per-doctor default persistence to `doctor_settings.objective_custom_sections`.
+ *
+ * Storage (prescribe-pad pad-10, migration 299): a visit's Objective custom
+ * sections are saved in `prescriptions.objective_custom_sections`, like the
+ * Assessment and Plan ones, and print as their own blocks after Examination.
+ * This replaces obj-13's rule (OBJ-D2) of adding their text to the end of
+ * `examination_findings`; rows saved before 299 keep their text there.
  */
 import {
   CUSTOM_SUBSECTIONS_MAX,
@@ -22,7 +26,7 @@ export type { CustomSubsection } from "@/lib/cockpit/custom-subsections";
 
 export const OBJECTIVE_CUSTOM_SECTIONS_MAX = CUSTOM_SUBSECTIONS_MAX;
 
-/** Plain-text mirror folded into `examination_findings` on save (OBJ-D2). "" when empty. */
+/** Plain-text form of the sections ("" when empty). No longer added to the exam text (pad-10). */
 export function serializeObjectiveCustomSections(sections: CustomSubsection[]): string {
   return serializeCustomSubsections(sections);
 }

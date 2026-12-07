@@ -7,7 +7,12 @@
 
 import { Router } from 'express';
 import { authenticateToken, optionalAuthenticateToken } from '../../../middleware/auth';
-import { replayMintLimiter } from '../../../middleware/rate-limiters';
+import {
+  publicSessionLimiter,
+  replayMintLimiter,
+  voiceAnswerStatusLimiter,
+  voiceCaptureLimiter,
+} from '../../../middleware/rate-limiters';
 import {
   startConsultationHandler,
   getConsultationTokenHandler,
@@ -64,6 +69,16 @@ import {
   modalityChangeHistoryHandler,
 } from '../../../controllers/modality-change-controller';
 import { postTextQualitySampleHandler } from '../../../controllers/text-consult-quality-controller';
+import {
+  confirmVoicePieceHandler,
+  finishVoiceCaptureHandler,
+  getVoiceAnswerHandler,
+  getVoiceCaptureHandler,
+  mintVoicePieceHandler,
+  setVoiceAnswerHandler,
+  setVoiceKeepChoiceHandler,
+  startVoiceCaptureHandler,
+} from '../../../controllers/consult-voice-controller';
 
 const router = Router();
 
@@ -192,6 +207,19 @@ router.post(
   extendRecordingPauseHandler,
 );
 router.get('/:sessionId/recording/state', getRecordingStateHandler);
+
+// browser-recording bvr-09 — consult voice captured in the doctor's browser.
+// Patient answer: no Authorization header; the consultation token in the
+// body is the proof (same as voice-token). Doctor routes: Supabase JWT.
+router.post('/:sessionId/voice-capture/answer/status', voiceAnswerStatusLimiter, getVoiceAnswerHandler);
+router.post('/:sessionId/voice-capture/answer', publicSessionLimiter, setVoiceAnswerHandler);
+router.get('/:sessionId/voice-capture', authenticateToken, getVoiceCaptureHandler);
+router.post('/:sessionId/voice-capture/start', authenticateToken, voiceCaptureLimiter, startVoiceCaptureHandler);
+router.post('/:sessionId/voice-capture/pieces', authenticateToken, voiceCaptureLimiter, mintVoicePieceHandler);
+router.post('/:sessionId/voice-capture/pieces/confirm', authenticateToken, voiceCaptureLimiter, confirmVoicePieceHandler);
+router.post('/:sessionId/voice-capture/finish', authenticateToken, voiceCaptureLimiter, finishVoiceCaptureHandler);
+// bvr-13: the doctor's keep tick, until 24 hours after the consult ends.
+router.put('/:sessionId/voice-capture/keep', authenticateToken, voiceCaptureLimiter, setVoiceKeepChoiceHandler);
 
 // Plan 07 · Task 29 — patient self-serve replay (audio-baseline).
 // Decision 4 + Decision 10 LOCKED.

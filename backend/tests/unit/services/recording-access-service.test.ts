@@ -48,6 +48,15 @@ jest.mock('../../../src/services/recording-compose-on-demand-service', () => ({
   ensureCompositionForSession: jest.fn(),
 }));
 
+// browser-recording bvr-16: these are Twilio sessions, so no consult has a
+// browser voice capture record. Browser voice is pinned in
+// `recording-access-voice.test.ts`.
+jest.mock('../../../src/services/consult-voice/replay-store', () => ({
+  getVoiceReplayStore: () => ({ loadSource: async () => null }),
+  voiceObjectPathFor: () => null,
+  voiceSessionPrefix: (sessionId: string) => `consult-voice/${sessionId}/`,
+}));
+
 // Notification helpers are exercised in their own test file; here we
 // stub them to deterministic resolves so the fire-and-forget step at
 // the end of mintReplayUrl doesn't trigger real DB / IG-DM lookups.

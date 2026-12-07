@@ -6,6 +6,8 @@
 >
 > **Companion text channel:** [plan-06-companion-text-channel.md](../../Daily-plans/April%202026/19-04-2026/Plans/plan-06-companion-text-channel.md) is already wired (Task 24c LOCKED) — the voice room main canvas hosts `<TextConsultRoom layout='canvas'>`. None of the tiers below replace that companion chat; they layer additional capabilities on top.
 
+> **6 Dec 2026 — recording and transcripts changed** ([browser-recording plan](../browser-recording/v1.md)): Twilio records nothing and the audio transcription pipeline is off (BR-1, BR-2; `bvr-04`, `bvr-05`, in code, not yet deployed). Consult voice is saved in the doctor's browser only with the patient's yes, and kept only when the doctor ticks keep; built and off until launch. Lines below about recording composition, transcription or transcript playback describe the old path.
+
 ---
 
 ## Goal

@@ -1,5 +1,5 @@
 /**
- * Halo Sense sheet (cai-61). Desktop sits beside the chart. A phone stays modal.
+ * AxoAid sheet (cai-61). Desktop sits beside the chart. A phone stays modal.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -58,7 +58,7 @@ async function open(): Promise<void> {
   window.dispatchEvent(new Event("chart-sense-open"));
 }
 
-describe("Halo Sense sheet", () => {
+describe("AxoAid sheet", () => {
   beforeEach(() => {
     localStorage.clear();
   });
@@ -66,7 +66,7 @@ describe("Halo Sense sheet", () => {
   it("opens beside the chart on a desktop", async () => {
     match(false);
     await open();
-    expect(await screen.findByRole("region", { name: "Halo Sense" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "AxoAid" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Close side sheet")).not.toBeInTheDocument();
     expect(document.body.style.overflow).toBe("");
   });
@@ -74,7 +74,7 @@ describe("Halo Sense sheet", () => {
   it("stays full screen and modal on a phone", async () => {
     match(true);
     await open();
-    expect(await screen.findByRole("dialog", { name: "Halo Sense" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "AxoAid" })).toBeInTheDocument();
     expect(screen.getByLabelText("Close side sheet")).toBeInTheDocument();
     expect(document.body.style.overflow).toBe("hidden");
   });

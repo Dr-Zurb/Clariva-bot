@@ -43,7 +43,7 @@ import {
 // ---------------------------------------------------------------------------
 
 jest.mock('../../../src/config/env', () => ({
-  env: {
+  env: { RECORDING_MODE: 'twilio',
     SUPABASE_JWT_SECRET: 'test-secret-at-least-16-chars-long',
   },
 }));
@@ -63,14 +63,17 @@ jest.mock('../../../src/config/database', () => ({
 
 jest.mock('../../../src/services/recording-access-service', () => ({
   getReplayAvailability: jest.fn(),
+  hasVoiceCaptureRecord: jest.fn(),
 }));
 
 import jwt from 'jsonwebtoken';
+import type { MintReplayErrorCode } from '../../../src/services/recording-access-service';
 import {
   getPostCallSummary,
   type PostCallSummaryDto,
 } from '../../../src/services/post-call-summary-service';
 import * as database from '../../../src/config/database';
+import { env } from '../../../src/config/env';
 import * as recordingAccess from '../../../src/services/recording-access-service';
 import {
   ForbiddenError,
@@ -310,6 +313,8 @@ beforeEach(() => {
     available: true,
     hasVideo: true,
   });
+  // bvr-16: by default no consult has a browser voice capture record.
+  mockedRecording.hasVoiceCaptureRecord.mockResolvedValue(false);
 });
 
 describe('post-call-summary-service · validation gate', () => {
@@ -581,6 +586,96 @@ describe('post-call-summary-service · aggregation', () => {
       correlationId: 'cid',
     });
     expect(dto.recording.status).toBe('not-recorded');
+  });
+
+  // browser-recording bvr-04 / bvr-06
+  it('with RECORDING_MODE=off, reports not-recorded without asking replay availability', async () => {
+    const mutableEnv = env as unknown as { RECORDING_MODE: string };
+    mutableEnv.RECORDING_MODE = 'off';
+    try {
+      mountAdminMock();
+      const dto = await getPostCallSummary({
+        sessionId: VALID_SESSION_ID,
+        bearerJwt: buildDoctorJwt(),
+        correlationId: 'cid',
+      });
+      expect(dto.recording.status).toBe('not-recorded');
+      expect(mockedRecording.getReplayAvailability).not.toHaveBeenCalled();
+    } finally {
+      mutableEnv.RECORDING_MODE = 'twilio';
+    }
+  });
+
+  // browser-recording bvr-16: a consult with a browser voice capture record
+  // answers from the replay rules in every mode.
+  describe('browser voice (bvr-16)', () => {
+    async function summaryInMode(mode: string): Promise<{ status: string; hasVideo?: boolean }> {
+      const mutableEnv = env as unknown as { RECORDING_MODE: string };
+      mutableEnv.RECORDING_MODE = mode;
+      try {
+        mountAdminMock();
+        const dto = await getPostCallSummary({
+          sessionId: VALID_SESSION_ID,
+          bearerJwt: buildDoctorJwt(),
+          correlationId: 'cid',
+        });
+        return dto.recording;
+      } finally {
+        mutableEnv.RECORDING_MODE = 'twilio';
+      }
+    }
+
+    it.each(['browser', 'off'])('mode %s: a kept recording the doctor may play is available', async (mode) => {
+      mockedRecording.hasVoiceCaptureRecord.mockResolvedValue(true);
+      mockedRecording.getReplayAvailability.mockResolvedValueOnce({
+        available: true,
+        source: 'consult_voice',
+        hasVideo: false,
+      });
+      const recording = await summaryInMode(mode);
+      expect(recording.status).toBe('available');
+      expect(mockedRecording.getReplayAvailability).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionId: VALID_SESSION_ID, requestingRole: 'doctor' }),
+      );
+    });
+
+    it.each([
+      ['artifact_not_found', 'not-recorded'],
+      ['voice_not_kept', 'not-recorded'],
+      ['voice_keep_open', 'not-recorded'],
+      ['voice_choice_open', 'not-recorded'],
+      ['voice_deleted', 'not-recorded'],
+      ['revoked', 'not-available'],
+    ] as Array<[MintReplayErrorCode, string]>)('mode browser: %s → %s, never "processing"', async (reason, status) => {
+      mockedRecording.hasVoiceCaptureRecord.mockResolvedValue(true);
+      mockedRecording.getReplayAvailability.mockResolvedValueOnce({
+        available: false,
+        reason,
+        source: 'consult_voice',
+      });
+      expect((await summaryInMode('browser')).status).toBe(status);
+    });
+
+    it('mode browser: no capture record → not-recorded without asking replay', async () => {
+      expect((await summaryInMode('browser')).status).toBe('not-recorded');
+      expect(mockedRecording.getReplayAvailability).not.toHaveBeenCalled();
+    });
+
+    it('mode browser: the capture lookup fails → not-available', async () => {
+      mockedRecording.hasVoiceCaptureRecord.mockRejectedValue(new Error('db down'));
+      expect((await summaryInMode('browser')).status).toBe('not-available');
+      expect(mockedRecording.getReplayAvailability).not.toHaveBeenCalled();
+    });
+
+    it('mode twilio: no capture lookup; a browser voice refusal still maps truthfully', async () => {
+      mockedRecording.getReplayAvailability.mockResolvedValueOnce({
+        available: false,
+        reason: 'voice_not_kept',
+        source: 'consult_voice',
+      });
+      expect((await summaryInMode('twilio')).status).toBe('not-recorded');
+      expect(mockedRecording.hasVoiceCaptureRecord).not.toHaveBeenCalled();
+    });
   });
 
   it('reports recording.status="not-available" when getReplayAvailability throws', async () => {

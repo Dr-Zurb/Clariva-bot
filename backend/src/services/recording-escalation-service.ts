@@ -134,6 +134,7 @@ import {
   revertToAudioOnlyRecording,
 } from './recording-track-service';
 import { getCurrentRecordingMode } from './twilio-recording-rules';
+import { assertTwilioRecordingOn } from './recording-mode';
 import { insertDashboardEvent } from './dashboard-events-service';
 import { scheduleVideoEscalationWake } from '../workers/video-escalation-wake';
 
@@ -647,6 +648,8 @@ async function fetchRowById(requestId: string): Promise<AuditRowSnapshot | null>
 export async function requestVideoEscalation(
   input: RequestVideoEscalationInput,
 ): Promise<RequestVideoEscalationResult> {
+  // browser-recording bvr-04: no video is saved when recording is off.
+  assertTwilioRecordingOn();
   const sessionId = input.sessionId?.trim();
   const doctorId = input.doctorId?.trim();
   const presetReasonCode = input.presetReasonCode;
@@ -835,6 +838,8 @@ function assertIsSessionPatient(
 export async function offerVideoRecording(
   input: OfferVideoRecordingInput,
 ): Promise<OfferVideoRecordingResult> {
+  // browser-recording bvr-04: no video is saved when recording is off.
+  assertTwilioRecordingOn();
   const sessionId = input.sessionId?.trim();
   const patientId = input.patientId?.trim();
   const correlationId = input.correlationId?.trim() || randomUUID();
@@ -1078,6 +1083,8 @@ async function startVideoGrantAfterAllow(args: {
 export async function patientResponseToEscalation(
   input: PatientResponseToEscalationInput,
 ): Promise<PatientResponseToEscalationResult> {
+  // browser-recording bvr-04: no video is saved when recording is off.
+  assertTwilioRecordingOn();
   const requestId = input.requestId?.trim();
   const decision = input.decision;
   const correlationId = input.correlationId?.trim() || randomUUID();
@@ -1323,6 +1330,8 @@ export function deriveVideoEscalationState(
 export async function extendVideoGrant(
   input: ExtendVideoGrantInput,
 ): Promise<ExtendVideoGrantResult> {
+  // browser-recording bvr-04: no video is saved when recording is off.
+  assertTwilioRecordingOn();
   const sessionId = input.sessionId?.trim();
   const doctorId = input.doctorId?.trim();
   const correlationId = input.correlationId?.trim() || randomUUID();
@@ -1500,6 +1509,8 @@ export async function isSessionParticipantForRequest(
 export async function patientRevokeVideoMidCall(
   input: PatientRevokeVideoMidCallInput,
 ): Promise<PatientRevokeVideoMidCallResult> {
+  // browser-recording bvr-04: no video is saved when recording is off.
+  assertTwilioRecordingOn();
   const sessionId = input.sessionId?.trim();
   const patientId = input.patientId?.trim();
   const correlationId = input.correlationId?.trim() || randomUUID();
@@ -1713,6 +1724,8 @@ function grantHasExpired(row: { grant_expires_at: string | null }): boolean {
 export async function pauseVideoGrant(
   input: PauseVideoGrantInput,
 ): Promise<PauseVideoGrantResult> {
+  // browser-recording bvr-04: no video is saved when recording is off.
+  assertTwilioRecordingOn();
   const sessionId = input.sessionId?.trim();
   const patientId = input.patientId?.trim();
   const correlationId = input.correlationId?.trim() || randomUUID();
@@ -1798,6 +1811,8 @@ export async function pauseVideoGrant(
 export async function resumeVideoGrant(
   input: ResumeVideoGrantInput,
 ): Promise<ResumeVideoGrantResult> {
+  // browser-recording bvr-04: no video is saved when recording is off.
+  assertTwilioRecordingOn();
   const sessionId = input.sessionId?.trim();
   const patientId = input.patientId?.trim();
   const correlationId = input.correlationId?.trim() || randomUUID();

@@ -104,6 +104,7 @@ function sourceRx(overrides: Partial<Prescription> = {}): Prescription {
     patient_education: 'hydrate',
     clinical_notes: 'private',
     plan_custom_sections: [],
+    objective_custom_sections: [],
     sent_to_patient_at: '2026-09-09T10:20:00.000Z',
     attested_at: '2026-09-09T10:15:00.000Z',
     version: null,

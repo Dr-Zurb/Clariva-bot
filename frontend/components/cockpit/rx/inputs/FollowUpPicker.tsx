@@ -1,6 +1,7 @@
 "use client";
 
 import { useRxForm, type FollowUpUnit } from "@/components/cockpit/rx/RxFormContext";
+import { isFollowUpIntervalIncomplete } from "@/lib/cockpit/follow-up-format";
 import {
   RX_FIELD_INPUT_CLASS,
   RX_FIELD_LABEL_CLASS,
@@ -36,6 +37,7 @@ export function FollowUpPicker({
   const value = state.fields.followUpValue;
   const isAsNeeded = unit === "as_needed";
   const hasInterval = unit != null || value != null;
+  const incomplete = isFollowUpIntervalIncomplete(value, unit);
 
   const clearStructured = () => {
     setField("followUpValue", null);
@@ -106,6 +108,17 @@ export function FollowUpPicker({
           </button>
         ) : null}
       </div>
+      {incomplete ? (
+        <p
+          className="text-xs text-amber-700 dark:text-amber-400"
+          role="status"
+          data-testid="follow-up-incomplete"
+        >
+          {value != null
+            ? "Choose days, weeks or months. The follow-up is saved once both are set."
+            : "Add a number. The follow-up is saved once both are set."}
+        </p>
+      ) : null}
       {!hideHint ? (
         <p className="text-xs text-muted-foreground">
           Leave blank if no follow-up needed. Use Notes below for extra instructions on the Rx.

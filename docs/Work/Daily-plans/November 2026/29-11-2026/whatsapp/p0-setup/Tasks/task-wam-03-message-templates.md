@@ -76,6 +76,8 @@ Write, approve, and submit the WhatsApp templates for every message Halo Aid sta
 
 ## 📝 Notes
 
+**1 Dec 2026.** The rows below were created on Meta's Test Messaging Account. The Axolem account showed 0 templates. Approvals on the test account do not apply to the Axolem number. Create the same templates again while the account switch says Axolem.
+
 **Template register**
 
 | Template | Language | Category | Status | Date |
@@ -86,11 +88,13 @@ Write, approve, and submit the WhatsApp templates for every message Halo Aid sta
 | `visit_reminder` | en, hi | Utility | In review. | 30 Nov 2026 |
 | `visit_checkin` | en, hi | Utility | In review. | 30 Nov 2026 |
 | `visit_starting` | en, hi | Utility | In review. | 30 Nov 2026 |
-| `rx_ready_pdf` | en, hi | Utility | In review. Header is the dummy PDF. The app will not send the file until counsel clears `WHATSAPP_RX_PDF_COUNSEL_CLEARED`. | 30 Nov 2026 |
+| `rx_ready_pdf` | en, hi | Utility | In review. Header is the dummy PDF. The owner accepted the file on 30 Nov 2026. The app still will not send it until Meta approves this template and the owner turns the mode on. | 30 Nov 2026 |
 | `rx_ready_link` | — | Utility | Skipped. Owner chose the file on 30 Nov 2026. Submit this only if Meta rejects the PDF. | |
-| `login_code` | — | Authentication | Not submitted. Meta fixes this wording. It is not a Utility template. | |
+| `login_code` | en | Authentication | **Blocked by Meta, 2 Dec 2026.** WhatsApp Manager and the Graph API both refuse to create it: code 10, subcode 2388185, "does not have permission to create message template". Utility templates on the same account work. The account review is APPROVED and the health check is clear. The number is at TIER_250 with no sends yet. Unconfirmed reports link this block to a missing payment method or to new accounts with no sending history. The payment cause is not ruled out. The account has ₹100 of prepaid funds, topped up by UPI on 29 Nov, but its summary says "No payment method found". On 2 Dec 2026 the owner tried an ICICI credit card and an HDFC debit card, in both INR and USD. Meta refused both ("India credit cards are currently not supported"). UPI on this messaging account only tops up the prepaid balance and does not save as a method. For an Indian messaging account, prepaid funds look like the only billing Meta offers, so this setup is already as complete as it can be. **Parked.** Retry `login_code` after visit messages have built some sending history. Replay codes stay on Twilio SMS. Replay codes stay on Twilio SMS until it clears. Payload to resubmit: `en`, copy-code button, security recommendation, 5-minute expiry, `message_send_ttl_seconds` 300. | |
 
-Button host for every URL is `https://axolem.com/{{1}}`. The variable is the path and query, for example `my-visit?token=demo`. Owner set the brand to Axolem on 29 Nov 2026. `https://axolem.com/my-visit` already answers. Local `APP_BASE_URL` is the Tailscale dev host and must not be saved into a template. The number's verified name on 29 Nov 2026 is `kivshop`. Patients see that name in the chat header until it is changed to Axolem.
+On 2 Dec 2026 the Graph API listed all 13 utility templates as APPROVED. The rows above still say "In review" because they were written on 30 Nov. `visit_checkin_hindi` and `visit_booked_hindi` also carry an `en` language entry. The owner should confirm whether that entry was meant to exist.
+
+Button host for every URL is `https://axolem.com/{{1}}`. The variable is the path and query, for example `my-visit?token=demo`. Owner set the brand to Axolem on 29 Nov 2026. `https://axolem.com/my-visit` already answers. Local `APP_BASE_URL` is the Tailscale dev host and must not be saved into a template. The number's verified name on 29 Nov 2026 was `kivshop`. The owner says the chat header change was done on 30 Nov 2026.
 
 ---
 

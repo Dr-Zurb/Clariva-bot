@@ -14,12 +14,14 @@
 
 import { getOpenAIClient, getOpenAIComplaintParseConfig } from '../config/openai';
 import { getSupabaseAdminClient } from '../config/database';
+import { env } from '../config/env';
 import { logger } from '../config/logger';
 import { logAIClassification } from '../utils/audit-logger';
 import { isStaffRole } from '../auth/staff-roles';
 import { redactPhiForAI } from './ai-service';
 import { findSessionById } from './consultation-session-service';
 import {
+  ConflictError,
   ForbiddenError,
   InternalError,
   NotFoundError,
@@ -383,6 +385,14 @@ export async function extractVisitNarrative(
   deps: ExtractVisitNarrativeDeps = {},
 ): Promise<TranscriptExtractResult> {
   assertVisitNarrativeActorIsDoctor(input.actorRole);
+
+  // browser-recording bvr-05 (BO-6): with transcription off there is no
+  // new transcript to draft from. Refuse before any read or AI call.
+  if (!env.VOICE_TRANSCRIPTION_ENABLED) {
+    throw new ConflictError('Drafting from a transcript is not available.', {
+      code: 'TRANSCRIPTION_OFF',
+    });
+  }
 
   const loadSession = deps.loadSession ?? defaultLoadSession;
   const loadTranscripts = deps.loadTranscripts ?? defaultLoadTranscripts;

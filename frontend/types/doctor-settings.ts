@@ -18,6 +18,17 @@ import type { DoctorInvestigationCustomOrder } from "@/lib/cockpit/investigation
 /** OPD scheduling: fixed slots vs token queue (migration 028). */
 export type OpdMode = "slot" | "queue";
 
+/** prescribe-pad: the two ways to write a visit. Server default `soap`. */
+export type VisitWritingMode = "soap" | "prescribe";
+
+/**
+ * prescribe-pad: a tab-qualified section name, `${tab}:${sectionId}`, e.g.
+ * `objective:vitals` or `subjective:custom_block:<uuid>`. Same form as the
+ * placement key (`placementKey` in `components/cockpit/rx/placement`).
+ */
+export type PrescribeSectionName =
+  `${"subjective" | "objective" | "assessment" | "plan"}:${string}`;
+
 /** DL-9: day-of-week keys for mode_schedule.weekly_overrides (doctor TZ). */
 export type ModeScheduleWeekday =
   | "mon"
@@ -246,6 +257,19 @@ export interface DoctorSettings {
    */
   assessment_section_hidden?: AssessmentSectionId[];
   /**
+   * prescribe-pad (migration 297): how the doctor writes visits. `soap` = the
+   * four SOAP tabs; `prescribe` = the single Prescribe page. Absent = `soap`.
+   */
+  visit_writing_mode?: VisitWritingMode;
+  /**
+   * prescribe-pad: Prescribe page section order, as tab-qualified names
+   * (`plan:medications`). Empty/absent = canonical default. Independent of
+   * the SOAP tab orders.
+   */
+  prescribe_section_order?: PrescribeSectionName[];
+  /** prescribe-pad: Prescribe page hidden sections (tab-qualified names). */
+  prescribe_section_hidden?: PrescribeSectionName[];
+  /**
    * assessment-plan-custom-sections: per-doctor default custom Assessment
    * sections. Seeds fresh visits; empty/absent = none.
    */
@@ -427,6 +451,12 @@ export type PatchDoctorSettingsPayload = Partial<{
   assessment_section_collapsed?: Record<string, boolean>;
   /** assessment chrome: replace per-doctor hidden Assessment-tab section set. */
   assessment_section_hidden?: AssessmentSectionId[];
+  /** prescribe-pad: switch between the Prescribe page and the SOAP tabs. */
+  visit_writing_mode?: VisitWritingMode;
+  /** prescribe-pad: replace the Prescribe page section order. */
+  prescribe_section_order?: PrescribeSectionName[];
+  /** prescribe-pad: replace the Prescribe page hidden sections. */
+  prescribe_section_hidden?: PrescribeSectionName[];
   /** assessment-plan-custom-sections: replace per-doctor default custom Assessment sections. */
   assessment_custom_sections?: CustomSubsection[];
   /** assessment-plan-custom-sections: replace per-doctor default custom Plan sections. */

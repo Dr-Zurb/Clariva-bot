@@ -49,13 +49,16 @@ export function CockpitContextRow({
 
   return (
     <div
-      className="flex min-h-0 w-full items-center gap-2 px-4 py-1"
+      className="flex min-h-0 w-full flex-wrap items-center gap-x-2 gap-y-1 px-4 py-1"
       data-testid="cockpit-context-row"
       role="region"
       aria-label="Patient context"
     >
       <CockpitVitalsStrip variant="inline" />
-      <div className="ml-auto min-w-0 overflow-hidden">
+      {/* prescribe-pad pad-13: on a narrow screen the ribbon wraps under the
+          vitals instead of being cut off, so Safety, Past visits and
+          Messages stay visible and tappable. */}
+      <div className="ml-auto min-w-0 max-w-full">
         <PatientRibbon appointment={appointment} token={token} compact />
       </div>
     </div>

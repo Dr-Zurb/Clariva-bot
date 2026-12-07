@@ -27,10 +27,10 @@
 
 | ID | Decision | Since |
 |---|---|---|
-| **REG-1** | The launch product is doctors' social media (Social board, Halo Sense coach). Clinical AI is a separate track and never blocks the launch. | 26 Nov 2026 |
+| **REG-1** | The launch product is doctors' social media (Social board, AxoAid coach). Clinical AI is a separate track and never blocks the launch. | 26 Nov 2026 |
 | **REG-2** | No unlicensed decision support. A feature that informs or drives clinical management ships only after CDSCO registration (Class A) or licence (Class B, C, D). | 26 Nov 2026 |
 | **REG-3** | The trigger does not matter; the answer does. A patient-specific diagnosis, treatment, dose, interaction, or next-test answer is decision support, whether pushed or asked for. | 26 Nov 2026 |
-| **REG-4** | Until licensed, Halo Sense in the clinical record is a record assistant, scribe, writer, and doer. A clinical question about the patient gets the facts from the record with links, says the decision is the doctor's, and offers a doctor-chosen action. It names no diagnosis or dose of its own. | 26 Nov 2026 |
+| **REG-4** | Until licensed, AxoAid in the clinical record is a record assistant, scribe, writer, and doer. A clinical question about the patient gets the facts from the record with links, says the decision is the doctor's, and offers a doctor-chosen action. It names no diagnosis or dose of its own. | 26 Nov 2026 |
 | **REG-5** | Decision support is built as a separate module with its own intended-use statement, so the rest of the product stays outside device rules (guidance §5.0 note iv). | 26 Nov 2026 |
 | **REG-6** | No clinical-AI claim anywhere (website, social posts, app copy, sales decks, starter prompts) until that feature is registered or licensed. CDSCO reads intended use from labelling, websites, and promotional material (guidance §7.0). | 26 Nov 2026 |
 | **REG-7** | A registered or licensed module is under change control. A model or algorithm change follows the algorithm change protocol and, where major, needs prior approval (MDR Rule 26(iii)). Features outside device rules keep "the model is a setting." | 26 Nov 2026 |
@@ -107,11 +107,11 @@ Every feature that touches patient data, classed by its function. **Bold** verdi
 
 | Feature | Function | Verdict | Note |
 |---|---|---|---|
-| Social board, Halo Sense coach, titles, hook and caption drafts | Doctor's marketing | Not a medical device | Advertising rules for doctors apply instead (§10) |
-| Halo Sense app help | Help using the app | Not a device | — |
+| Social board, AxoAid coach, titles, hook and caption drafts | Doctor's marketing | Not a medical device | Advertising rules for doctors apply instead (§10) |
+| AxoAid app help | Help using the app | Not a device | — |
 | Booking, scheduling, billing, payments | HIS admin | Not a device (§5.2) | — |
 | Instagram receptionist bot | Scheduling and communication | Not a device | Must stay administrative (REG-11) |
-| Video and voice consults, consult transcripts | Communication, storage | Not a device (§5.2) | — |
+| Video and voice consults, consult transcripts | Communication, storage | Not a device (§5.2) | *6 Dec 2026:* consult transcripts are off and no consult audio goes to an AI provider (browser-recording BR-2). Consult voice kept by the doctor's choice, with the patient's yes, is built and off until launch; it is storage, not analysis |
 | Chart entry parsers (complaint, medicine, diagnosis, investigation text into fields) | Convert and format what the doctor typed | Not a device | Must not add anything the doctor did not write. **Privacy gap:** only emails and phones are removed before OpenAI; a dictated name reaches the model. Fix: `cai-46` |
 | Describe-visit bar (`VisitDescribeBar.tsx`): typed or dictated prose into complaints, vitals, diagnoses as written, medicines, tests | Documentation of what the doctor said | Not a device | AI groups wait for accept. **Privacy gap:** dictation uses the browser engine, which in Chrome sends audio to Google. Interim `cai-47`, fix `cai-48` |
 | ICD proposal for the doctor's typed diagnosis (`DiagnosisAiProposal.tsx`) | Codes the doctor's own diagnosis | Not a device | Confirm-to-apply. Never suggests a diagnosis |
@@ -127,9 +127,9 @@ Every feature that touches patient data, classed by its function. **Bold** verdi
 
 | Feature | Function | Verdict | Route |
 |---|---|---|---|
-| Scribe: notes from what was said | Store documented observations | Not a device | Write down only what was said. Anything inferred is a marked suggestion |
+| Scribe: notes from what was said | Store documented observations | Not a device | Write down only what was said. Anything inferred is a marked suggestion. *6 Dec 2026:* notes drafted from a consult recording are dropped (browser-recording BR-2). A live scribe is parked until after launch; it would send consult audio to a provider, so §6 applies again before it ships |
 | Prescription filled from the doctor's own words | Documentation | Not a device | The doctor presses Done |
-| Halo Sense agent in the record: the doctor chats, the agent proposes edits to the structured fields | Documentation on the doctor's instruction | Not a device | Every value traces to the doctor's message, the record, an accepted document, or the doctor's own template or favourite, checked on the server. Nothing applies until the doctor accepts. Clinical questions get the facts-only reply (REG-4). The model sorts the turn. The router is a second opinion. When they disagree about a clinical question, clinical wins. The server checks the words and the change values before anything reaches the doctor. Phase `p1-agent` (`cai-52`…`57`), phase `p2-conversation` (`cai-63`…`cai-70`) |
+| AxoAid agent in the record: the doctor chats, the agent proposes edits to the structured fields | Documentation on the doctor's instruction | Not a device | Every value traces to the doctor's message, the record, an accepted document, or the doctor's own template or favourite, checked on the server. Nothing applies until the doctor accepts. Clinical questions get the facts-only reply (REG-4). The model sorts the turn. The router is a second opinion. When they disagree about a clinical question, clinical wins. The server checks the words and the change values before anything reaches the doctor. Phase `p1-agent` (`cai-52`…`57`), phase `p2-conversation` (`cai-63`…`cai-70`) |
 | Record reader: old prescriptions, lab reports | Convert, format | Not a device | Values as written, with the lab's own flags only |
 | Ask the record ("last HbA1c?") | Simple search | Not a device | Answers link to the source |
 | Trends and timeline from stored data | Display | Not a device | No interpretation |
@@ -150,11 +150,11 @@ Every feature that touches patient data, classed by its function. **Bold** verdi
 Any feature that reads patient data follows these. They come from §1 and §3.
 
 1. **Classify before you build.** Every new clinical AI feature gets a row in §4 with its function and verdict, in the same change that adds it.
-2. **Route clinical questions.** In the clinical record, Halo Sense sorts each question: look up, document, write, or a clinical question about the patient. Clinical questions get the REG-4 reply until a licensed module exists. The model sorts the turn. The router is a second opinion. When they disagree about a clinical question, clinical wins. The server checks the words and the change values before anything reaches the doctor.
+2. **Route clinical questions.** In the clinical record, AxoAid sorts each question: look up, document, write, or a clinical question about the patient. Clinical questions get the REG-4 reply until a licensed module exists. The model sorts the turn. The router is a second opinion. When they disagree about a clinical question, clinical wins. The server checks the words and the change values before anything reaches the doctor.
 3. **Suggestions are pending until the doctor accepts.** Every AI output is marked, and the doctor accepts, edits, or rejects it item by item. Nothing saves itself. Nothing reaches the patient or the prescription before the doctor finalises.
 4. **Show the source.** Each suggestion links to the transcript moment, the document page, or the guideline.
 5. **Audit acceptance as metadata.** Which field, accepted or edited or rejected, which model, which feature. Never the words.
-6. **The model gets clinical content, not identity.** Names, contact details, IDs, and exact dates are masked first (the Halo Sense mask). This is one of DPDP Rule 6(1)(a)'s "masking" safeguards.
+6. **The model gets clinical content, not identity.** Names, contact details, IDs, and exact dates are masked first (the AxoAid mask). This is one of DPDP Rule 6(1)(a)'s "masking" safeguards.
 7. **Keep the device module separate.** Its own code path, intended-use statement, change log, and model pin (REG-5, REG-7).
 8. **No clinical claims in copy.** This includes starter prompts and empty states. "Adjust dosage" on a button is a claim (REG-6).
 9. **Count clinical questions as demand.** Record the type of question asked, never the words. It sizes the licensed module and is evidence for the consultant.
@@ -167,7 +167,7 @@ Any feature that reads patient data follows these. They come from §1 and §3.
 
 | Duty | Source | What we do | Status |
 |---|---|---|---|
-| Itemised notice and specified purpose | DPDP Rule 3 | The patient notice names each data item (consult audio, notes, reports) and each purpose (AI drafting of the doctor's notes, by which provider) | Before scribe ships. Doctors use our in-product consent flow |
+| Itemised notice and specified purpose | DPDP Rule 3 | The patient notice names each data item (consult audio, notes, reports) and each purpose (AI drafting of the doctor's notes, by which provider) | Before scribe ships. Doctors use our in-product consent flow. *6 Dec 2026:* no consult audio goes to an AI provider today (BR-2); the clinical AI notice still names it until its next version (`bvr-19`) |
 | Security safeguards | DPDP Rule 6 | Encryption, masking (the mask), access control (RLS), access logs, backups, processor contracts | Mostly in place. Access logs kept **one year** (Rule 6(1)(e)) |
 | Breach intimation | DPDP Rule 7 | Each affected person "without delay". The Board "within seventy-two hours" | Runbook needed |
 | Cyber incident report | CERT-In (ii) | Report "within 6 hours of noticing" | Runbook needed. Applies now |
@@ -248,7 +248,7 @@ The launch helps doctors post on Instagram. The relevant rules are about what do
 - ASCI healthcare advertising guidelines.
 - Meta's health-advertising policies.
 
-What already holds: Halo Sense never writes cure, guarantee, 100 percent, best or number one, before-and-after promises, testimonials, fear lines, or prices (the never list, `backend/src/services/liora/skills/never.ts`), plus each doctor's own "will not claim" list. Medical statements in drafts are marked **Check this**.
+What already holds: AxoAid never writes cure, guarantee, 100 percent, best or number one, before-and-after promises, testimonials, fear lines, or prices (the never list, `backend/src/services/liora/skills/never.ts`), plus each doctor's own "will not claim" list. Medical statements in drafts are marked **Check this**.
 
 Also before marketing: a trademark check on "Halo". HealthPlix's AI assistant is reportedly named HALO.
 
@@ -317,9 +317,10 @@ Also before marketing: a trademark check on "Halo". HealthPlix's AI assistant is
 | 2026-11-26 | §4 register corrected from the code: describe-visit dictation, ICD proposal, complaint refine, trends and growth charts, templates added; lab PDF reading is on; two privacy gaps recorded (`cai-46`, `cai-47`); patient-language features added. | Founder, with Claude |
 | 2026-11-26 | §5 rules 10–11 added: regulated modules are built now in staging only, locked out of production in code, with no demos before the test licence. | Founder, with Claude |
 | 2026-11-26 | Director's decision: no unlicensed decision support. Shipping it before registration and relying on "others do it too" was considered and rejected. Reason: trained doctors use AI occasionally for unfamiliar cases; the product's value is the platform and the hassle it removes, so the feature does not justify the risk. REG-2 stands. | Founder (director) |
-| 2026-11-26 | §4: the Halo Sense agent in the record added as documentation on the doctor's instruction. The owner made it the first clinical AI phase and parked the rest of the roadmap for review (`Product plans/clinical-ai/more-features.md`). | Founder, with Claude |
+| 2026-11-26 | §4: the AxoAid agent in the record added as documentation on the doctor's instruction. The owner made it the first clinical AI phase and parked the rest of the roadmap for review (`Product plans/clinical-ai/more-features.md`). | Founder, with Claude |
 | 2026-11-28 | REG-10 clarified. Halo Aid does not train on patient data. Provider zero data retention is not confirmed, and abuse logs may be kept. The privacy policy says the same. | Founder |
 | 2026-11-28 | §4 agent row and §5 rule 2: the model sorts the turn, the router is a second opinion, clinical wins when they disagree, and the server checks the words and the change values before the doctor sees them. Owner approved the sentence on 28 Nov 2026. | Founder |
+| 2026-12-06 | §4 and §6: consult transcripts and notes drafted from consult audio are off, and no consult audio goes to an AI provider (browser-recording BR-2, `bvr-05`). Consult voice saved in the doctor's browser, kept by the doctor's choice with the patient's yes, is built and off until launch. Storage and replay only, so not a device. | Owner decision, recorded by `bvr-19` |
 
 **Review this document** when a new feature reads patient data, when CDSCO, DPDP, or NMC rules change, before any marketing copy mentions AI and patients, and at least every quarter.
 

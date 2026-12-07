@@ -15,6 +15,7 @@ import { useRxForm } from "@/components/cockpit/rx/RxFormContext";
 import { useRxSectionLock } from "@/components/cockpit/rx/useRxLock";
 import { trackCockpitV2RHistoryLanded } from "@/lib/patient-profile/telemetry";
 import { parseExam } from "@/lib/cockpit/exam-findings";
+import { useTabSetSwapping } from "@/lib/patient-profile/v3/tab-set-swap";
 
 export interface ObjectivePaneProps {
   /** Production mount only — omitted in unit tests so telemetry does not fire. */
@@ -36,10 +37,15 @@ export default function ObjectivePane({
   // synchronous first render is what made adding Objective feel laggy vs the
   // lighter SOAP tabs. Paint the pane frame + a skeleton immediately, then mount
   // the real content on the next animation frame (after the add has painted).
-  const [contentReady, setContentReady] = useState(false);
+  // Not when the `Rx pad | SOAP` switch swaps the whole tab set: that render
+  // already runs off the click, and the placeholder only flashed (prescribe-pad).
+  const tabSetSwapping = useTabSetSwapping();
+  const [contentReady, setContentReady] = useState(() => tabSetSwapping);
   useEffect(() => {
+    if (contentReady) return;
     const raf = requestAnimationFrame(() => setContentReady(true));
     return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only deferral
   }, []);
 
   useEffect(() => {

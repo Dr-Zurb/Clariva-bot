@@ -36,6 +36,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import PrescriptionForm from "@/components/consultation/PrescriptionForm";
+import type { PlanSectionId } from "@/lib/cockpit/plan-section-order";
 import { RxSectionNav } from "./RxSectionNav";
 import {
   PreviousRxSideSheetAnchor,
@@ -115,6 +116,11 @@ export interface RxWorkspaceProps {
   photoLifted?: boolean;
   /** cnc-01: see RxPaneProps.cockpitMode. */
   cockpitMode?: boolean;
+  /**
+   * prescribe-pad (pad-04): Plan sections placed on the Prescribe page
+   * (FRONTEND_RECIPES F8). Forwarded to `<PlanSection placedSectionIds>`.
+   */
+  planPlacedSectionIds?: readonly PlanSectionId[];
 }
 
 // ---------------------------------------------------------------------------
@@ -138,6 +144,7 @@ export default function RxWorkspace({
   entryModeLifted = false,
   photoLifted = false,
   cockpitMode = false,
+  planPlacedSectionIds,
 }: RxWorkspaceProps) {
   // `onCollapse` is currently unused — the cockpit's column header owns
   // the collapse chevron after the inner-header-strip removal. Kept on
@@ -269,6 +276,7 @@ export default function RxWorkspace({
             safetyLifted={safetyLifted}
             subjectiveLifted={subjectiveLifted}
             objectiveLifted={objectiveLifted}
+            planPlacedSectionIds={planPlacedSectionIds}
             entryModeLifted={entryModeLifted}
             photoLifted={photoLifted}
             cockpitState={state}

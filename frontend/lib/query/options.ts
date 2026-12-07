@@ -1,4 +1,5 @@
 import {
+  getAppointmentMessages,
   getAppointments,
   getDashboardCounts,
   getDoctorOpdQueueSession,
@@ -24,6 +25,15 @@ import { POLL_INTERVAL, pollingOptions } from "@/lib/query/polling";
 import { STALE } from "@/lib/query/stale";
 
 const VITALS_FETCH_LIMIT = 500;
+
+/** Patient-message statuses for one visit (wam-15). Status only, no text. */
+export function appointmentMessagesQueryOptions(token: string, appointmentId: string) {
+  return {
+    queryKey: queryKeys.consult(appointmentId).messages(),
+    queryFn: () => getAppointmentMessages(appointmentId, token),
+    staleTime: STALE.COUNTS,
+  } as const;
+}
 
 export function patientOverviewQueryOptions(token: string, patientId: string) {
   return {

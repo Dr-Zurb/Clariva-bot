@@ -181,3 +181,28 @@ describe("templateMatchesSearch", () => {
     ).toBe(true);
   });
 });
+
+describe("visit_full (prescribe-pad, Rx pad whole-visit templates)", () => {
+  it("lists the parts it carries and its medicines", () => {
+    const t = baseTemplate({
+      scope: "visit_full",
+      plan_json: { advice: "Plenty of fluids" },
+      medicines_json: [{ medicineName: "Dummy tab" } as DoctorRxTemplate["medicines_json"][number]],
+      assessment_json: { assessmentNote: "Dummy note" },
+    });
+    expect(templateHasScopedContent(t, "visit_full")).toBe(true);
+    expect(formatTemplateSummary(t, "visit_full")).toBe("Assessment · Plan · 1 medicine");
+  });
+
+  it("is empty when it carries no part", () => {
+    const t = baseTemplate({ scope: "visit_full" });
+    expect(templateHasScopedContent(t, "visit_full")).toBe(false);
+    expect(formatTemplateSummary(t, "visit_full")).toBe("Empty template");
+  });
+
+  it("is found by text in any part", () => {
+    const t = baseTemplate({ scope: "visit_full", plan_json: { advice: "Plenty of fluids" } });
+    expect(templateMatchesSearch(t, "visit_full", "fluids")).toBe(true);
+    expect(templateMatchesSearch(t, "visit_full", "zzz")).toBe(false);
+  });
+});

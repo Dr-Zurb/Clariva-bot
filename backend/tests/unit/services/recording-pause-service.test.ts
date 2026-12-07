@@ -12,10 +12,10 @@
  *   - Audit metadata JSONB shape (drift pin).
  */
 
-import { describe, expect, it, jest, beforeEach } from '@jest/globals';
+import { describe, expect, it, jest, beforeEach, afterEach } from '@jest/globals';
 
 jest.mock('../../../src/config/env', () => ({
-  env: { TWILIO_ACCOUNT_SID: 'AC_test', TWILIO_AUTH_TOKEN: 'tok_test' },
+  env: { RECORDING_MODE: 'twilio', TWILIO_ACCOUNT_SID: 'AC_test', TWILIO_AUTH_TOKEN: 'tok_test' },
 }));
 
 jest.mock('../../../src/config/logger', () => ({
@@ -660,7 +660,7 @@ describe('getCurrentRecordingState', () => {
       client as unknown as ReturnType<typeof database.getSupabaseAdminClient>
     );
     const state = await getCurrentRecordingState('sess-1');
-    expect(state).toEqual({ sessionId: 'sess-1', paused: false });
+    expect(state).toEqual({ sessionId: 'sess-1', paused: false, recordingMode: 'twilio' });
   });
 
   it('returns paused=true when latest is recording_paused + completed', async () => {
@@ -1507,5 +1507,126 @@ describe('rec-17 · resolveRecordingCaller', () => {
     await expect(resolveRecordingCaller('sess-1', 'forged.token')).rejects.toThrow(
       /Invalid or expired token/
     );
+  });
+});
+
+// ===========================================================================
+// browser-recording bvr-12: pause in browser mode
+// ===========================================================================
+
+describe('browser mode (bvr-12)', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const mutableEnv = (require('../../../src/config/env') as { env: { RECORDING_MODE: string } }).env;
+  beforeEach(() => {
+    mutableEnv.RECORDING_MODE = 'browser';
+  });
+  afterEach(() => {
+    mutableEnv.RECORDING_MODE = 'twilio';
+  });
+
+  function useDb(latestRow: AuditMockInit['latestRow'] = null) {
+    const mock = buildAdminMock({ latestRow });
+    mockedDb.getSupabaseAdminClient.mockReturnValue(
+      mock.client as unknown as ReturnType<typeof database.getSupabaseAdminClient>,
+    );
+    return mock;
+  }
+
+  it('pause writes the same attempted and completed rows, with no Twilio call (§1.1)', async () => {
+    mockedSessionSvc.findSessionById.mockResolvedValue(makeSession({ providerSessionId: null } as never));
+    const { insertedRows } = useDb(null);
+    await pauseRecording({ sessionId: 'sess-1', doctorId: 'doc-1', reasonCode: 'administrative', correlationId: 'c1' });
+    expect(mockedTwilio.getIncludedRecordingKinds).not.toHaveBeenCalled();
+    expect(mockedTwilio.excludeAllParticipantsFromRecording).not.toHaveBeenCalled();
+    expect(insertedRows.map((r) => (r.metadata as { status: string }).status)).toEqual(['attempted', 'completed']);
+    expect(insertedRows[1]).toMatchObject({
+      action: 'recording_paused',
+      action_by: 'doc-1',
+      action_by_role: 'doctor',
+      pause_reason_code: 'administrative',
+      auto_resume_extensions_used: 0,
+      metadata: { capture: 'browser', kind: 'audio', paused_kinds: ['audio'], status: 'completed' },
+    });
+    expect(insertedRows[1].auto_resume_at).toEqual(expect.any(String));
+    expect((insertedRows[1].metadata as Record<string, unknown>).twilio_sid).toBeUndefined();
+    expect(mockedMessageSvc.emitSystemMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'recording_paused', body: 'Doctor paused recording at 14:30.' }),
+    );
+  });
+
+  it('resume and auto-resume write their rows with no Twilio call (§1.1, §2.3)', async () => {
+    mockedSessionSvc.findSessionById.mockResolvedValue(makeSession());
+    const open = {
+      id: 'row-open',
+      action: 'recording_paused' as const,
+      reason: 'administrative',
+      pause_reason_code: 'administrative',
+      pause_closed_as: null,
+      action_by: 'doc-1',
+      action_by_role: 'doctor' as const,
+      metadata: { status: 'completed' as const, kind: 'audio' as const, paused_kinds: ['audio' as const] },
+      created_at: '2026-12-06T10:00:00.000Z',
+    };
+    const manual = useDb(open);
+    await resumeRecording({ sessionId: 'sess-1', doctorId: 'doc-1', correlationId: 'c2' });
+    expect(mockedTwilio.includeAllParticipantsInRecording).not.toHaveBeenCalled();
+    expect(manual.insertedRows.map((r) => (r.metadata as { status: string }).status)).toEqual(['attempted', 'completed']);
+    expect(manual.insertedRows[1].metadata).toMatchObject({ capture: 'browser', restored_kinds: ['audio'] });
+
+    const auto = useDb(open);
+    await resumeRecordingAsSystem({ sessionId: 'sess-1', correlationId: 'c3' });
+    expect(auto.insertedRows[1]).toMatchObject({ action: 'recording_resumed', action_by_role: 'system' });
+    expect(mockedTwilio.includeAllParticipantsInRecording).not.toHaveBeenCalled();
+  });
+
+  it('extend works in browser mode', async () => {
+    mockedSessionSvc.findSessionById.mockResolvedValue(makeSession());
+    const { updatedRows } = useDb({
+      id: 'row-open',
+      action: 'recording_paused',
+      reason: 'administrative',
+      pause_reason_code: 'administrative',
+      pause_closed_as: null,
+      auto_resume_extensions_used: 0,
+      action_by: 'doc-1',
+      action_by_role: 'doctor',
+      metadata: { status: 'completed', kind: 'audio', paused_kinds: ['audio'] },
+      created_at: '2026-12-06T10:00:00.000Z',
+    });
+    await expect(
+      extendRecordingPause({ sessionId: 'sess-1', doctorId: 'doc-1', correlationId: 'c4' }),
+    ).resolves.toMatchObject({ autoResumeExtensionsUsed: 1 });
+    expect(updatedRows[0]).toMatchObject({ auto_resume_extensions_used: 1 });
+  });
+
+  it('the state endpoint reads the open pause from the ledger (§1.2)', async () => {
+    useDb({
+      action: 'recording_paused',
+      reason: 'patient_request',
+      pause_reason_code: 'patient_request',
+      pause_closed_as: null,
+      action_by: 'sess-1',
+      action_by_role: 'patient',
+      metadata: { status: 'completed', kind: 'audio', paused_kinds: ['audio'] },
+      created_at: '2026-12-06T10:00:00.000Z',
+    });
+    await expect(getCurrentRecordingState('sess-1')).resolves.toMatchObject({
+      paused: true,
+      pausedByRole: 'patient',
+      pausedAt: new Date('2026-12-06T10:00:00.000Z'),
+      recordingMode: 'browser',
+    });
+  });
+
+  it('still refuses everything when recording is off', async () => {
+    mutableEnv.RECORDING_MODE = 'off';
+    await expect(
+      pauseRecording({ sessionId: 'sess-1', doctorId: 'doc-1', reasonCode: 'administrative', correlationId: 'c1' }),
+    ).rejects.toMatchObject({ statusCode: 409 });
+    await expect(getCurrentRecordingState('sess-1')).resolves.toEqual({
+      sessionId: 'sess-1',
+      paused: false,
+      recordingMode: 'off',
+    });
   });
 });

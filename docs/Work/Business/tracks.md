@@ -21,7 +21,7 @@ The single place I look when planning a week. If a thread isn't here, it doesn't
 | L6 | Udyam / MSME registration | `WAITING` | Redo Udyam after the company current account exists |
 | L7 | DPIIT Startup India recognition | `NEXT` | Apply after Udyam — needed for the cheaper TM fee |
 | L8 | IP assignment from founders | `NEXT` | Print, sign two sets, scan the PDF |
-| L9 | DPDP Act + health-data posture | `NEXT` | Counsel sitting: attestation vs AI-on-transcript (blocks Phase 2) |
+| L9 | DPDP Act + health-data posture | `NEXT` | Lawyer: voice-recording questions 1, 3, 4, 9 and 10 (`bvr-01`, `bvr-18`). The owner answered the first eight on 6 Dec. Look up the storage region |
 | L10 | Meta platform-action clause | `NEXT` | Send the L10 draft below to ⟨attorney⟩ — briefing points only; counsel writes the clause |
 | M1 | Meta — data deletion callback | `ACTIVE` | Optional Send Request if this Facebook account ever connected Halo Aid |
 | M2 | Meta — business verification | `PARKED` | Later: open WhatsApp “needs more information” |
@@ -32,8 +32,8 @@ The single place I look when planning a week. If a thread isn't here, it doesn't
 | P3 | Bot / messaging | `PARKED` | — |
 | P4 | Billing + usage metering | `PARKED` | — |
 | G1 | First paying clinic | `PARKED` | — |
-| G2 | Pricing | `NEXT` | Read the 3 Nov pricing note and pick the sheet. The site is unchanged |
-| G3 | Cost-cut stack (Gate 1) | `ACTIVE` | Hook is off. Watch the next consult transcribe, and that the first play says the recording is being prepared |
+| G2 | Pricing | `NEXT` | Say the 4 Dec Creator price to one doctor and write down the answer. The site is unchanged |
+| G3 | Cost-cut stack (Gate 1) | `ACTIVE` | Replaced by browser-recording Phase 1: `bvr-04`…`07` switch Twilio recording and transcription off |
 | O1 | `capture/inbox.md` has gone feral | `NEXT` | Triage the 375 lines into `capture/features/` |
 | O2 | Cursor subscription (discount + cancel code) | `WAITING` | 30 Sep 2026: resubscribe at $118 on kivshophelpdesk@gmail.com |
 
@@ -150,7 +150,29 @@ Also for the same counsel sitting (30 Aug): **does the recording attestation cov
 
 Live URLs are in Meta app settings. Counsel pass (Grievance Officer, collection consent, breach plan) is later.
 
-**Next action:** at the counsel sitting, answer whether attestation may cover AI processing of transcript text (unblocks Phase 2 ship). Do not write the extraction route until that answer is yes.
+**6 Dec 2026:** the owner dropped transcripts and AI notes from consults, and chose voice recording made in the doctor's browser, kept only when the doctor ticks a box at the end. Plan: [`browser-recording/`](../Daily-plans/December%202026/06-12-2026/browser-recording/README.md), product plan [`v1.md`](../Product%20plans/browser-recording/v1.md). This makes the 30 Aug question about AI on the transcript moot, and replaces the mandatory-recording question (REC-D2). The five walk-in questions above still stand.
+
+**6 Dec 2026 — voice recording: eight questions and the owner's answers (`bvr-01`).** The design: voice is captured in the doctor's browser, held at most 24 hours, and kept only when the patient said yes and the doctor ticks a box. A kept recording is locked until retention ends. The owner answered the same day, taking the planner's recommendation on each. The planner is not a lawyer. Detail and sources: [`task-bvr-01-counsel-questions.md`](../Daily-plans/December%202026/06-12-2026/browser-recording/p0-decide/Tasks/task-bvr-01-counsel-questions.md).
+
+1. Is telling the patient enough, or must they agree? **The patient agrees with a tap before each consult.** For a child, a parent or guardian. *Lawyer to confirm.*
+2. Is voice deleted within 24 hours a record that had to be kept? **No. Deleting it is fine.**
+3. How long is a kept recording kept? **3 years for an adult, until age 21 for a child, no separate rule by speciality.** *Lawyer to confirm.*
+4. May the doctor be unable to delete it, and what of a patient's erasure request? **The doctor cannot delete. A patient's request deletes the voice and keeps the notes, unless there is a complaint or a claim. By hand, through the Grievance Officer.** *Lawyer to confirm.*
+5. Patient access? **90 days of self-serve listening, then on request through the clinic. The patient is told of each clinic replay.**
+6. Where is it stored? **In India if we can.** The region is still to be looked up.
+7. Other people in the call? **A guest sees a notice, and joining is their yes. The doctor tells anyone else in the room.**
+8. Gaps in a recording? **Shown in the record.**
+
+Withdrawn on 6 Dec 2026: the mandatory-recording question (REC-D2, `rec-12`), and the 30 Aug question about AI on the transcript. Transcripts and AI notes from consults are dropped.
+
+**6 Dec 2026 — two more questions for the same sitting (`bvr-18`, recorded in `bvr-01` 2.7):**
+
+9. **A child seen by any doctor.** The age-21 rule sits on the paediatrics policy row only, so a child seen by a general physician gets 3 years. Should until-21 apply to every child? If yes, a migration aligns the policy table before retention deletion is switched on.
+10. **A doctor's account deletion.** The owner chose to keep the patients' kept recordings until retention ends, as part of the medical record. `COMPLIANCE.md` §F says to delete everything with the doctor's account. Which is right, and who becomes the custodian? Not resolved; both texts stand until the lawyer answers.
+
+**6 Dec 2026 — documents (`bvr-19`).** `COMPLIANCE.md` has a "Consult voice recordings" section: built, off until launch, with these open questions. The shown legal texts still describe today's deployed server (Twilio recording, transcripts, Groq). Ready drafts for the Phase 1 deploy and for launch are in [`bvr-19-drafts-for-owner.md`](../Daily-plans/December%202026/06-12-2026/browser-recording/p3-replay/Tasks/bvr-19-drafts-for-owner.md); the version bumps and who is asked again are owner decisions listed there.
+
+**Next action:** take questions 1, 3, 4, 9 and 10 to a lawyer, in the same sitting as the walk-in questions above. Look up the Supabase project's region and write it here. Recording stays off for real doctors until the lawyer has answered.
 
 ### L10 · Meta platform-action clause — `NEXT`
 A clinic Instagram restriction is a platform decision, not a Halo Aid bug. The pilot / customer agreement does not yet say that. Before a 500k-follower clinic is live, counsel drafts the wording. These are briefing points only — do not paste them into the agreement as if they were a clause.
@@ -465,7 +487,9 @@ The product is closer to ready than the business is. One real clinic using this 
 **Next action:** — parked. Not naming clinics. Unpark when the account is open, the product is something a front desk can use daily, and L10 is done. Instagram Connect stays off after the 22 Oct healthcare rejection. The clinic bio carries the public page link.
 
 ### G2 · Pricing — `NEXT`
-**Next action:** read [`NOTE-2026-11-03-launch-repricing.md`](../../Reference/business/NOTE-2026-11-03-launch-repricing.md) and pick the sheet. The lean on 3 Nov was ₹999 with 30 teleconsults, then ₹29. The cap was picked twice (₹5,999, then ₹3,999) and then parked. The site still shows ₹999 / 20 / ₹49 / ₹12,499.
+*6 Dec 2026:* recording leaves the AI add-on. It is free and kept by the doctor's choice (browser-recording BR-11); transcripts and AI notes from a recording are not offered (BR-2). Dated note in the 4 Dec sheet.
+
+**Next action:** say the Creator price sentence in [`NOTE-2026-12-04-flat-plans-repricing.md`](../../Reference/business/NOTE-2026-12-04-flat-plans-repricing.md) to one doctor and write down the answer. Five answers before applying. The working sheet from 4 Dec is flat plans: Clinic ₹1,499 and Creator ₹2,499 a month, no charge per consult, add-ons sold inside the app. It replaces the 3 Nov lean (₹999 with 30 teleconsults, then ₹29, cap parked). The site still shows ₹999 / 20 / ₹49 / ₹12,499.
 
 ### G3 · Cost-cut stack (Gate 1) — `ACTIVE`
 Today's real cost is **₹36.46/consult**, not the ₹25.70 this doc used to carry. After the 31 Aug picks it is ₹6.55. Write-up: [`PRICING_MODEL_DECISIONS.md`](../../Reference/business/PRICING_MODEL_DECISIONS.md) § Cost inputs and the [cost-cut stack](/Users/abhisheksahil/.cursor/projects/Users-abhisheksahil-Desktop-Clariva-Bot/canvases/cost-cut-stack.canvas.tsx). `gpt-5.2` shuts down 11 Dec 2026.
@@ -497,6 +521,10 @@ One behaviour change to expect once the hook is off: the first press of play on 
 Steps 8 and 9 were wrongly bundled with 7. **9 does not need LiveKit** (transcode locally, push to R2, delete Twilio's copy) but does need a Cloudflare DPA since R2 would hold PHI. **8 is blocked on economics, not engineering**: LiveKit Ship has no BAA and Scale is $500/mo ≈ ₹47,750, which exceeds the entire monthly saving until roughly 1,600 consults/month.
 
 **Local proof — 2026-11-03.** A two-party video consult mixed two raw audio tracks and transcribed with `useRawTracks: true`. The hook still composed an mp4, so the ₹5.7 is still on. Video rooms now queue that transcript themselves when the last person leaves, and the local server polls the queue. Repo defaults stay off.
+
+**6 Dec 2026:** the owner chose to stop Twilio recording and transcription altogether. Phase 1 of [`browser-recording/`](../Daily-plans/December%202026/06-12-2026/browser-recording/README.md) (`bvr-04`…`07`) switches both off. Steps 5 to 7 here then apply to old recordings only. Start with `bvr-04` and `bvr-05`. The next action below is the earlier one, kept for the record.
+
+*6 Dec 2026 (`bvr-19`):* steps 5–7 (Groq and Deepgram transcripts, raw tracks, compose on demand) describe old recordings only. In code, transcription is off by default and Twilio records nothing; new consult voice is saved in the doctor's browser and never reaches a provider. The next action below predates that and waits on `bvr-07`.
 
 **Next action:** hook `haloaid-consult-audio` is off (3 Nov, after the raw-track consult and a green `P-Backend` deploy). Both flags stay `true`. Watch the next consult: transcript still lands, and the first press of play says the recording is being prepared. OTP parked.
 

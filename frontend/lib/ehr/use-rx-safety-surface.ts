@@ -14,9 +14,13 @@
  * share the same acknowledgement store and fetch results.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { QueryClientContext, hashKey } from "@tanstack/react-query";
 import { listPatientAllergies } from "@/lib/api";
+import type { PatientAllergiesQueryData } from "@/lib/query/options";
+import { queryKeys } from "@/lib/query/keys";
 import { checkDrugInteractions, type InteractionRow } from "@/lib/api/drug-interactions";
+import { loadDrugMasterCatalog } from "@/lib/drug-master-catalog";
 import { useRxForm } from "@/components/cockpit/rx/RxFormContext";
 import { usePrescriptionFormShell } from "@/components/cockpit/rx/PrescriptionFormShellContext";
 import { ackKeyForAllergyMatch } from "@/components/ehr/AllergyClashBanner";
@@ -107,15 +111,22 @@ export function useRxSafetySurface({
   const ddiDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const acknowledgements = useAcknowledgements();
 
+  // The shared allergy cache (the Allergies section, the patient strip and the
+  // send step read it). Optional: some surfaces mount without a query client.
+  const queryClient = useContext(QueryClientContext);
+
   useEffect(() => {
     if (!patientId) {
       setAllergies([]);
       return;
     }
     let cancelled = false;
+    const key = queryKeys.patient(patientId).allergies();
     listPatientAllergies(token, patientId)
       .then((res) => {
         if (cancelled) return;
+        // The shared cache, when it has the list, is at least as fresh.
+        if (queryClient?.getQueryData<PatientAllergiesQueryData | null>(key)) return;
         setAllergies(res.data.allergies ?? []);
       })
       .catch(() => {
@@ -124,7 +135,25 @@ export function useRxSafetySurface({
     return () => {
       cancelled = true;
     };
-  }, [token, patientId]);
+  }, [token, patientId, queryClient]);
+
+  // An allergy recorded during the visit must be checked against the medicines
+  // at once, not after a reload (prescribe-pad pad-15, gate 5.2; both modes).
+  // Follow the shared cache, which the Allergies section updates on every add,
+  // edit and removal.
+  useEffect(() => {
+    if (!queryClient || !patientId) return;
+    const key = queryKeys.patient(patientId).allergies();
+    const keyHash = hashKey(key);
+    const read = () => {
+      const data = queryClient.getQueryData<PatientAllergiesQueryData | null>(key);
+      if (data) setAllergies(data.allergies ?? []);
+    };
+    read();
+    return queryClient.getQueryCache().subscribe((event) => {
+      if (event.type === "updated" && event.query.queryHash === keyHash) read();
+    });
+  }, [queryClient, patientId]);
 
   const sortedDrugIds = useMemo(() => {
     const ids = medicines
@@ -132,6 +161,27 @@ export function useRxSafetySurface({
       .filter((id): id is string => id !== null && id !== "");
     return Array.from(new Set(ids)).sort();
   }, [medicines]);
+
+  // Medicines can be linked to the catalog without the doctor picking the drug
+  // in its own row (capture bar, a reopened draft, templates). Fill those
+  // catalog rows in, so interaction chips name the drugs and brand-name
+  // allergies still match.
+  useEffect(() => {
+    if (!token) return;
+    if (sortedDrugIds.every((id) => drugMasterIndex.has(id))) return;
+    let cancelled = false;
+    loadDrugMasterCatalog(token)
+      .then((rows) => {
+        if (cancelled) return;
+        setDrugMasterIndex((prev) => withCatalogRows(prev, rows, sortedDrugIds));
+      })
+      .catch(() => {
+        /* soft-fail — chips fall back to ids, as before */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, sortedDrugIds, drugMasterIndex]);
 
   useEffect(() => {
     if (ddiDebounceRef.current !== null) {
@@ -228,4 +278,24 @@ export function useRxSafetySurface({
     ddiCount,
     deskAllergyCount,
   };
+}
+
+/**
+ * Add the catalog rows for `ids` that `index` lacks. Returns the same map when
+ * nothing is added, so state does not change needlessly.
+ */
+export function withCatalogRows(
+  index: ReadonlyMap<string, DrugMasterRow>,
+  catalog: readonly DrugMasterRow[],
+  ids: readonly string[],
+): ReadonlyMap<string, DrugMasterRow> {
+  const missing = new Set(ids.filter((id) => !index.has(id)));
+  if (missing.size === 0) return index;
+  let next: Map<string, DrugMasterRow> | null = null;
+  for (const row of catalog) {
+    if (!missing.has(row.id)) continue;
+    next ??= new Map(index);
+    next.set(row.id, row);
+  }
+  return next ?? index;
 }

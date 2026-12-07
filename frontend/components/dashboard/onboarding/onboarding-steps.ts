@@ -153,11 +153,16 @@ function recordingAttestationStepView(accepted: boolean | undefined): ChecklistS
   };
 }
 
-/** Full go-live checklist: verify first, then attestation (skippable), then setup. */
+/**
+ * Full go-live checklist: verify first, then attestation (skippable), then
+ * setup. With `recordingOff` (browser-recording bvr-06) the attestation
+ * step is left out: consults are not recorded.
+ */
 export function buildGoLiveChecklist(
   onboarding: OnboardingStatus,
   verificationStatus: VerificationStatus | undefined,
   recordingAttested?: boolean,
+  recordingOff?: boolean,
 ): ChecklistStepView[] {
   const verify = verifyStepView(verificationStatus);
   const attestation = recordingAttestationStepView(recordingAttested);
@@ -176,15 +181,21 @@ export function buildGoLiveChecklist(
       optional,
     };
   });
-  return [verify, attestation, ...setup];
+  return recordingOff ? [verify, ...setup] : [verify, attestation, ...setup];
 }
 
 export function remainingGoLiveSteps(
   onboarding: OnboardingStatus,
   verificationStatus: VerificationStatus | undefined,
   recordingAttested?: boolean,
+  recordingOff?: boolean,
 ): ChecklistStepView[] {
-  return buildGoLiveChecklist(onboarding, verificationStatus, recordingAttested).filter(
+  return buildGoLiveChecklist(
+    onboarding,
+    verificationStatus,
+    recordingAttested,
+    recordingOff,
+  ).filter(
     (step) => !step.done && !step.optional,
   );
 }

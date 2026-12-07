@@ -53,6 +53,12 @@ jest.mock('../../../src/services/recording-track-service', () => ({
   getRecordingArtifactsForSession: jest.fn(),
 }));
 
+// browser-recording bvr-16: Twilio sessions have no browser voice capture record.
+jest.mock('../../../src/services/consult-voice/replay-store', () => ({
+  getVoiceReplayStore: () => ({ loadSource: async () => null }),
+  voiceObjectPathFor: () => null,
+  voiceSessionPrefix: (sessionId: string) => `consult-voice/${sessionId}/`,
+}));
 jest.mock('../../../src/services/regulatory-retention-service', () => ({
   resolveRetentionPolicy: jest.fn(),
 }));

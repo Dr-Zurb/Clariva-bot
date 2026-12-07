@@ -35,6 +35,7 @@ import { logger } from '../config/logger';
 import { InternalError } from '../utils/errors';
 import { videoSessionTwilioAdapter } from './video-session-twilio';
 import { enqueueVoiceTranscription } from './voice-transcription-service';
+import { isTwilioRecordingOn } from './recording-mode';
 import type {
   AdapterCreateResult,
   AdapterGetJoinTokenInput,
@@ -180,7 +181,12 @@ export const voiceSessionTwilioAdapter: ConsultationSessionAdapter = {
       );
     }
 
-    await applyAudioOnlyRecordingRules(created.providerSessionId, correlationId);
+    // browser-recording bvr-04: with recording off the room was created
+    // with recording explicitly off, so there is no rule to apply and
+    // nothing here can stop the call.
+    if (isTwilioRecordingOn()) {
+      await applyAudioOnlyRecordingRules(created.providerSessionId, correlationId);
+    }
 
     return created;
   },

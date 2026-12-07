@@ -2,6 +2,7 @@
 
 > **Product plan:** [`plan-visit-narrative.md`](../../../../Product%20plans/plan-visit-narrative.md)
 > All phases for this program live in this folder. Execute in order.
+> **6 Dec 2026:** Phase 2 (transcript amendment) is off, and transcripts are no longer made ([browser-recording plan](../../../../Product%20plans/browser-recording/v1.md), BR-2). Do not ship it.
 
 | Phase | Folder | Status | Batch plan | Execution order |
 |---|---|---|---|---|

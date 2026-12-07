@@ -1891,7 +1891,7 @@ export function SocialBoard({
       setSenseBusy(false);
       await placeIdeaCards(result.data.titles);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Halo Sense could not answer just now.");
+      setError(err instanceof Error ? err.message : "AxoAid could not answer just now.");
       setSenseBusy(false);
     }
   }
@@ -1906,11 +1906,11 @@ export function SocialBoard({
         titles: ideaAvoidTitles(cards, ideaStack),
       });
       const title = result.data.titles[0];
-      if (!title) throw new Error("Halo Sense could not answer just now.");
+      if (!title) throw new Error("AxoAid could not answer just now.");
       const updated = await updateSocialCard(token, id, { title });
       setCards((current) => current.map((item) => (item.id === id ? updated : item)));
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Halo Sense could not answer just now.");
+      setError(err instanceof Error ? err.message : "AxoAid could not answer just now.");
     } finally {
       setSenseBusy(false);
     }

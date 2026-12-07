@@ -61,6 +61,7 @@ jest.mock('../../../src/services/recording-erasure-service', () => ({
       eligibleNow: 0,
       heldBack: 0,
       twilioRevocationPrefixes: [],
+      voiceSessionIds: [],
       held: [],
       eligible: [],
       latestHeldUntil: null,
@@ -103,6 +104,12 @@ jest.mock('../../../src/config/email', () => ({
   sendEmail: jest.fn().mockReturnValue(Promise.resolve(true)),
 }));
 
+// bvr-18: erasure requests on kept voice. Its own tests are in
+// consult-voice/kept-voice.test.ts; here only the worker's use of it.
+jest.mock('../../../src/services/consult-voice/kept-voice', () => ({
+  raiseErasureRequest: jest.fn(),
+}));
+
 import {
   cancelAccountDeletion,
   enumerateArtifactPrefixes,
@@ -119,11 +126,13 @@ import * as scrubModule from '../../../src/services/account-deletion-pii-scrub';
 import * as igService from '../../../src/services/instagram-service';
 import * as erasure from '../../../src/services/recording-erasure-service';
 import { env } from '../../../src/config/env';
+import * as keptVoice from '../../../src/services/consult-voice/kept-voice';
 
 const mockedDb = database as jest.Mocked<typeof database>;
 const mockedScrub = scrubModule as jest.Mocked<typeof scrubModule>;
 const mockedIg = igService as jest.Mocked<typeof igService>;
 const mockedErasure = erasure as jest.Mocked<typeof erasure>;
+const mockedKeptVoice = keptVoice as jest.Mocked<typeof keptVoice>;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -135,6 +144,7 @@ beforeEach(() => {
       eligibleNow: 0,
       heldBack: 0,
       twilioRevocationPrefixes: [],
+      voiceSessionIds: [],
       held: [],
       eligible: [],
       latestHeldUntil: null,
@@ -596,6 +606,7 @@ describe('finalizeAccountDeletion', () => {
         eligibleNow: 1,
         heldBack: 0,
         twilioRevocationPrefixes: ['twilio-composition:CJaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'],
+        voiceSessionIds: [],
         held: [],
         eligible: [],
         latestHeldUntil: null,
@@ -642,6 +653,7 @@ describe('finalizeAccountDeletion', () => {
         eligibleNow: 1,
         heldBack: 0,
         twilioRevocationPrefixes: [],
+        voiceSessionIds: [],
         held: [],
         eligible: [],
         latestHeldUntil: null,
@@ -682,6 +694,7 @@ describe('finalizeAccountDeletion', () => {
         eligibleNow: 1,
         heldBack: 0,
         twilioRevocationPrefixes: [],
+        voiceSessionIds: [],
         held: [],
         eligible: [],
         latestHeldUntil: null,
@@ -763,5 +776,108 @@ describe('cancelAccountDeletion — rec-32 grace window', () => {
     });
     expect(mockedErasure.buildPatientErasurePlan).not.toHaveBeenCalled();
     expect(mockedErasure.applyPatientErasurePlan).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// bvr-18: kept browser voice at account deletion
+// ---------------------------------------------------------------------------
+
+describe('finalizeAccountDeletion — kept browser voice (bvr-18)', () => {
+  const pending = {
+    account_deletion_audit: {
+      filteredSingleResult: {
+        data: {
+          id: 'audit-1',
+          finalized_at: null,
+          cancelled_at: null,
+          grace_window_until: '2020-01-01T00:00:00.000Z',
+          requested_by: 'p-1',
+        },
+        error: null,
+      },
+      updateResult: { data: null, error: null },
+    },
+    signed_url_revocation: { upsertResult: { data: null, error: null } },
+    conversations: { filteredSingleResult: { data: null, error: null } },
+  };
+
+  function voicePlan() {
+    mockedErasure.buildPatientErasurePlan.mockReturnValue(
+      Promise.resolve({
+        enumerated: 0,
+        eligibleNow: 0,
+        heldBack: 0,
+        twilioRevocationPrefixes: [],
+        voiceSessionIds: ['s-v1', 's-v2'],
+        held: [],
+        eligible: [],
+        latestHeldUntil: null,
+      }),
+    );
+  }
+
+  it('§3.1 revokes the patient by the patient-scoped entry, before the requests; no per-consult entry that would lock out the doctor', async () => {
+    voicePlan();
+    const order: string[] = [];
+    mockedKeptVoice.raiseErasureRequest.mockImplementation(async () => {
+      order.push('request');
+      return 'raised';
+    });
+    const { client, calls } = buildAdminClient(pending);
+    const from = (client as unknown as { from: jest.Mock }).from;
+    const realFrom = from.getMockImplementation()!;
+    from.mockImplementation((...args: unknown[]) => {
+      if (args[0] === 'signed_url_revocation') order.push('revoke');
+      return realFrom(...args);
+    });
+    mockedDb.getSupabaseAdminClient.mockReturnValue(client);
+
+    const res = await finalizeAccountDeletion({ patientId: 'p-1', correlationId: 'c-1' });
+
+    expect(res.revokedPrefixes).toEqual(['recordings/patient_p-1/']);
+    expect(calls.signed_url_revocation!.upserts.map((u) => u.url_prefix)).toEqual(['recordings/patient_p-1/']);
+    expect(calls.signed_url_revocation!.upserts.some((u) => String(u.url_prefix).startsWith('consult-voice/'))).toBe(false);
+    expect(order).toEqual(['revoke', 'request', 'request']);
+  });
+
+  it('§3.2 raises an erasure request on each kept recording and deletes no voice, even with the archival flag on', async () => {
+    (env as { ARCHIVAL_HARD_DELETE_ENABLED: boolean }).ARCHIVAL_HARD_DELETE_ENABLED = true;
+    voicePlan();
+    mockedKeptVoice.raiseErasureRequest.mockResolvedValueOnce('raised').mockResolvedValueOnce('already_requested');
+    const { client } = buildAdminClient(pending);
+    mockedDb.getSupabaseAdminClient.mockReturnValue(client);
+
+    await finalizeAccountDeletion({ patientId: 'p-1', correlationId: 'c-1' });
+
+    expect(mockedKeptVoice.raiseErasureRequest.mock.calls.map((c) => c[0])).toEqual([
+      { sessionId: 's-v1', source: 'account_deletion', actor: { kind: 'system' }, correlationId: 'c-1' },
+      { sessionId: 's-v2', source: 'account_deletion', actor: { kind: 'system' }, correlationId: 'c-1' },
+    ]);
+    // Nothing eligible in the plan: the automatic destroy never runs for voice.
+    expect(mockedErasure.applyPatientErasurePlan).not.toHaveBeenCalled();
+    expect(mockedErasure.serializeErasureAuditNotes).toHaveBeenCalledWith(
+      expect.objectContaining({ voiceSessions: 2, voiceErasureRequested: 1 }),
+    );
+  });
+
+  it('a failed request leaves the deletion unfinalized, so the cron retries', async () => {
+    voicePlan();
+    mockedKeptVoice.raiseErasureRequest.mockRejectedValueOnce(new InternalError('db down'));
+    const { client, calls } = buildAdminClient(pending);
+    mockedDb.getSupabaseAdminClient.mockReturnValue(client);
+
+    await expect(finalizeAccountDeletion({ patientId: 'p-1', correlationId: 'c-1' })).rejects.toBeInstanceOf(InternalError);
+    // Revocation already holds; nothing was stamped and nothing scrubbed.
+    expect(calls.signed_url_revocation!.upserts).toHaveLength(1);
+    expect(calls.account_deletion_audit?.updates ?? []).toHaveLength(0);
+    expect(mockedScrub.scrubPatientPiiFromLogs).not.toHaveBeenCalled();
+  });
+
+  it('no voice: no request is raised', async () => {
+    const { client } = buildAdminClient(pending);
+    mockedDb.getSupabaseAdminClient.mockReturnValue(client);
+    await finalizeAccountDeletion({ patientId: 'p-1', correlationId: 'c-1' });
+    expect(mockedKeptVoice.raiseErasureRequest).not.toHaveBeenCalled();
   });
 });

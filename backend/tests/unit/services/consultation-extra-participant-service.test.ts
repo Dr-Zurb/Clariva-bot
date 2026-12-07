@@ -48,6 +48,7 @@ jest.mock('../../../src/config/env', () => ({
     TWILIO_AUTH_TOKEN: 'test_auth_token',
     TWILIO_API_KEY_SID: 'SK_test',
     TWILIO_API_KEY_SECRET: 'test_api_key_secret',
+    RECORDING_MODE: 'browser',
   },
 }));
 
@@ -645,6 +646,8 @@ describe('exchangeInviteToken (Sub-batch C · task-video-C8)', () => {
     expect(result.roleLabel).toBe('interpreter');
     expect(result.twilioToken).toBe('twilio.access.token.fake');
     expect(result.roomName).toBe(VALID_TWILIO_ROOM);
+    // browser-recording bvr-11 (BR-17): the guest page shows its notice only in browser mode.
+    expect(result.recordingMode).toBe('browser');
     // JWT verifies + carries the right claims.
     const decoded = verifyScopedConsultationJwt(result.jwt);
     expect(decoded.consult_role).toBe('extra_participant');

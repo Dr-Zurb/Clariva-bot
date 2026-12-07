@@ -62,6 +62,7 @@ import {
   type PatientSearchHit,
 } from "@/lib/search/patients";
 import { appointmentIdFromPath, searchRxFields } from "@/lib/search/rx-fields";
+import { usePrescribePageOnScreen } from "@/lib/cockpit/prescribe-page-on-screen";
 import { HALO_SENSE_NAME } from "@/lib/liora/name";
 import {
   cmdkOpened,
@@ -125,13 +126,13 @@ function toPatientItem(hit: PatientSearchHit): SourceItem {
   };
 }
 
-function makeFieldsSource(pathname: string): SearchSource {
+function makeFieldsSource(pathname: string, prescribePage: boolean): SearchSource {
   return {
     key: "fields",
     label: "Fields",
     Icon: Stethoscope,
     async search(_token, query) {
-      return searchRxFields(query, pathname);
+      return searchRxFields(query, pathname, { prescribePage });
     },
   };
 }
@@ -203,10 +204,14 @@ export function GlobalCommandPalette({
 }: GlobalCommandPaletteProps) {
   const router = useRouter();
   const pathname = usePathname() ?? "";
+  // prescribe-pad PF-2: field results name the Prescribe page in that mode.
+  const prescribePage = usePrescribePageOnScreen();
   const sourceRegistry = useMemo(
-    () => [PATIENTS_SOURCE, makeFieldsSource(pathname)],
-    [pathname],
+    () => [PATIENTS_SOURCE, makeFieldsSource(pathname, prescribePage)],
+    [pathname, prescribePage],
   );
+  // Results are cached per mode, so a switch never shows the other mode's wording.
+  const cacheScope = prescribePage ? `${pathname}\0prescribe` : pathname;
   const { recents, push: pushRecent } = useRecentSearches();
 
   const [query, setQuery] = useState("");
@@ -262,7 +267,7 @@ export function GlobalCommandPalette({
     cmdkSearched(trimmed.length);
 
     // Cache hit → resolve synchronously, no fetch.
-    const cached = readCache(pathname, trimmed);
+    const cached = readCache(cacheScope, trimmed);
     if (cached) {
       setResults(cached);
       setLoading(false);
@@ -323,7 +328,7 @@ export function GlobalCommandPalette({
         for (const [key, items] of settled) {
           next[key] = items;
         }
-        writeCache(pathname, trimmed, next);
+        writeCache(cacheScope, trimmed, next);
         setResults(next);
       } finally {
         if (!cancelled && inflightRef.current === controller) {
@@ -337,7 +342,7 @@ export function GlobalCommandPalette({
       cancelled = true;
       controller.abort();
     };
-  }, [deferredQuery, open, token, pathname, sourceRegistry]);
+  }, [deferredQuery, open, token, cacheScope, sourceRegistry]);
 
   const handleSelect = useCallback(
     (sourceKey: CmdkSourceKey, item: SourceItem) => {

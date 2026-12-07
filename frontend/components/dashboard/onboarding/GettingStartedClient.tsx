@@ -63,6 +63,7 @@ export function GettingStartedClient({ token }: GettingStartedClientProps) {
     onboarding.data,
     verificationStatus,
     attestation.data?.accepted,
+    attestation.data?.recordingMode === "off",
   );
 
   if (isGoLiveComplete(onboarding.data, verificationStatus)) {

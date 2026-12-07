@@ -1,5 +1,5 @@
 /**
- * Halo Sense ask, status, and agreement.
+ * AxoAid ask, status, and agreement.
  * Order: one-patient page, switch, agreement, daily limit, skill, redaction,
  * model, reply check, count, audit. The count moves only after the model is called.
  * No question or answer is logged or stored.
@@ -45,10 +45,10 @@ import { rateTicket } from './ratings';
 import { coachStreamPrompt, CoachStreamHold, splitCoachStream } from './stream-format';
 import { streamVisitModel } from './visit-stream';
 
-export const HALO_SENSE_OFF = 'Halo Sense is off.';
-export const HALO_SENSE_AGREE = 'Agree before asking Halo Sense.';
-export const HALO_SENSE_UNAVAILABLE = 'Halo Sense is not available right now.';
-export const HALO_SENSE_MODEL_FAILED = 'Halo Sense could not answer just now.';
+export const HALO_SENSE_OFF = 'AxoAid is off.';
+export const HALO_SENSE_AGREE = 'Agree before asking AxoAid.';
+export const HALO_SENSE_UNAVAILABLE = 'AxoAid is not available right now.';
+export const HALO_SENSE_MODEL_FAILED = 'AxoAid could not answer just now.';
 export const CHART_AI_OFF = 'Clinical AI is off.';
 export const CHART_AI_AGREE = 'Agree to clinical AI before asking on a visit.';
 export const CHART_AI_PAUSED = 'Clinical AI is paused for this patient.';
@@ -380,8 +380,8 @@ export async function askHaloSense(
   if (used >= limit) {
     throw new TooManyRequestsError(
       chartPage
-        ? `Halo Sense has reached today's visit limit. It resets at ${reset}.`
-        : `Halo Sense is done for today. Asks reset at ${reset}.`
+        ? `AxoAid has reached today's visit limit. It resets at ${reset}.`
+        : `AxoAid is done for today. Asks reset at ${reset}.`
     );
   }
   const countThisAsk = (tokensSent: number, tokensReceived: number): Promise<void> =>
@@ -551,7 +551,7 @@ export async function askHaloSense(
     try {
       await countThisAsk(tokensSent, tokensReceived);
     } catch {
-      logger.warn({ correlationId: input.correlationId }, 'Halo Sense count failed');
+      logger.warn({ correlationId: input.correlationId }, 'AxoAid count failed');
     }
     await auditChartQuestion(routeChartQuestion(input.question), null);
     await full.audit(
@@ -591,7 +591,7 @@ export async function askHaloSense(
       hooks?.onEnd(countedLeft(), reset);
       return { reply: { kind: 'text', text: '' }, asksLeft: countedLeft(), resetsAt: reset };
     }
-    logger.warn({ correlationId: input.correlationId }, 'Halo Sense model call failed');
+    logger.warn({ correlationId: input.correlationId }, 'AxoAid model call failed');
     await failModel(0, 0, 'failure');
     if (hooks) {
       hooks.onError({ message: HALO_SENSE_MODEL_FAILED, status: 503, asksLeft: countedLeft(), resetsAt: reset });
@@ -633,7 +633,7 @@ export async function askHaloSense(
   try {
     await countThisAsk(model.tokensSent, model.tokensReceived);
   } catch {
-    logger.warn({ correlationId: input.correlationId }, 'Halo Sense count failed');
+    logger.warn({ correlationId: input.correlationId }, 'AxoAid count failed');
   }
   await full.audit(
     {

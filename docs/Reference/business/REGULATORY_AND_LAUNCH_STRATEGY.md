@@ -14,7 +14,7 @@
 
 1. **Decide your role: Data Fiduciary vs Data Processor** (§1). For a B2B SaaS sold to doctors, the doctor/clinic is usually the *Fiduciary* and Clariva is the *Processor* — until you train AI on patient data, at which point you become a Fiduciary for that purpose. This single decision shapes liability and contracts.
 2. **DPDP Act 2023 is your real legal floor for the India launch** (§4) — not HIPAA. HIPAA only matters once you serve US healthcare entities.
-3. **Your AI/voice subprocessors are the biggest hidden risk** (§6). Sending consult transcripts to OpenAI/Deepgram/Twilio without no-train / zero-retention + a DPA (BAA in the US) is the most common fatal gap for AI-health startups.
+3. **Your AI/voice subprocessors are the biggest hidden risk** (§6). Sending consult transcripts to OpenAI/Deepgram/Twilio without no-train / zero-retention + a DPA (BAA in the US) is the most common fatal gap for AI-health startups. *6 Dec 2026:* consult transcripts and consult audio to AI providers are off (browser-recording BR-2, `bvr-05`, in code, not yet deployed); kept consult voice stays in our Supabase storage.
 4. **You are now a clinical product, not "administrative only"** (§2). Telemedicine prescription rules and the SaMD question (§9) now apply. *Revised 26 Nov 2026:* decision support is a medical device under CDSCO's July 2026 guidance even with a doctor in the loop. The company position is in [`CLINICAL_AI_AND_MEDICAL_DEVICE_REGULATION.md`](./CLINICAL_AI_AND_MEDICAL_DEVICE_REGULATION.md).
 5. **Build global, launch local** (§8). The architecture is region-ready; turn on one jurisdiction at a time, with the certification that market demands.
 

@@ -124,6 +124,16 @@ export class DoctorRecordingAttestationRequiredError extends ForbiddenError {
 }
 
 /**
+ * browser-recording bvr-04: a recording action (pause, resume, extend,
+ * save video) was asked for while consult recording is switched off.
+ */
+export class RecordingOffError extends AppError {
+  constructor(message: string = 'Recording is off. Consults are not recorded.') {
+    super(message, 409, true, { code: 'RECORDING_OFF' });
+  }
+}
+
+/**
  * Conflict error (409)
  * Used when there's a conflict with the current state
  */
