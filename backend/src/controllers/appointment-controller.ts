@@ -22,6 +22,7 @@ import {
   getAppointmentById,
   getRecentDiagnosisTags,
   listAppointmentsForDoctor,
+  loadBookingContext,
   updateAppointment,
   wrapUpAppointment,
 } from '../services/appointment-service';
@@ -108,6 +109,28 @@ export const createAppointmentHandler = asyncHandler(async (req: Request, res: R
   let notes: string | undefined = data.notes;
   let skipMrn = false;
 
+  const bookingOrigin =
+    data.bookingOrigin ??
+    (data.walkin
+      ? 'walk_in'
+      : data.opdEventType === 'return_after_completed'
+        ? 'return_after_completed'
+        : 'booked');
+
+  // Booking reads (policy, same-day lock, session mode) start now and run
+  // alongside the patient read instead of after it.
+  const existingPatientId = !data.walkin && data.patientId ? data.patientId : null;
+  const contextPromise = loadBookingContext({
+    doctorId,
+    appointmentDate: new Date(data.appointmentDate),
+    blockingPatientId:
+      existingPatientId && (bookingOrigin === 'walk_in' || bookingOrigin === 'booked')
+        ? existingPatientId
+        : null,
+    correlationId,
+  });
+  contextPromise.catch(() => undefined);
+
   if (data.walkin) {
     // pf-16: walk-in fast path — no patient row required.
     const nameHint = data.patientNameHint?.trim();
@@ -142,13 +165,7 @@ export const createAppointmentHandler = asyncHandler(async (req: Request, res: R
     patientPhone = data.patientPhone!;
   }
 
-  const bookingOrigin =
-    data.bookingOrigin ??
-    (data.walkin
-      ? 'walk_in'
-      : data.opdEventType === 'return_after_completed'
-        ? 'return_after_completed'
-        : 'booked');
+  const prefetched = await contextPromise;
 
   const bookData = {
     doctorId,
@@ -170,6 +187,7 @@ export const createAppointmentHandler = asyncHandler(async (req: Request, res: R
     ...(data.relatedAppointmentId && { relatedAppointmentId: data.relatedAppointmentId }),
     ...(data.checkIn ? { checkIn: true } : {}),
     ...(skipMrn ? { skipMrn: true } : {}),
+    prefetched,
   };
 
   const actingFor =

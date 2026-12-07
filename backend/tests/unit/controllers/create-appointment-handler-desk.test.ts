@@ -5,6 +5,14 @@ const bookAppointment = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const checkInAppointment = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const getPatientForDoctor = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const getDeskPatientForBooking = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+const BOOKING_CONTEXT = {
+  timezone: 'Asia/Kolkata',
+  maxAppointmentsPerDay: null,
+  sessionDateYmd: '2099-01-01',
+  blocking: null,
+  sessionDayMode: { mode: 'queue' },
+};
+const loadBookingContext = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const sendDeskBookingConfirmationToPatient = jest.fn<
   (...args: unknown[]) => Promise<unknown>
 >();
@@ -15,6 +23,7 @@ jest.mock('../../../src/services/appointment-service', () => ({
   getAppointmentById: jest.fn(),
   getRecentDiagnosisTags: jest.fn(),
   listAppointmentsForDoctor: jest.fn(),
+  loadBookingContext: (...args: unknown[]) => loadBookingContext(...args),
   updateAppointment: jest.fn(),
   wrapUpAppointment: jest.fn(),
 }));
@@ -82,6 +91,7 @@ const futureIso = new Date(Date.now() + 3600_000).toISOString();
 
 beforeEach(() => {
   jest.clearAllMocks();
+  loadBookingContext.mockResolvedValue(BOOKING_CONTEXT);
   getPatientForDoctor.mockResolvedValue({
     name: 'Ria',
     phone: '9814861579',
@@ -182,10 +192,18 @@ describe('createAppointmentHandler (desk / P4)', () => {
         consultationType: 'in_clinic',
         bookingOrigin: 'walk_in',
         skipMrn: true,
+        prefetched: BOOKING_CONTEXT,
       }),
       'cid',
       ACTOR_ID,
       { actingForDoctorId: DOCTOR_ID }
+    );
+    expect(loadBookingContext).toHaveBeenCalledWith(
+      expect.objectContaining({
+        doctorId: DOCTOR_ID,
+        blockingPatientId: PATIENT_ID,
+        correlationId: 'cid',
+      })
     );
     expect(sendDeskBookingConfirmationToPatient).not.toHaveBeenCalled();
     expect(checkInAppointment).not.toHaveBeenCalled();

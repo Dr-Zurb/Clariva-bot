@@ -52,11 +52,13 @@ import {
   materializeSessionDayModeIfAbsent,
   resolveOpdModeFromSettings,
   resolveSessionDayMode,
+  type ResolveSessionDayModeResult,
 } from './opd/opd-mode-service';
 import {
   countActiveAppointmentsForSessionDay,
   createQueueEntryAfterBooking,
   deleteQueueEntryByAppointmentId,
+  getNextQueueTokenNumber,
   localDayUtcRange,
   sessionDateFromAppointmentDate,
   syncOpdQueueEntryOnAppointmentStatus,
@@ -374,7 +376,77 @@ export type BookAppointmentRequest = BookAppointmentInput & {
   checkIn?: boolean;
   /** Skip MRN assign when the patient already has one. */
   skipMrn?: boolean;
+  /** Reads done ahead of time (see `loadBookingContext`) for this doctor and date. */
+  prefetched?: BookingContext;
 };
+
+/** The reads a booking needs before it inserts. */
+export type BookingContext = {
+  timezone: string;
+  maxAppointmentsPerDay: number | null;
+  sessionDateYmd: string;
+  blocking: Awaited<ReturnType<typeof findBlockingAppointmentOnSessionDate>>;
+  sessionDayMode: ResolveSessionDayModeResult;
+};
+
+/** Most practices book in IST; a different doctor timezone re-reads once. */
+const BOOKING_TIMEZONE_GUESS = 'Asia/Kolkata';
+
+/**
+ * Doctor booking policy, same-day lock and session-day mode, read in parallel.
+ * The session date depends on the doctor's timezone, so the same-day and mode
+ * reads start with the usual timezone and are redone only when it differs.
+ */
+export async function loadBookingContext(params: {
+  doctorId: string;
+  appointmentDate: Date;
+  /** Same-day lock check: desk / authenticated walk-in or booked with a patient. */
+  blockingPatientId?: string | null;
+  correlationId: string;
+}): Promise<BookingContext> {
+  const admin = getSupabaseAdminClient();
+  if (!admin) {
+    throw new InternalError('Service role client not available for booking');
+  }
+  const { doctorId, appointmentDate, blockingPatientId, correlationId } = params;
+
+  const readDay = (timezone: string) => {
+    const sessionDateYmd = sessionDateFromAppointmentDate(appointmentDate, timezone);
+    return Promise.all([
+      blockingPatientId
+        ? findBlockingAppointmentOnSessionDate(
+            doctorId,
+            blockingPatientId,
+            sessionDateYmd,
+            timezone,
+            correlationId
+          )
+        : Promise.resolve(null),
+      resolveSessionDayMode(admin, doctorId, sessionDateYmd),
+    ]).then(([blocking, sessionDayMode]) => ({ sessionDateYmd, blocking, sessionDayMode }));
+  };
+
+  const [policyRes, guessed] = await Promise.all([
+    admin
+      .from('doctor_settings')
+      .select('timezone, max_appointments_per_day')
+      .eq('doctor_id', doctorId)
+      .maybeSingle(),
+    readDay(BOOKING_TIMEZONE_GUESS),
+  ]);
+  const policy = policyRes.data as {
+    timezone?: string | null;
+    max_appointments_per_day?: number | null;
+  } | null;
+  const timezone = policy?.timezone ?? BOOKING_TIMEZONE_GUESS;
+  const day = timezone === BOOKING_TIMEZONE_GUESS ? guessed : await readDay(timezone);
+
+  return {
+    timezone,
+    maxAppointmentsPerDay: policy?.max_appointments_per_day ?? null,
+    ...day,
+  };
+}
 
 export async function bookAppointment(
   data: BookAppointmentRequest,
@@ -431,39 +503,31 @@ export async function bookAppointment(
     throw new InternalError('Service role client not available for booking');
   }
 
-  const { data: policy } = await admin
-    .from('doctor_settings')
-    .select('timezone, max_appointments_per_day')
-    .eq('doctor_id', data.doctorId)
-    .maybeSingle();
-  const bookingPolicy = policy as {
-    timezone?: string;
-    max_appointments_per_day?: number | null;
-  } | null;
-  const timezone = bookingPolicy?.timezone ?? 'Asia/Kolkata';
-  const sessionDateYmd = sessionDateFromAppointmentDate(appointmentDate, timezone);
-
   // Desk / authenticated booked+walk-in: one open or completed visit per session day.
   // Webhook (no userId) and return-after-completed keep the existing bot path.
-  if (userId && data.patientId && (bookingOrigin === 'walk_in' || bookingOrigin === 'booked')) {
-    const existing = await findBlockingAppointmentOnSessionDate(
-      data.doctorId,
-      data.patientId,
-      sessionDateYmd,
-      timezone,
-      correlationId
-    );
-    if (existing) {
-      throw new ConflictError(ALREADY_ON_DAY_MESSAGE, {
-        reason: 'already_on_today',
-        appointmentId: existing.id,
-        token: existing.token,
-        bucket: existing.bucket,
-      });
-    }
+  const checksSameDay = Boolean(
+    userId && data.patientId && (bookingOrigin === 'walk_in' || bookingOrigin === 'booked')
+  );
+  const context =
+    data.prefetched ??
+    (await loadBookingContext({
+      doctorId: data.doctorId,
+      appointmentDate,
+      blockingPatientId: checksSameDay ? data.patientId : null,
+      correlationId,
+    }));
+  const { timezone, sessionDateYmd, sessionDayMode } = context;
+
+  if (checksSameDay && context.blocking) {
+    const existing = context.blocking;
+    throw new ConflictError(ALREADY_ON_DAY_MESSAGE, {
+      reason: 'already_on_today',
+      appointmentId: existing.id,
+      token: existing.token,
+      bucket: existing.bucket,
+    });
   }
 
-  const sessionDayMode = await resolveSessionDayMode(admin, data.doctorId, sessionDateYmd);
   const opdMode = sessionDayMode.mode;
 
   logger.info(
@@ -478,7 +542,7 @@ export async function bookAppointment(
   );
 
   if (opdMode === 'queue') {
-    const maxCap = bookingPolicy?.max_appointments_per_day;
+    const maxCap = context.maxAppointmentsPerDay;
     if (maxCap != null && maxCap > 0) {
       const dayCount = await countActiveAppointmentsForSessionDay(
         data.doctorId,
@@ -502,6 +566,13 @@ export async function bookAppointment(
       throw new ConflictError('This time slot is no longer available');
     }
   }
+
+  // Queue token read runs alongside the insert (it does not depend on it).
+  const tokenPromise =
+    opdMode === 'queue'
+      ? getNextQueueTokenNumber(data.doctorId, sessionDateYmd, correlationId)
+      : null;
+  tokenPromise?.catch(() => undefined);
 
   // Post-insert select widens to demographics (CP-D6) so the returned
   // `Appointment` matches the contract every other read path now exposes.
@@ -544,7 +615,8 @@ export async function bookAppointment(
         data.doctorId,
         appointmentDate,
         timezone,
-        correlationId
+        correlationId,
+        tokenPromise ? await tokenPromise : undefined
       );
     } catch (queueErr) {
       await admin.from('appointments').delete().eq('id', appointmentId);
