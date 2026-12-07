@@ -9,6 +9,17 @@ const MRN_QUERY = /^p-?(\d{3,})$/i;
 /** Incomplete MRN attempt — do not treat as a name. */
 const MRN_PREFIX = /^p-?\d*$/i;
 
+/**
+ * A mobile has at most 13 digits (+91 and 10 digits). Longer digit runs are a
+ * record ID, e.g. a 15-digit gov CR No. imported as the MRN.
+ */
+const LONG_ID_MIN_DIGITS = 14;
+
+function longDigitId(trimmed: string): string | null {
+  const compact = trimmed.replace(/[\s\-]/g, "");
+  return /^\d+$/.test(compact) && compact.length >= LONG_ID_MIN_DIGITS ? compact : null;
+}
+
 export type DeskSearchKind = "phone" | "mrn" | "name";
 
 /**
@@ -17,6 +28,8 @@ export type DeskSearchKind = "phone" | "mrn" | "name";
 export function deskSearchQuery(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return "";
+  const longId = longDigitId(trimmed);
+  if (longId) return longId;
   if (isCompleteDeskPhone(trimmed)) return digitsLast10(trimmed);
 
   const digits = trimmed.replace(/\D/g, "");
@@ -43,6 +56,7 @@ export function isSearchableDeskQuery(raw: string): boolean {
 export function deskSearchKind(raw: string): DeskSearchKind | null {
   const q = deskSearchQuery(raw);
   if (!q) return null;
+  if (longDigitId(q)) return "mrn";
   if (/^\d+$/.test(q)) return "phone";
   if (/^P-\d+$/.test(q)) return "mrn";
   return "name";

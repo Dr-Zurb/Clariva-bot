@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { digitsLast10, formatDeskPhone, isCompleteDeskPhone } from "@/lib/desk/phone";
+import {
+  deskPatientMissingMobile,
+  digitsLast10,
+  formatDeskPhone,
+  isCompleteDeskPhone,
+} from "@/lib/desk/phone";
 
 describe("digitsLast10", () => {
   it("keeps a 10-digit mobile", () => {
@@ -25,5 +30,18 @@ describe("formatDeskPhone", () => {
   it("returns the digit tail when incomplete", () => {
     expect(formatDeskPhone("98148")).toBe("98148");
     expect(formatDeskPhone("")).toBe("");
+  });
+});
+
+describe("deskPatientMissingMobile", () => {
+  it("is true for imported records with no mobile", () => {
+    expect(deskPatientMissingMobile("")).toBe(true);
+    expect(deskPatientMissingMobile(null)).toBe(true);
+    expect(deskPatientMissingMobile(undefined)).toBe(true);
+    expect(deskPatientMissingMobile("  ")).toBe(true);
+  });
+
+  it("is false once a mobile is on file", () => {
+    expect(deskPatientMissingMobile("9000000001")).toBe(false);
   });
 });

@@ -43,40 +43,49 @@ type DoctorOwnedPatientRow = Pick<
   | 'archived_at'
 >;
 
+/** PostgREST returns at most 1000 rows per request; page past it. */
+const OWNED_PATIENTS_PAGE = 1000;
+
+const OWNED_PATIENT_SELECTS = [
+  'id, name, phone, age, gender, medical_record_number, guardian_name, guardian_relation, alt_phone, archived_at',
+  'id, name, phone, age, gender, medical_record_number, guardian_name, guardian_relation, alt_phone',
+  'id, name, phone, age, gender, medical_record_number',
+] as const;
+
 async function loadDoctorOwnedPatients(
   admin: NonNullable<ReturnType<typeof getSupabaseAdminClient>>,
   doctorId: string,
   correlationId: string
 ): Promise<DoctorOwnedPatientRow[]> {
-  let { data, error } = await admin
-    .from('patients')
-    .select(
-      'id, name, phone, age, gender, medical_record_number, guardian_name, guardian_relation, alt_phone, archived_at'
-    )
-    .eq('doctor_id', doctorId);
-
-  if (error && /archived_at/i.test(error.message ?? '')) {
-    const retry = await admin
+  let selectIdx = 0;
+  const out: DoctorOwnedPatientRow[] = [];
+  for (let from = 0; ; ) {
+    const { data, error } = await admin
       .from('patients')
-      .select(
-        'id, name, phone, age, gender, medical_record_number, guardian_name, guardian_relation, alt_phone'
-      )
-      .eq('doctor_id', doctorId);
-    data = retry.data as typeof data;
-    error = retry.error;
-  }
+      .select(OWNED_PATIENT_SELECTS[selectIdx])
+      .eq('doctor_id', doctorId)
+      .order('id', { ascending: true })
+      .range(from, from + OWNED_PATIENTS_PAGE - 1);
 
-  if (error && /guardian_name|alt_phone/i.test(error.message ?? '')) {
-    const retry = await admin
-      .from('patients')
-      .select('id, name, phone, age, gender, medical_record_number')
-      .eq('doctor_id', doctorId);
-    data = retry.data as typeof data;
-    error = retry.error;
-  }
+    if (error) {
+      const msg = error.message ?? '';
+      if (selectIdx === 0 && /archived_at/i.test(msg)) {
+        selectIdx = 1;
+        continue;
+      }
+      if (selectIdx < 2 && /guardian_name|alt_phone/i.test(msg)) {
+        selectIdx = 2;
+        continue;
+      }
+      handleSupabaseError(error, correlationId);
+    }
 
-  if (error) handleSupabaseError(error, correlationId);
-  return (data ?? []) as DoctorOwnedPatientRow[];
+    const rows = (data ?? []) as unknown as DoctorOwnedPatientRow[];
+    out.push(...rows);
+    if (rows.length < OWNED_PATIENTS_PAGE) break;
+    from += OWNED_PATIENTS_PAGE;
+  }
+  return out;
 }
 
 /**

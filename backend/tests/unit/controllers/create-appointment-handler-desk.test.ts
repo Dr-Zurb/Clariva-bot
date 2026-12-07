@@ -20,6 +20,12 @@ jest.mock('../../../src/services/appointment-service', () => ({
 }));
 
 jest.mock('../../../src/services/patient-service', () => ({
+  assertPatientHasMobileForVisit: (phone: string | null | undefined) =>
+    (
+      jest.requireActual('../../../src/services/patient-service') as {
+        assertPatientHasMobileForVisit: (p: string | null | undefined) => void;
+      }
+    ).assertPatientHasMobileForVisit(phone),
   getPatientForDoctor: (...args: unknown[]) => getPatientForDoctor(...args),
   getDeskPatientForBooking: (...args: unknown[]) => getDeskPatientForBooking(...args),
 }));
@@ -91,6 +97,46 @@ beforeEach(() => {
 });
 
 describe('createAppointmentHandler (desk / P4)', () => {
+  it('refuses to book or check in an imported patient with no mobile', async () => {
+    getDeskPatientForBooking.mockResolvedValue({
+      name: 'Test Patient',
+      phone: '',
+      medical_record_number: '100000000000001',
+    });
+    const { err } = await run({
+      user: { id: ACTOR_ID },
+      actingDoctorId: DOCTOR_ID,
+      actorId: ACTOR_ID,
+      actorKind: 'staff',
+      correlationId: 'cid',
+      body: {
+        patientId: PATIENT_ID,
+        appointmentDate: futureIso,
+        bookingOrigin: 'walk_in',
+        checkIn: true,
+      },
+    } as unknown as Request);
+
+    expect(err).toBeInstanceOf(ValidationError);
+    expect((err as Error).message).toMatch(/mobile/i);
+    expect(bookAppointment).not.toHaveBeenCalled();
+  });
+
+  it('refuses a doctor booking for a patient with no mobile', async () => {
+    getPatientForDoctor.mockResolvedValue({ name: 'Test Patient', phone: '' });
+    const { err } = await run({
+      user: { id: DOCTOR_ID },
+      actingDoctorId: DOCTOR_ID,
+      actorId: DOCTOR_ID,
+      actorKind: 'doctor',
+      correlationId: 'cid',
+      body: { patientId: PATIENT_ID, appointmentDate: futureIso },
+    } as unknown as Request);
+
+    expect(err).toBeInstanceOf(ValidationError);
+    expect(bookAppointment).not.toHaveBeenCalled();
+  });
+
   it('rejects staff walk-in without a patient row', async () => {
     const { err } = await run({
       user: { id: ACTOR_ID },

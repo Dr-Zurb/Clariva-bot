@@ -70,6 +70,9 @@ describe('createPatientForFrontDesk', () => {
     select.mockReturnValue({ eq, single, maybeSingle });
     eq.mockImplementation(() => ({
       eq,
+      or(this: unknown) {
+        return this;
+      },
       single,
       maybeSingle: jest.fn<(...args: unknown[]) => Promise<unknown>>().mockResolvedValue({
         data: null,

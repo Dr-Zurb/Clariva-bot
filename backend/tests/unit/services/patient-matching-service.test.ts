@@ -22,6 +22,8 @@ function createMockChain(responses: { data: unknown; error: unknown }[]) {
     select: jest.fn().mockReturnThis(),
     eq: jest.fn().mockReturnThis(),
     not: jest.fn().mockReturnThis(),
+    order: jest.fn().mockReturnThis(),
+    range: jest.fn().mockReturnThis(),
     in: jest.fn().mockImplementation(function (this: unknown) {
       return Promise.resolve(getNext());
     }),
@@ -224,5 +226,39 @@ describe('Patient Matching Service (e-task-2)', () => {
     );
 
     expect(result).toEqual([]);
+  });
+  it('pages past 1000 owned patients so a match on page two is found', async () => {
+    const filler = Array.from({ length: 1000 }, (_, i) => ({
+      id: `p-${i}`,
+      name: 'Placeholder Person',
+      phone: `90000${String(i).padStart(5, '0')}`,
+      age: 40,
+      gender: 'male',
+      medical_record_number: `P-${i}`,
+    }));
+    const target = {
+      id: 'p-target',
+      name: 'Test Patient',
+      phone: '9123456789',
+      age: 30,
+      gender: 'female',
+      medical_record_number: 'P-T',
+    };
+    const mock = createMockChain([
+      { data: filler, error: null },
+      { data: [target], error: null },
+    ]);
+    (mockedDb.getSupabaseAdminClient as jest.Mock).mockReturnValue({ from: mock.from });
+
+    const result = await findPossiblePatientMatches(
+      doctorId,
+      '9123456789',
+      'Test Patient',
+      30,
+      'female',
+      correlationId
+    );
+
+    expect(result.map((m) => m.patientId)).toContain('p-target');
   });
 });

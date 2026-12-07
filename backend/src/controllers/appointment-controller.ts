@@ -37,7 +37,11 @@ import {
 } from '../utils/validation';
 import { UnauthorizedError, ValidationError } from '../utils/errors';
 import { requireResolvedDoctor } from '../middleware/resolve-acting-doctor';
-import { getDeskPatientForBooking, getPatientForDoctor } from '../services/patient-service';
+import {
+  assertPatientHasMobileForVisit,
+  getDeskPatientForBooking,
+  getPatientForDoctor,
+} from '../services/patient-service';
 import { sendDeskBookingConfirmationToPatient } from '../services/notification-service';
 
 /**
@@ -121,12 +125,14 @@ export const createAppointmentHandler = asyncHandler(async (req: Request, res: R
         correlationId,
         actorId
       );
+      assertPatientHasMobileForVisit(patient.phone);
       patientName = patient.name;
       patientPhone = patient.phone;
       patientId = data.patientId;
       skipMrn = Boolean(patient.medical_record_number);
     } else {
       const patient = await getPatientForDoctor(data.patientId, doctorId, correlationId);
+      assertPatientHasMobileForVisit(patient.phone);
       patientName = patient.name;
       patientPhone = patient.phone;
       patientId = data.patientId;
