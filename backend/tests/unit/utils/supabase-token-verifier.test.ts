@@ -39,8 +39,13 @@ jest.mock('../../../src/config/env', () => ({
   },
 }));
 
+import { generateKeyPairSync, type KeyObject } from 'crypto';
 import { env as mockEnv } from '../../../src/config/env';
 import { verifySupabaseAccessToken } from '../../../src/utils/supabase-token-verifier';
+import {
+  refreshSigningKeys,
+  resetSigningKeysForTests,
+} from '../../../src/utils/supabase-signing-keys';
 
 // ---------------------------------------------------------------------------
 // Token builders
@@ -76,9 +81,45 @@ function craftTokenWithAlg(alg: string): string {
   return `${header}.${body}.${sig}`;
 }
 
+// ES256 signing key (Supabase JWT signing keys), published via a mocked JWKS.
+const KID = 'test-signing-key';
+const signingPair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+const otherPair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+const PUBLIC_JWK = { ...signingPair.publicKey.export({ format: 'jwk' }), kid: KID, alg: 'ES256', use: 'sig' };
+
+function signEs256(
+  payloadOverrides: Record<string, unknown> = {},
+  opts: { key?: KeyObject; kid?: string; expiresIn?: number } = {},
+): string {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const payload: Record<string, unknown> = {
+    sub: USER_ID,
+    aud: 'authenticated',
+    role: 'authenticated',
+    iss: EXPECTED_ISS,
+    app_metadata: { role: 'receptionist' },
+    iat: nowSec,
+    exp: nowSec + (opts.expiresIn ?? 3600),
+    ...payloadOverrides,
+  };
+  return jwt.sign(payload, opts.key ?? signingPair.privateKey, {
+    algorithm: 'ES256',
+    keyid: opts.kid ?? KID,
+  });
+}
+
+const fetchMock = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+function jwksResponse(keys: unknown[]) {
+  return { ok: true, status: 200, json: async () => ({ keys }) };
+}
+
 beforeEach(() => {
   mockEnv.SUPABASE_URL = SUPABASE_URL;
   mockEnv.SUPABASE_JWT_SECRET = SECRET;
+  resetSigningKeysForTests();
+  fetchMock.mockReset();
+  fetchMock.mockResolvedValue(jwksResponse([PUBLIC_JWK]));
+  (globalThis as { fetch: unknown }).fetch = fetchMock;
 });
 
 // ---------------------------------------------------------------------------
@@ -174,9 +215,9 @@ describe('verifySupabaseAccessToken — inconclusive (remote fallback)', () => {
     expect(result).toEqual({ status: 'inconclusive', reason: 'jwt_secret_not_configured' });
   });
 
-  it('is inconclusive for an asymmetric-alg token (possible scheme migration)', () => {
+  it('is inconclusive for an asymmetric-alg token whose signing key is not loaded', () => {
     const result = verifySupabaseAccessToken(craftTokenWithAlg('RS256'));
-    expect(result).toEqual({ status: 'inconclusive', reason: 'asymmetric_alg' });
+    expect(result).toEqual({ status: 'inconclusive', reason: 'signing_key_unavailable' });
   });
 
   it('is inconclusive for a validly-signed token with an unexpected issuer', () => {
@@ -198,5 +239,136 @@ describe('verifySupabaseAccessToken — inconclusive (remote fallback)', () => {
     });
     const result = verifySupabaseAccessToken(consultToken);
     expect(result).toEqual({ status: 'inconclusive', reason: 'unexpected_issuer' });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// ES256 signing keys (project JWKS) — 2026-12-07 follow-up
+// ---------------------------------------------------------------------------
+
+describe('verifySupabaseAccessToken — ES256 signing keys', () => {
+  it('falls back to the remote check until the keys are loaded, and starts loading them', async () => {
+    const result = verifySupabaseAccessToken(signEs256());
+    expect(result).toEqual({ status: 'inconclusive', reason: 'signing_key_unavailable' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toBe(`${SUPABASE_URL}/auth/v1/.well-known/jwks.json`);
+  });
+
+  it('verifies a valid ES256 access token locally once keys are loaded', async () => {
+    await refreshSigningKeys();
+    const result = verifySupabaseAccessToken(signEs256());
+    expect(result.status).toBe('verified');
+    if (result.status !== 'verified') return;
+    expect(result.user.id).toBe(USER_ID);
+    expect(result.user.app_metadata).toEqual({ role: 'receptionist' });
+  });
+
+  it('verifies without the legacy HS256 secret configured', async () => {
+    mockEnv.SUPABASE_JWT_SECRET = undefined as unknown as string;
+    await refreshSigningKeys();
+    expect(verifySupabaseAccessToken(signEs256()).status).toBe('verified');
+  });
+
+  it('rejects a token signed by a different key under the same kid', async () => {
+    await refreshSigningKeys();
+    const forged = signEs256({}, { key: otherPair.privateKey });
+    expect(verifySupabaseAccessToken(forged)).toEqual({
+      status: 'rejected',
+      reason: 'verification_failed',
+    });
+  });
+
+  it('rejects an expired ES256 token', async () => {
+    await refreshSigningKeys();
+    expect(verifySupabaseAccessToken(signEs256({}, { expiresIn: -60 }))).toEqual({
+      status: 'rejected',
+      reason: 'verification_failed',
+    });
+  });
+
+  it('rejects an ES256 token with the wrong audience', async () => {
+    await refreshSigningKeys();
+    expect(verifySupabaseAccessToken(signEs256({ aud: 'anon' }))).toEqual({
+      status: 'rejected',
+      reason: 'verification_failed',
+    });
+  });
+
+  it('rejects an ES256 token with no subject', async () => {
+    await refreshSigningKeys();
+    expect(verifySupabaseAccessToken(signEs256({ sub: '' }))).toEqual({
+      status: 'rejected',
+      reason: 'missing_subject',
+    });
+  });
+
+  it('defers a validly-signed ES256 token from another issuer to the remote check', async () => {
+    await refreshSigningKeys();
+    expect(verifySupabaseAccessToken(signEs256({ iss: 'https://evil.example/auth/v1' }))).toEqual({
+      status: 'inconclusive',
+      reason: 'unexpected_issuer',
+    });
+  });
+
+  it('never verifies a token whose header alg differs from the published key alg', async () => {
+    await refreshSigningKeys();
+    const b64 = (o: unknown): string => Buffer.from(JSON.stringify(o)).toString('base64url');
+    const token = `${b64({ alg: 'RS256', typ: 'JWT', kid: KID })}.${b64({ sub: USER_ID, aud: 'authenticated', iss: EXPECTED_ISS })}.${Buffer.from('x').toString('base64url')}`;
+    expect(verifySupabaseAccessToken(token)).toEqual({
+      status: 'inconclusive',
+      reason: 'signing_key_unavailable',
+    });
+  });
+
+  it('defers an unknown kid to the remote check and does not refetch on every request', async () => {
+    await refreshSigningKeys();
+    fetchMock.mockClear();
+    const unknown = signEs256({}, { kid: 'rotated-key' });
+    expect(verifySupabaseAccessToken(unknown).status).toBe('inconclusive');
+    expect(verifySupabaseAccessToken(unknown).status).toBe('inconclusive');
+    expect(fetchMock).toHaveBeenCalledTimes(0); // last fetch was just now: throttled
+  });
+
+  it('stays on the remote check when the key list cannot be fetched', async () => {
+    fetchMock.mockRejectedValue(new Error('network down'));
+    await refreshSigningKeys();
+    expect(verifySupabaseAccessToken(signEs256()).status).toBe('inconclusive');
+  });
+
+  it('stops trusting a key once it is removed from the published list', async () => {
+    const realNow = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(realNow);
+    try {
+      await refreshSigningKeys();
+      expect(verifySupabaseAccessToken(signEs256()).status).toBe('verified');
+
+      // Key revoked: the next refresh (after 5 min) publishes no keys.
+      fetchMock.mockResolvedValue(jwksResponse([]));
+      clock.mockReturnValue(realNow + 6 * 60_000);
+      await refreshSigningKeys();
+      expect(verifySupabaseAccessToken(signEs256()).status).toBe('inconclusive');
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('stops trusting keys that could not be refreshed for an hour', async () => {
+    const realNow = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(realNow);
+    try {
+      await refreshSigningKeys();
+      fetchMock.mockRejectedValue(new Error('network down'));
+      clock.mockReturnValue(realNow + 61 * 60_000);
+      const token = signEs256({ iat: Math.floor((realNow + 61 * 60_000) / 1000), exp: Math.floor((realNow + 61 * 60_000) / 1000) + 3600 });
+      expect(verifySupabaseAccessToken(token).status).toBe('inconclusive');
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('ignores published keys for algorithms it cannot verify', async () => {
+    fetchMock.mockResolvedValue(jwksResponse([{ ...PUBLIC_JWK, alg: 'ES512' }]));
+    await refreshSigningKeys();
+    expect(verifySupabaseAccessToken(signEs256()).status).toBe('inconclusive');
   });
 });

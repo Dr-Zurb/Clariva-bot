@@ -122,7 +122,17 @@ Every `req.user` consumer across controllers/routes reads only `req.user.id` (ve
 - Prior phase baseline: [`../../p0-measure/Tasks/task-np-01-baseline-instrumentation.md`](../../p0-measure/Tasks/task-np-01-baseline-instrumentation.md)
 - Code-change rules: [`../../../../../../process/CODE_CHANGE_RULES.md`](../../../../../../process/CODE_CHANGE_RULES.md)
 
+## Follow-up 2026-12-07: ES256 signing keys
+
+The scheme-mismatch risk happened: the project now signs access tokens with an **ES256 JWT signing key** (its public JWKS lists one ES256 key). Every request was taking the remote `getUser` fallback, about 0.25–0.4 s each from the clinic. On the desk, `/me` still took that long with nothing else to fetch.
+
+- `utils/supabase-signing-keys.ts` loads the public keys from `${SUPABASE_URL}/auth/v1/.well-known/jwks.json`. It refreshes in the background after 5 minutes, tries at most once per 30 s, and stops trusting the keys if they can't be refreshed for 1 hour.
+- `verifySupabaseAccessToken` verifies ES256/RS256 tokens with the key matching their `kid`, and only with the algorithm that key publishes. Audience, subject and issuer checks are the same as the HS256 path.
+- An unknown kid, keys not loaded yet, a failed fetch, or an algorithm mismatch stays `inconclusive`, which falls back to the remote check. That is never weaker than before.
+- The revocation tradeoff is unchanged from task 1.3: a token stays valid until it expires. A signing key removed from the JWKS stops verifying after the next refresh.
+- Tests: an ES256 block in `tests/unit/utils/supabase-token-verifier.test.ts`.
+
 ---
 
-**Last Updated:** 2026-05-31
+**Last Updated:** 2026-12-07
 **Reference:** `process/TASK_MANAGEMENT_GUIDE.md` · `process/CODE_CHANGE_RULES.md` · `process/EXECUTION-ORDER-GUIDELINES.md`

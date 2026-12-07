@@ -15,6 +15,12 @@
  *   `scripts/diagnose-text-consult-jwt.ts`), which is only possible under a
  *   shared-secret scheme.
  *
+ * Update 2026-12-07: the project now also signs access tokens with an
+ *   asymmetric **ES256 signing key**. Those are verified locally against the
+ *   project's public JWKS (`supabase-signing-keys.ts`) with the same audience,
+ *   subject and issuer checks. A token whose key is not loaded yet stays
+ *   `inconclusive` (remote fallback), as before.
+ *
  * Revocation tradeoff (accepted — task 1.3):
  *   Local verification trusts the token until its `exp`. A user who is
  *   deleted/banned, or whose refresh token is revoked, keeps passing this
@@ -43,6 +49,7 @@
 import jwt, { type JwtPayload } from 'jsonwebtoken';
 import type { User } from '@supabase/supabase-js';
 import { env } from '../config/env';
+import { getSigningKey } from './supabase-signing-keys';
 
 /**
  * Outcome of a local verification attempt.
@@ -58,11 +65,10 @@ export type VerifyAccessTokenResult =
   | { status: 'inconclusive'; reason: string };
 
 /**
- * Asymmetric algorithms Supabase could use if a project migrates off the
- * legacy shared secret to JWT signing keys. We cannot verify these with
- * `SUPABASE_JWT_SECRET`, so they are routed to the remote fallback rather
- * than falsely rejected — this is the detect-first guard against a silent
- * scheme mismatch (task risk "Scheme mismatch").
+ * Asymmetric algorithms (Supabase JWT signing keys). These are verified with
+ * the project's public signing key when it is loaded; otherwise they go to the
+ * remote fallback rather than being falsely rejected — the detect-first guard
+ * against a silent scheme mismatch (task risk "Scheme mismatch").
  */
 const ASYMMETRIC_ALGS = new Set([
   'RS256',
@@ -135,6 +141,11 @@ function buildUserFromClaims(payload: JwtPayload, sub: string): User {
  * @returns a {@link VerifyAccessTokenResult}. Never throws.
  */
 export function verifySupabaseAccessToken(token: string): VerifyAccessTokenResult {
+  const header = peekHeader(token);
+  if (header?.alg && ASYMMETRIC_ALGS.has(header.alg)) {
+    return verifyWithSigningKey(token.trim(), header.alg, header.kid);
+  }
+
   const secret = env.SUPABASE_JWT_SECRET?.trim();
   if (!secret) {
     // No secret provisioned yet → we cannot verify locally. Defer to the
@@ -161,11 +172,6 @@ export function verifySupabaseAccessToken(token: string): VerifyAccessTokenResul
   }
 
   const alg = decoded.header.alg;
-  if (alg && ASYMMETRIC_ALGS.has(alg)) {
-    // Project may have rotated to asymmetric JWT signing keys; the shared
-    // secret can't verify those. Defer to remote rather than break auth.
-    return { status: 'inconclusive', reason: 'asymmetric_alg' };
-  }
   if (alg !== 'HS256') {
     // `none` / unknown alg is never acceptable for a signed token → fail closed.
     return { status: 'rejected', reason: 'unsupported_alg' };
@@ -183,6 +189,51 @@ export function verifySupabaseAccessToken(token: string): VerifyAccessTokenResul
     return { status: 'rejected', reason: 'verification_failed' };
   }
 
+  return checkVerifiedPayload(payload);
+}
+
+/** Header only, unverified: used solely to pick how to verify. */
+function peekHeader(token: string): { alg?: string; kid?: string } | null {
+  const trimmed = token?.trim();
+  if (!trimmed) return null;
+  try {
+    const decoded = jwt.decode(trimmed, { complete: true });
+    if (!decoded || typeof decoded === 'string' || !decoded.header) return null;
+    return { alg: decoded.header.alg, kid: decoded.header.kid };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Verify a token signed with a Supabase JWT signing key. Only the algorithm
+ * the published key declares is accepted for that key (no alg confusion).
+ */
+function verifyWithSigningKey(
+  token: string,
+  alg: string,
+  kid: string | undefined
+): VerifyAccessTokenResult {
+  const signing = getSigningKey(kid);
+  if (!signing || signing.alg !== alg) {
+    return { status: 'inconclusive', reason: 'signing_key_unavailable' };
+  }
+
+  let payload: string | JwtPayload;
+  try {
+    payload = jwt.verify(token, signing.key, {
+      algorithms: [signing.alg],
+      audience: SUPABASE_AUDIENCE,
+    });
+  } catch {
+    return { status: 'rejected', reason: 'verification_failed' };
+  }
+
+  return checkVerifiedPayload(payload);
+}
+
+/** Checks shared by both schemes once the signature, exp and aud passed. */
+function checkVerifiedPayload(payload: string | JwtPayload): VerifyAccessTokenResult {
   if (typeof payload === 'string') {
     return { status: 'rejected', reason: 'unexpected_payload' };
   }
