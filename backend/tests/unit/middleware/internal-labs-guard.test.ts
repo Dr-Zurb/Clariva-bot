@@ -7,6 +7,7 @@ const findStaffLink = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 
 jest.mock('../../../src/services/clinic-staff-service', () => ({
   findStaffLink: (...args: unknown[]) => findStaffLink(...args),
+  findStaffLinkForAuth: (...args: unknown[]) => findStaffLink(...args),
 }));
 
 import { staffCapability } from '../../../src/middleware/allow-staff';

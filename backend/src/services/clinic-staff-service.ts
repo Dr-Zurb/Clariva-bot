@@ -1,8 +1,9 @@
 /**
  * clinic_staff lookups and writes (receptionist-portal P1).
  *
- * Service-role only. The row is authoritative for staff access (DL-4);
- * there is no lookup cache. Never log display_name (DL-9).
+ * Service-role only. The row is authoritative for staff access (DL-4).
+ * Request auth reads it through a short cache (`findStaffLinkForAuth`);
+ * every write in this file clears that cache. Never log display_name (DL-9).
  */
 
 import { isEditorPower, normalizeEditorPowers } from '../auth/editor-powers';
@@ -79,6 +80,64 @@ export async function findStaffLink(
   }
 
   return toLink(data as ClinicStaffRow);
+}
+
+/**
+ * Staff-link cache for request auth (DL-4 amendment, 2026-12-07).
+ *
+ * Every desk request used to pay one database trip for this row. Entries
+ * live for STAFF_LINK_CACHE_TTL_MS from the read (not sliding). Any write in
+ * this file clears the whole cache on this server, so suspend / remove /
+ * capability changes made here apply on the next request. A change made on
+ * another server instance or directly in the database applies within the TTL.
+ * A missing row is never cached, so a newly linked login works at once.
+ */
+export const STAFF_LINK_CACHE_TTL_MS = 60_000;
+const STAFF_LINK_CACHE_MAX = 2_000;
+const staffLinkCache = new Map<string, { link: ClinicStaffLink; expiresAt: number }>();
+/** Bumped on every clear so a read that started before a write is not stored. */
+let staffLinkCacheGeneration = 0;
+
+export function clearStaffLinkCache(): void {
+  staffLinkCacheGeneration += 1;
+  staffLinkCache.clear();
+}
+
+/** Run a clinic_staff write, then drop cached links whatever the outcome. */
+async function clearingStaffLinkCache<T>(write: () => Promise<T>): Promise<T> {
+  try {
+    return await write();
+  } finally {
+    clearStaffLinkCache();
+  }
+}
+
+/**
+ * `findStaffLink` for request auth middleware only. Writes and their
+ * pre-checks keep calling `findStaffLink` for a fresh row.
+ */
+export async function findStaffLinkForAuth(
+  staffUserId: string,
+  correlationId: string
+): Promise<ClinicStaffLink | null> {
+  const now = Date.now();
+  const hit = staffLinkCache.get(staffUserId);
+  if (hit && hit.expiresAt > now) {
+    return { ...hit.link, capabilities: [...hit.link.capabilities] };
+  }
+  if (hit) {
+    staffLinkCache.delete(staffUserId);
+  }
+
+  const generation = staffLinkCacheGeneration;
+  const link = await findStaffLink(staffUserId, correlationId);
+  if (link && generation === staffLinkCacheGeneration) {
+    if (staffLinkCache.size >= STAFF_LINK_CACHE_MAX) {
+      staffLinkCache.clear();
+    }
+    staffLinkCache.set(staffUserId, { link, expiresAt: Date.now() + STAFF_LINK_CACHE_TTL_MS });
+  }
+  return link;
 }
 
 export async function listActiveStaffForDoctor(
@@ -163,7 +222,7 @@ async function suspendConflictingActiveStaff(
   }
 }
 
-export async function upsertClinicStaffLink(
+async function upsertClinicStaffLinkWrite(
   input: {
     doctorId: string;
     staffUserId: string;
@@ -238,7 +297,7 @@ export async function upsertClinicStaffLink(
  * editor for the same doctor is allowed. A login already used by another
  * doctor is refused.
  */
-export async function upsertEditorStaffLink(
+async function upsertEditorStaffLinkWrite(
   input: {
     doctorId: string;
     staffUserId: string;
@@ -297,7 +356,7 @@ export async function upsertEditorStaffLink(
   return toLink(data as ClinicStaffRow);
 }
 
-export async function setClinicStaffStatus(
+async function setClinicStaffStatusWrite(
   staffUserId: string,
   status: 'active' | 'suspended',
   correlationId: string
@@ -359,7 +418,7 @@ export async function listClinicStaffRows(
   return (data ?? []) as ClinicStaffAdminRow[];
 }
 
-export async function setClinicStaffStatusById(
+async function setClinicStaffStatusByIdWrite(
   id: string,
   status: 'active' | 'suspended',
   correlationId: string,
@@ -417,7 +476,7 @@ export async function setClinicStaffStatusById(
   return toLink(data as ClinicStaffRow);
 }
 
-export async function updateClinicStaffCapabilities(
+async function updateClinicStaffCapabilitiesWrite(
   id: string,
   capabilities: string[],
   correlationId: string,
@@ -533,7 +592,7 @@ export async function updateClinicStaffDisplayName(
   return toLink(data as ClinicStaffRow);
 }
 
-export async function deleteClinicStaffLink(
+async function deleteClinicStaffLinkWrite(
   id: string,
   correlationId: string,
   opts?: { doctorId: string }
@@ -615,3 +674,17 @@ export async function updateOwnEditorRounds(
   ]);
   return wholeRounds(row.rounds_included);
 }
+
+// Writers that change who can do what: each clears the request-auth cache.
+export const upsertClinicStaffLink: typeof upsertClinicStaffLinkWrite = (...args) =>
+  clearingStaffLinkCache(() => upsertClinicStaffLinkWrite(...args));
+export const upsertEditorStaffLink: typeof upsertEditorStaffLinkWrite = (...args) =>
+  clearingStaffLinkCache(() => upsertEditorStaffLinkWrite(...args));
+export const setClinicStaffStatus: typeof setClinicStaffStatusWrite = (...args) =>
+  clearingStaffLinkCache(() => setClinicStaffStatusWrite(...args));
+export const setClinicStaffStatusById: typeof setClinicStaffStatusByIdWrite = (...args) =>
+  clearingStaffLinkCache(() => setClinicStaffStatusByIdWrite(...args));
+export const updateClinicStaffCapabilities: typeof updateClinicStaffCapabilitiesWrite = (...args) =>
+  clearingStaffLinkCache(() => updateClinicStaffCapabilitiesWrite(...args));
+export const deleteClinicStaffLink: typeof deleteClinicStaffLinkWrite = (...args) =>
+  clearingStaffLinkCache(() => deleteClinicStaffLinkWrite(...args));

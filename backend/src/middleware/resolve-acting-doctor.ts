@@ -11,7 +11,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { hasAnyStaffCapability } from '../auth/staff-capabilities';
 import { isEditorRole, isStaffRole } from '../auth/staff-roles';
-import { findStaffLink } from '../services/clinic-staff-service';
+import { findStaffLinkForAuth } from '../services/clinic-staff-service';
 import { asyncHandler } from '../utils/async-handler';
 import { ForbiddenError, UnauthorizedError } from '../utils/errors';
 
@@ -37,7 +37,7 @@ export const resolveActingDoctor = asyncHandler(
       return;
     }
 
-    const link = await findStaffLink(user.id, correlationId);
+    const link = await findStaffLinkForAuth(user.id, correlationId);
 
     if (!link) {
       throw new ForbiddenError('Staff account is not linked to a practice');
