@@ -1708,13 +1708,32 @@ export async function updatePatientForFrontDesk(
     throw new InternalError('Service role client not available');
   }
 
-  const existing = await getPatientForDoctor(patientId, doctorId, correlationId, actorId);
+  const altLast10 = data.altPhone ? phoneLast10(data.altPhone) : '';
+  const altForStore = altLast10.length === 10 ? altLast10 : undefined;
+
+  // One round trip for the common case: the doctor owns the row (the update
+  // below is doctor_id-scoped anyway). Mobile-collision lookups run alongside;
+  // their results are used only after ownership is confirmed.
+  const [ownedRes, ownedPhone, ownedAlt] = await Promise.all([
+    supabaseAdmin
+      .from('patients')
+      .select('id, name, phone')
+      .eq('id', patientId)
+      .eq('doctor_id', doctorId)
+      .maybeSingle(),
+    data.confirmNew
+      ? Promise.resolve([] as PossiblePatientMatch[])
+      : findOwnedPatientsByPhoneLast10(doctorId, data.phone, correlationId),
+    !data.confirmNew && altForStore
+      ? findOwnedPatientsByPhoneLast10(doctorId, altForStore, correlationId)
+      : Promise.resolve([] as PossiblePatientMatch[]),
+  ]);
+  const existing: Pick<Patient, 'name' | 'phone'> =
+    (ownedRes.data as Pick<Patient, 'name' | 'phone'> | null) ??
+    (await getPatientForDoctor(patientId, doctorId, correlationId, actorId));
   if (isRetiredPatientRow(existing)) {
     throw new ValidationError('This record cannot be edited');
   }
-
-  const altLast10 = data.altPhone ? phoneLast10(data.altPhone) : '';
-  const altForStore = altLast10.length === 10 ? altLast10 : undefined;
   const today = calendarYmd();
   const derivedDob =
     data.dateOfBirth ??
@@ -1731,12 +1750,6 @@ export async function updatePatientForFrontDesk(
     // collision worth asking about. Name/age look-alikes are not — on a large
     // roster with common names (e.g. an imported gov OPD list) they flag most
     // saves. New registrations still run the fuzzy identity check.
-    const [ownedPhone, ownedAlt] = await Promise.all([
-      findOwnedPatientsByPhoneLast10(doctorId, data.phone, correlationId),
-      altForStore
-        ? findOwnedPatientsByPhoneLast10(doctorId, altForStore, correlationId)
-        : Promise.resolve([]),
-    ]);
     const matches = mergeMatches(ownedPhone, ownedAlt).filter(
       (row) => row.patientId !== patientId
     );

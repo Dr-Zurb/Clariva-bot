@@ -71,7 +71,14 @@ beforeEach(() => {
     return { select, update, eq };
   });
   select.mockReturnValue({ eq, single, maybeSingle, limit });
-  eq.mockReturnValue({ eq, single, maybeSingle, select, then: undefined });
+  eq.mockReturnValue({
+    eq,
+    single,
+    maybeSingle,
+    select,
+    or: () => Promise.resolve({ data: [], error: null }),
+    then: undefined,
+  });
   limit.mockReturnValue({ maybeSingle });
   update.mockReturnValue({ eq });
   maybeSingle.mockResolvedValue({ data: null, error: null });
@@ -236,8 +243,9 @@ describe('updatePatientForFrontDesk', () => {
           return {
             eq: () => ({
               eq: () => ({
-                maybeSingle: () => Promise.resolve({ data: { id: PATIENT_ID }, error: null }),
+                maybeSingle: () => Promise.resolve({ data: merged, error: null }),
               }),
+              or: () => Promise.resolve({ data: [], error: null }),
             }),
           };
         },
