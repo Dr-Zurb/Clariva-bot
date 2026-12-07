@@ -12,3 +12,8 @@ export function isCompleteDeskPhone(phone: string): boolean {
 export function formatDeskPhone(phone: string): string {
   return digitsLast10(phone);
 }
+
+/** Imported records (e.g. a gov OPD listing with masked mobiles) have no mobile until the desk adds one. */
+export function deskPatientMissingMobile(phone: string | null | undefined): boolean {
+  return (phone ?? "").replace(/\D/g, "").length === 0;
+}

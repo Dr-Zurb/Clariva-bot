@@ -56,6 +56,7 @@ import {
   digitsLast10,
   formatDeskPhone,
   isCompleteDeskPhone,
+  deskPatientMissingMobile,
 } from "@/lib/desk/phone";
 import {
   DESK_GUARDIAN_RELATIONS,
@@ -142,6 +143,8 @@ function titleCaseDeskName(raw: string): string {
     )
     .join(" ");
 }
+
+const DESK_MOBILE_FIRST = "Add the patient's mobile number to check in.";
 
 export function DeskIntakeClient({ token: initialToken }: { token: string }) {
   const { token } = useSessionAccessToken(initialToken);
@@ -274,6 +277,11 @@ export function DeskIntakeClient({ token: initialToken }: { token: string }) {
     setSaveError(null);
   }
 
+  const patientMissingMobile = patient
+    ? deskPatientMissingMobile(patient.phone)
+    : false;
+  const editNeedsMobile = formMode === "edit" && patientMissingMobile;
+
   function fillFormFromPatient(row: DeskPatientCard) {
     setName(titleCaseDeskName(row.name));
     setPhone(digitsLast10(row.phone));
@@ -354,6 +362,14 @@ export function DeskIntakeClient({ token: initialToken }: { token: string }) {
     clearFormFields();
   }
 
+  function openMobileForm(row: DeskPatientCard) {
+    fillFormFromPatient(row);
+    setFormMode("edit");
+    window.setTimeout(() => {
+      document.getElementById("desk-register-phone")?.focus();
+    }, 0);
+  }
+
   function selectPatient(row: DeskPatientCard) {
     setPatient(row);
     setFormMode("register");
@@ -368,6 +384,9 @@ export function DeskIntakeClient({ token: initialToken }: { token: string }) {
     setCheckingIn(false);
     setCheckedInToken(null);
     arriveJobRef.current = null;
+    if (!row.archived_at && deskPatientMissingMobile(row.phone)) {
+      openMobileForm(row);
+    }
   }
 
   function backToResults() {
@@ -781,6 +800,11 @@ export function DeskIntakeClient({ token: initialToken }: { token: string }) {
 
   function startArrive(existingId?: string) {
     if (!patient || arriveJobRef.current) return;
+    if (deskPatientMissingMobile(patient.phone)) {
+      setBookError(DESK_MOBILE_FIRST);
+      openMobileForm(patient);
+      return;
+    }
     setCheckedInToken(todayToken ?? nextDeskQueueToken(todayRows));
     setCheckingIn(true);
     setBookError(null);
@@ -801,6 +825,11 @@ export function DeskIntakeClient({ token: initialToken }: { token: string }) {
     arrive: boolean;
   }) {
     if (!patient) return;
+    if (deskPatientMissingMobile(patient.phone)) {
+      setBookError(DESK_MOBILE_FIRST);
+      openMobileForm(patient);
+      return;
+    }
     setBooking(true);
     if (opts.arrive) setCheckingIn(true);
     setBookError(null);
@@ -1136,11 +1165,17 @@ export function DeskIntakeClient({ token: initialToken }: { token: string }) {
         </span>
         <div className="min-w-0">
           <p className="text-sm font-semibold text-foreground">
-            {formMode === "edit" ? "Edit patient" : "New patient"}
+            {formMode === "edit"
+              ? editNeedsMobile
+                ? "Add mobile to check in"
+                : "Edit patient"
+              : "New patient"}
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {formMode === "edit"
-              ? "Save changes to this record. Mobile collisions will ask before overwrite."
+              ? editNeedsMobile
+                ? "This record has no mobile. Ask the patient for it, then save."
+                : "Save changes to this record. Mobile collisions will ask before overwrite."
               : "We'll look for an existing record as you type."}
           </p>
         </div>
@@ -1537,6 +1572,7 @@ export function DeskIntakeClient({ token: initialToken }: { token: string }) {
   );
   const showArrive =
     !isArchived &&
+    !patientMissingMobile &&
     !deskVitalsAppointmentId &&
     todayBucket !== "arrived" &&
     todayBucket !== "seen";
@@ -1568,6 +1604,23 @@ export function DeskIntakeClient({ token: initialToken }: { token: string }) {
             <p role="alert" className="mt-3 text-sm text-destructive">
               {bookError}
             </p>
+          ) : null}
+          {patientMissingMobile && !isArchived ? (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2">
+              <p className="text-sm text-foreground">
+                No mobile on file. Add it to check in.
+              </p>
+              {formMode !== "edit" ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => openMobileForm(patient)}
+                >
+                  Add mobile
+                </Button>
+              ) : null}
+            </div>
           ) : null}
         </div>
 

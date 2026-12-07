@@ -1442,6 +1442,20 @@ export type CreateFrontDeskPatientResult =
   | { kind: 'created'; patient: Patient }
   | { kind: 'possible_duplicates'; matches: PossiblePatientMatch[] };
 
+/**
+ * A registered patient needs a mobile before a visit is booked or checked in.
+ * Imported rosters (e.g. a gov OPD listing with masked mobiles) arrive with
+ * `phone = ''`; the desk collects the number at the first visit.
+ */
+export const PATIENT_MOBILE_REQUIRED_MESSAGE =
+  "Add the patient's mobile number before booking or checking in.";
+
+export function assertPatientHasMobileForVisit(phone: string | null | undefined): void {
+  if (!phone || phone.replace(/\D/g, '').length === 0) {
+    throw new ValidationError(PATIENT_MOBILE_REQUIRED_MESSAGE);
+  }
+}
+
 function phoneLast10(phone: string): string {
   const digits = phone.replace(/\D/g, '');
   return digits.length >= 10 ? digits.slice(-10) : digits;
@@ -1462,32 +1476,16 @@ async function findOwnedPatientsByPhoneLast10(
     return [];
   }
 
-  let { data, error } = await admin
+  // Filter on the indexed generated last-10 columns (migration 293) so the
+  // lookup is not capped by PostgREST's 1000-row page on large rosters.
+  const phoneFilter = `phone_last10.eq.${last10},alt_phone_last10.eq.${last10}`;
+  const { data, error } = await admin
     .from('patients')
     .select(
       'id, name, phone, age, gender, medical_record_number, guardian_name, guardian_relation, alt_phone, archived_at'
     )
-    .eq('doctor_id', doctorId);
-
-  if (error && /archived_at/i.test(error.message ?? '')) {
-    const retry = await admin
-      .from('patients')
-      .select(
-        'id, name, phone, age, gender, medical_record_number, guardian_name, guardian_relation, alt_phone'
-      )
-      .eq('doctor_id', doctorId);
-    data = retry.data as typeof data;
-    error = retry.error;
-  }
-
-  if (error && /guardian_name|alt_phone/i.test(error.message ?? '')) {
-    const retry = await admin
-      .from('patients')
-      .select('id, name, phone, age, gender, medical_record_number')
-      .eq('doctor_id', doctorId);
-    data = retry.data as typeof data;
-    error = retry.error;
-  }
+    .eq('doctor_id', doctorId)
+    .or(phoneFilter);
 
   if (error) {
     handleSupabaseError(error, correlationId);

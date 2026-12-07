@@ -53,3 +53,22 @@ describe("deskFormNameOverridesSearch", () => {
     expect(deskFormNameOverridesSearch("joban", "9814861579")).toBe(false);
   });
 });
+
+describe("deskSearchQuery — long record IDs (imported gov CR No.)", () => {
+  it("keeps a 15-digit CR No. whole and treats it as an ID, not a mobile", () => {
+    expect(deskSearchQuery("100000000000001")).toBe("100000000000001");
+    expect(deskSearchQuery(" 1000 0000 0000 001 ")).toBe("100000000000001");
+    expect(deskSearchKind("100000000000001")).toBe("mrn");
+  });
+
+  it("still reads +91 / 0-prefixed mobiles as phones", () => {
+    expect(deskSearchKind("919000000001")).toBe("phone");
+    expect(deskSearchQuery("09000000001")).toBe("9000000001");
+    expect(deskSearchKind("+91 90000 00001")).toBe("phone");
+  });
+
+  it("treats a partial CR digit run as a digit search", () => {
+    expect(deskSearchQuery("00001")).toBe("00001");
+    expect(deskSearchKind("00001")).toBe("phone");
+  });
+});

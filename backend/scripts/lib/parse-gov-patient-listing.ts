@@ -142,7 +142,7 @@ function columnForX(x: number): Col {
   return 'visit';
 }
 
-function parseVisitDate(raw: string): Date | null {
+export function parseVisitDate(raw: string): Date | null {
   const m = raw.match(VISIT_DATE);
   if (!m) return null;
   const month = MONTHS[m[2]];
@@ -150,7 +150,7 @@ function parseVisitDate(raw: string): Date | null {
   return new Date(Date.UTC(Number(m[3]), month, Number(m[1])));
 }
 
-function mapGender(raw: string): GovGender | null {
+export function mapGender(raw: string): GovGender | null {
   if (raw === 'M') return 'male';
   if (raw === 'F') return 'female';
   if (raw === 'O') return 'other';
