@@ -5,7 +5,7 @@
 
 import type { NextFunction, Request, Response } from 'express';
 import { isEditorRole } from '../auth/staff-roles';
-import { findStaffLink } from '../services/clinic-staff-service';
+import { findStaffLinkForAuth } from '../services/clinic-staff-service';
 import { asyncHandler } from '../utils/async-handler';
 import { ForbiddenError, UnauthorizedError } from '../utils/errors';
 
@@ -19,7 +19,7 @@ export const resolveEditorSeat = asyncHandler(
       throw new ForbiddenError('Staff access is not permitted on this endpoint');
     }
 
-    const link = await findStaffLink(user.id, req.correlationId || 'unknown');
+    const link = await findStaffLinkForAuth(user.id, req.correlationId || 'unknown');
     if (!link || link.role !== 'editor') {
       throw new ForbiddenError('Staff account is not linked to a practice');
     }

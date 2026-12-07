@@ -16,8 +16,11 @@ jest.mock('../../../src/utils/audit-logger', () => ({
 }));
 
 import {
+  clearStaffLinkCache,
   findStaffLink,
+  findStaffLinkForAuth,
   setClinicStaffStatus,
+  STAFF_LINK_CACHE_TTL_MS,
   updateClinicStaffCapabilities,
   updateOwnEditorRounds,
   upsertClinicStaffLink,
@@ -137,6 +140,74 @@ describe('upsertClinicStaffLink', () => {
       upsertEditorStaffLink({ doctorId: DOCTOR_ID, staffUserId: STAFF_ID }, 'cid')
     ).rejects.toBeInstanceOf(ConflictError);
     expect(upsert).not.toHaveBeenCalled();
+  });
+});
+
+describe('findStaffLinkForAuth (request-auth cache)', () => {
+  beforeEach(() => {
+    clearStaffLinkCache();
+  });
+
+  it('reads the row once, then serves repeat requests from the cache', async () => {
+    const first = await findStaffLinkForAuth(STAFF_ID, 'cid');
+    const second = await findStaffLinkForAuth(STAFF_ID, 'cid');
+    expect(second).toEqual(first);
+    expect(from).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads again after any staff change on this server', async () => {
+    await findStaffLinkForAuth(STAFF_ID, 'cid');
+    await setClinicStaffStatus(STAFF_ID, 'suspended', 'cid');
+    from.mockClear();
+
+    await findStaffLinkForAuth(STAFF_ID, 'cid');
+    expect(from).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads again even when the staff change fails part way', async () => {
+    await findStaffLinkForAuth(STAFF_ID, 'cid');
+    maybeSingle.mockResolvedValueOnce({ data: null, error: null });
+    await expect(setClinicStaffStatus(STAFF_ID, 'suspended', 'cid')).rejects.toBeInstanceOf(
+      NotFoundError
+    );
+    from.mockClear();
+
+    await findStaffLinkForAuth(STAFF_ID, 'cid');
+    expect(from).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads again once the entry is older than the time limit', async () => {
+    const realNow = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(realNow);
+    try {
+      await findStaffLinkForAuth(STAFF_ID, 'cid');
+      clock.mockReturnValue(realNow + STAFF_LINK_CACHE_TTL_MS - 1);
+      await findStaffLinkForAuth(STAFF_ID, 'cid');
+      expect(from).toHaveBeenCalledTimes(1);
+
+      clock.mockReturnValue(realNow + STAFF_LINK_CACHE_TTL_MS + 1);
+      await findStaffLinkForAuth(STAFF_ID, 'cid');
+      expect(from).toHaveBeenCalledTimes(2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('never caches a missing link, so a newly linked login works at once', async () => {
+    maybeSingle.mockResolvedValueOnce({ data: null, error: null });
+    expect(await findStaffLinkForAuth(STAFF_ID, 'cid')).toBeNull();
+    expect(await findStaffLinkForAuth(STAFF_ID, 'cid')).not.toBeNull();
+    expect(from).toHaveBeenCalledTimes(2);
+  });
+
+  it('hands out copies, so one request cannot change what the next one sees', async () => {
+    await findStaffLinkForAuth(STAFF_ID, 'cid');
+    const first = await findStaffLinkForAuth(STAFF_ID, 'cid');
+    first!.capabilities.push('settings');
+    first!.status = 'suspended';
+    const second = await findStaffLinkForAuth(STAFF_ID, 'cid');
+    expect(second!.capabilities).not.toContain('settings');
+    expect(second!.status).toBe('active');
   });
 });
 

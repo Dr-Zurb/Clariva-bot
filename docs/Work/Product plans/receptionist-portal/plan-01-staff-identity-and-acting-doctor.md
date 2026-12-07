@@ -59,6 +59,12 @@ After this batch those two meanings are separate values — `req.actingDoctorId`
 
   *Why no cache:* the doctor path short-circuits on the absent role claim and does **zero** extra queries, so this adds no cost to 99% of traffic. One indexed lookup on the staff path is not worth the revocation-lag correctness risk.
 
+  *Amended 2026-12-07 (founder decision):* desk saves and check-ins were slow from the clinic (each database trip ~0.25 s), so request auth now reads the row through a short cache: `findStaffLinkForAuth` in `clinic-staff-service.ts`, used by `resolveActingDoctor` and `resolveEditorSeat`.
+  - Entries last **60 s** from the read (not sliding). A missing row is never cached.
+  - Every `clinic_staff` write in that service (link, suspend, reactivate, capability change, remove) clears the whole cache on that server, so a change made from the app applies on the next request.
+  - **Accepted revocation lag:** a change made on another server instance, or edited directly in the database, can take up to 60 s to apply.
+  - Write paths and their pre-checks keep calling the uncached `findStaffLink`.
+
 - **DL-5: One staff member maps to exactly one doctor** (R5). Enforced by `UNIQUE (staff_user_id)` on `clinic_staff`, not by application code. Multi-doctor support means dropping that constraint and adding a doctor-switcher — a later program, not a later patch.
 
 - **DL-6: Actor-aware auditing needs no migration.** `audit_logs.metadata JSONB` already exists (migration 001). Audit writes on staff-serviced requests record `user_id = actorId` and `metadata.on_behalf_of_doctor_id = actingDoctorId`. Doctor-serviced requests are byte-identical to today — no `metadata` key added, so existing log queries and fixtures don't shift.
@@ -217,7 +223,7 @@ curl -s -o /dev/null -w '%{http_code}\n' \
 |---|---|---|
 | The DL-2 deny check sits in `authenticateToken`, the hottest path in the API — a mistake here breaks **every** authenticated request | **H** | The check is a single string comparison guarded on a claim that is absent for all existing users, so the doctor path cannot enter it. Land `rp-03` alone, run the full suite, and verify a doctor request before `rp-04` starts. |
 | Staff JWT reaches a non-opted route and is silently treated as a doctor with an empty tenant | **H** | Exactly what DL-2 prevents. Acceptance gate tests three representative route shapes, not one. |
-| Suspension doesn't take effect because of caching added "for performance" | **M** | DL-4 forbids a cache in V1. If p95 on the staff path later demands one, the TTL and its revocation lag must be an explicit decision in a follow-up, not an implementation detail. |
+| Suspension doesn't take effect because of caching added "for performance" | **M** | DL-4 forbade a cache in V1. The 2026-12-07 amendment under DL-4 made that explicit decision: 60 s TTL, cleared on every staff write on the same server, up to 60 s lag otherwise. |
 | Audit change alters existing rows and breaks log queries or compliance fixtures | **M** | DL-6 makes the parameter optional and additive; the acceptance gate asserts byte-identical output for the no-arg case. |
 | `UNIQUE (staff_user_id)` blocks a legitimate future multi-doctor case and someone drops it ad hoc | **M** | DL-5 states the constraint is the enforcement point for R5. Dropping it is a roadmap decision requiring a doctor-switcher, and belongs in a new plan. |
 | Someone starts the controller sweep "while they're in there" | **M** | DL-1 plus the Scope Guard below. The sweep has no pilot value and is explicitly not authorised. |

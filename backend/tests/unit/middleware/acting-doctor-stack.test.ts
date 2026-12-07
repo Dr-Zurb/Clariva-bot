@@ -30,6 +30,7 @@ jest.mock('../../../src/utils/audit-logger', () => ({
 }));
 jest.mock('../../../src/services/clinic-staff-service', () => ({
   findStaffLink: (...args: unknown[]) => findStaffLink(...args),
+  findStaffLinkForAuth: (...args: unknown[]) => findStaffLink(...args),
 }));
 
 import { staffCapability } from '../../../src/middleware/allow-staff';
