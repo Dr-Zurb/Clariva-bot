@@ -2038,7 +2038,7 @@ export function DeskIntakeClient({ token: initialToken }: { token: string }) {
                   onClick={() => selectPatient(row)}
                 >
                   <span className="self-stretch bg-primary/50" aria-hidden />
-                  <span className="px-2 py-2 tabular-nums text-xs text-muted-foreground">
+                  <span className="min-w-0 truncate px-2 py-2 tabular-nums text-xs text-muted-foreground">
                     {row.medical_record_number ?? "—"}
                   </span>
                   <span className="flex min-w-0 items-center gap-1.5 px-2 py-2">
@@ -2242,7 +2242,7 @@ export function DeskIntakeClient({ token: initialToken }: { token: string }) {
                       : String(total);
                   return `${count} ${noun} `;
                 })()}
-                {deskSearchKind(query) === "phone" ? (
+                {deskSearchKind(query) === "phone" && isCompleteDeskPhone(query) ? (
                   <>
                     on{" "}
                     <span className="tabular-nums text-foreground">

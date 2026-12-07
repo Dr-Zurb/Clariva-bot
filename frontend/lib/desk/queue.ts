@@ -188,11 +188,12 @@ export function nextDeskQueueToken(
   return max + 1;
 }
 
+/** MRN columns are 120px: imported gov CR numbers are 15 digits. */
 export const DESK_QUEUE_GRID =
-  "4px 36px 72px 80px minmax(110px, 1.2fr) 64px minmax(100px, 1fr) 110px 80px 88px 56px minmax(92px, 0.7fr) 132px";
+  "4px 36px 72px 120px minmax(110px, 1.2fr) 64px minmax(100px, 1fr) 110px 80px 88px 56px minmax(92px, 0.7fr) 132px";
 
 export const DESK_MATCH_GRID =
-  "4px 80px minmax(110px, 1.4fr) 64px minmax(100px, 1.1fr) 110px 108px";
+  "4px 120px minmax(110px, 1.4fr) 64px minmax(100px, 1.1fr) 110px 108px";
 
 export const DESK_MATCH_HEADER = [
   { key: "bar", label: "", srOnly: true },
@@ -205,7 +206,7 @@ export const DESK_MATCH_HEADER = [
 ] as const;
 
 export const DESK_LABS_GRID =
-  "4px 68px 80px minmax(200px, 1.6fr) 56px 104px minmax(160px, 2fr) 120px 124px";
+  "4px 68px 120px minmax(200px, 1.6fr) 56px 104px minmax(160px, 2fr) 120px 124px";
 
 export const DESK_LABS_HEADER = [
   { key: "bar", label: "", srOnly: true },
