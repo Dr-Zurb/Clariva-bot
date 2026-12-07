@@ -100,7 +100,8 @@ export async function getRollingAverageConsultationSeconds(
   return durations.reduce((a, b) => a + b, 0) / durations.length;
 }
 
-async function getNextTokenNumber(
+/** Next token for a doctor session day (max + 1). */
+export async function getNextQueueTokenNumber(
   doctorId: string,
   sessionDateYmd: string,
   correlationId: string
@@ -155,12 +156,16 @@ export async function getQueueTokenForAppointment(
   return typeof n === 'number' ? n : null;
 }
 
+const QUEUE_TOKEN_INSERT_RETRIES = 2;
+
 export async function createQueueEntryAfterBooking(
   appointmentId: string,
   doctorId: string,
   appointmentDate: Date,
   timezone: string,
-  correlationId: string
+  correlationId: string,
+  /** Token already read alongside the appointment insert. */
+  presetTokenNumber?: number
 ): Promise<number> {
   const admin = getSupabaseAdminClient();
   if (!admin) {
@@ -168,21 +173,30 @@ export async function createQueueEntryAfterBooking(
   }
 
   const sessionDateYmd = sessionDateFromAppointmentDate(appointmentDate, timezone);
-  const tokenNumber = await getNextTokenNumber(doctorId, sessionDateYmd, correlationId);
+  let tokenNumber =
+    presetTokenNumber ?? (await getNextQueueTokenNumber(doctorId, sessionDateYmd, correlationId));
 
-  const { error } = await admin.from('opd_queue_entries').insert({
-    doctor_id: doctorId,
-    appointment_id: appointmentId,
-    session_date: sessionDateYmd,
-    token_number: tokenNumber,
-    position: tokenNumber,
-    status: 'waiting',
-  });
+  // Two desks checking in at the same moment can read the same next token;
+  // the unique token index rejects the second insert, so read again and retry.
+  for (let attempt = 0; ; attempt += 1) {
+    const { error } = await admin.from('opd_queue_entries').insert({
+      doctor_id: doctorId,
+      appointment_id: appointmentId,
+      session_date: sessionDateYmd,
+      token_number: tokenNumber,
+      position: tokenNumber,
+      status: 'waiting',
+    });
+    if (!error) return tokenNumber;
 
-  if (error) {
-    handleSupabaseError(error, correlationId);
+    const tokenTaken =
+      (error as { code?: string }).code === '23505' &&
+      /token/i.test((error as { message?: string }).message ?? '');
+    if (!tokenTaken || attempt >= QUEUE_TOKEN_INSERT_RETRIES) {
+      handleSupabaseError(error, correlationId);
+    }
+    tokenNumber = await getNextQueueTokenNumber(doctorId, sessionDateYmd, correlationId);
   }
-  return tokenNumber;
 }
 
 /**
@@ -264,7 +278,7 @@ export async function previewQueueDay(input: {
     input.date,
     input.timezone
   );
-  const nextToken = await getNextTokenNumber(input.doctorId, input.date, input.correlationId);
+  const nextToken = await getNextQueueTokenNumber(input.doctorId, input.date, input.correlationId);
   const avgSeconds = await getRollingAverageConsultationSeconds(input.doctorId, input.correlationId);
   return buildQueueDayPreview({
     windows,
