@@ -55,6 +55,17 @@ The bottleneck is Wave 1 — **single lane, sequential, because both tasks edit 
 
 ---
 
+### Follow-up 2026-12-07: keep database connections open
+
+The Wave 1 gate left the request floor at the DB round trip. Part of that floor was reconnecting: Node's built-in `fetch` closes an idle connection after 4 s, and desk staff click every few seconds to minutes. So nearly every desk action opened a new TCP + TLS connection to Supabase before its first read.
+
+- **Before:** from a dev Mac, the same read after 6 s idle had a median of 407–460 ms on a new connection and 219–245 ms on a kept connection. New connections sometimes stalled for 1–9 s.
+- **What changed:** `backend/src/config/supabase-http.ts` gives both Supabase clients (`config/database.ts`, `global.fetch`) undici's fetch with a keep-alive Agent that closes idle connections after 60 s.
+- **Why 60 s:** Supabase kept idle connections open for at least 150 s in the same test (it sends no `Keep-Alive` hint), so 60 s stays well below the server's limit.
+- **Error handling:** network errors keep the `TypeError: fetch failed` shape that `database.ts` retries on.
+- **Tests:** `tests/unit/config/supabase-http.test.ts`.
+- **Not yet measured on Render.** The saving there depends on the Render-to-Supabase distance.
+
 ## Cost estimate
 
 | Wave | Tasks | Sonnet 4.6 chats | Opus 4.7 chats | Wall-clock |
