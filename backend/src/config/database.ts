@@ -1,6 +1,7 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { env } from './env';
 import { logger } from './logger';
+import { supabaseFetch } from './supabase-http';
 
 /**
  * Database Configuration
@@ -34,6 +35,8 @@ export const supabase: SupabaseClient = createClient(supabaseUrl, supabaseAnonKe
   auth: {
     persistSession: false, // Server-side: don't persist sessions
   },
+  // Keeps connections open between requests (see supabase-http.ts).
+  global: { fetch: supabaseFetch },
 });
 
 /**
@@ -49,6 +52,7 @@ export const supabaseAdmin: SupabaseClient | null = supabaseServiceRoleKey
       auth: {
         persistSession: false, // Server-side: don't persist sessions
       },
+      global: { fetch: supabaseFetch },
     })
   : null;
 
