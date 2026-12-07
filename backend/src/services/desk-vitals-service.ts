@@ -95,8 +95,12 @@ export async function getDeskVitals(
   correlationId: string,
   actorId: string
 ): Promise<PatientVitalsReading | null> {
-  const appointment = await loadCheckedInAppointment(appointmentId, doctorId, correlationId);
-  const row = await findDeskVitalsRow(appointmentId, doctorId, correlationId);
+  // Both reads at once; the vitals read is doctor-scoped and is returned only
+  // after the appointment checks pass.
+  const [appointment, row] = await Promise.all([
+    loadCheckedInAppointment(appointmentId, doctorId, correlationId),
+    findDeskVitalsRow(appointmentId, doctorId, correlationId),
+  ]);
   await logDataAccess(correlationId, actorId, 'patient_vitals', appointment.patient_id);
   return row;
 }
@@ -108,8 +112,11 @@ export async function upsertDeskVitals(
   correlationId: string,
   actorId: string
 ): Promise<PatientVitalsReading> {
-  const appointment = await loadCheckedInAppointment(appointmentId, doctorId, correlationId);
-  const existing = await findDeskVitalsRow(appointmentId, doctorId, correlationId);
+  // Both reads at once; nothing is written until the appointment checks pass.
+  const [appointment, existing] = await Promise.all([
+    loadCheckedInAppointment(appointmentId, doctorId, correlationId),
+    findDeskVitalsRow(appointmentId, doctorId, correlationId),
+  ]);
   const nowIso = new Date().toISOString();
   const onBehalf = actorId !== doctorId ? doctorId : undefined;
 

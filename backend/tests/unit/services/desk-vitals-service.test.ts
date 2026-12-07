@@ -72,26 +72,65 @@ describe('getDeskVitals', () => {
     expect(logDataAccess).toHaveBeenCalledWith('cid', ACTOR_ID, 'patient_vitals', PATIENT_ID);
   });
 
-  it('rejects before check-in', async () => {
+  it('rejects before check-in and returns no reading', async () => {
     const apt = appointmentChain({ ...CHECKED_IN, patient_checked_in_at: null });
+    const vitals = vitalsLookupChain({ id: VITALS_ID, heart_rate: 72 });
     (getSupabaseAdminClient as jest.Mock).mockReturnValue({
-      from: jest.fn(() => apt),
+      from: jest.fn((table: string) => (table === 'appointments' ? apt : vitals)),
     });
 
     await expect(getDeskVitals(APT_ID, DOCTOR_ID, 'cid', ACTOR_ID)).rejects.toBeInstanceOf(
       ValidationError
     );
+    expect(logDataAccess).not.toHaveBeenCalled();
   });
 
   it('hides another doctor appointment', async () => {
     const apt = appointmentChain({ ...CHECKED_IN, doctor_id: 'other' });
+    const vitals = vitalsLookupChain(null);
     (getSupabaseAdminClient as jest.Mock).mockReturnValue({
-      from: jest.fn(() => apt),
+      from: jest.fn((table: string) => (table === 'appointments' ? apt : vitals)),
     });
 
     await expect(getDeskVitals(APT_ID, DOCTOR_ID, 'cid', ACTOR_ID)).rejects.toBeInstanceOf(
       NotFoundError
     );
+    expect(logDataAccess).not.toHaveBeenCalled();
+  });
+});
+
+describe('upsertDeskVitals guards', () => {
+  it('writes nothing before check-in, even though the reading lookup ran alongside', async () => {
+    const apt = appointmentChain({ ...CHECKED_IN, patient_checked_in_at: null });
+    const vitals = {
+      ...vitalsLookupChain({ id: VITALS_ID, heart_rate: 72 }),
+      insert: jest.fn(),
+      update: jest.fn(),
+    };
+    (getSupabaseAdminClient as jest.Mock).mockReturnValue({
+      from: jest.fn((table: string) => (table === 'appointments' ? apt : vitals)),
+    });
+
+    await expect(
+      upsertDeskVitals(APT_ID, DOCTOR_ID, { heartRate: 80 }, 'cid', ACTOR_ID)
+    ).rejects.toBeInstanceOf(ValidationError);
+    expect(vitals.insert).not.toHaveBeenCalled();
+    expect(vitals.update).not.toHaveBeenCalled();
+    expect(logDataModification).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing on another doctor appointment', async () => {
+    const apt = appointmentChain({ ...CHECKED_IN, doctor_id: 'other' });
+    const vitals = { ...vitalsLookupChain(null), insert: jest.fn(), update: jest.fn() };
+    (getSupabaseAdminClient as jest.Mock).mockReturnValue({
+      from: jest.fn((table: string) => (table === 'appointments' ? apt : vitals)),
+    });
+
+    await expect(
+      upsertDeskVitals(APT_ID, DOCTOR_ID, { heartRate: 80 }, 'cid', ACTOR_ID)
+    ).rejects.toBeInstanceOf(NotFoundError);
+    expect(vitals.insert).not.toHaveBeenCalled();
+    expect(vitals.update).not.toHaveBeenCalled();
   });
 });
 
