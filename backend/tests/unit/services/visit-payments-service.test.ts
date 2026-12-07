@@ -150,24 +150,70 @@ describe('collectVisitPayment', () => {
     );
   });
 
-  it('rejects cancelled visits', async () => {
+  it('rejects cancelled visits and writes nothing', async () => {
     const apt = appointmentChain({ ...OPEN_APT, status: 'cancelled' });
+    const payments = { ...paymentListChain([]), insert: jest.fn() };
     (getSupabaseAdminClient as jest.Mock).mockReturnValue({
-      from: jest.fn(() => apt),
+      from: jest.fn((table: string) => (table === 'appointments' ? apt : payments)),
     });
     await expect(
       collectVisitPayment(APT_ID, DOCTOR_ID, { method: 'cash', amountMinor: 100 }, 'cid', ACTOR_ID)
     ).rejects.toBeInstanceOf(ValidationError);
+    expect(payments.insert).not.toHaveBeenCalled();
   });
 
-  it('hides another doctor appointment', async () => {
+  it('hides another doctor appointment and writes nothing', async () => {
     const apt = appointmentChain({ ...OPEN_APT, doctor_id: 'other' });
+    const payments = { ...paymentListChain([]), insert: jest.fn() };
     (getSupabaseAdminClient as jest.Mock).mockReturnValue({
-      from: jest.fn(() => apt),
+      from: jest.fn((table: string) => (table === 'appointments' ? apt : payments)),
     });
     await expect(
       collectVisitPayment(APT_ID, DOCTOR_ID, { method: 'cash', amountMinor: 100 }, 'cid', ACTOR_ID)
     ).rejects.toBeInstanceOf(NotFoundError);
+    expect(payments.insert).not.toHaveBeenCalled();
+  });
+
+  it('reads the visit, its payments and the fee settings at the same time', async () => {
+    const order: string[] = [];
+    const deferred = <T,>() => {
+      let resolve!: (v: T) => void;
+      const promise = new Promise<T>((r) => (resolve = r));
+      return { promise, resolve };
+    };
+    const aptGate = deferred<unknown>();
+    const apt = {
+      select: jest.fn().mockReturnThis(),
+      eq: jest.fn().mockReturnThis(),
+      maybeSingle: jest.fn(() => {
+        order.push('appointment');
+        return aptGate.promise;
+      }),
+    };
+    const list = {
+      select: jest.fn().mockReturnThis(),
+      eq: jest.fn().mockReturnThis(),
+      order: jest.fn(async () => {
+        order.push('payments');
+        return { data: [], error: null };
+      }),
+    };
+    (getSupabaseAdminClient as jest.Mock).mockReturnValue({
+      from: jest.fn((table: string) => (table === 'appointments' ? apt : list)),
+    });
+
+    const pending = collectVisitPayment(
+      APT_ID,
+      DOCTOR_ID,
+      { method: 'cash', amountMinor: 100 },
+      'cid',
+      ACTOR_ID
+    ).catch((e: unknown) => e);
+    await new Promise((r) => setImmediate(r));
+    // The payment list was read before the appointment read finished.
+    expect(order).toEqual(['appointment', 'payments']);
+    aptGate.resolve({ data: { ...OPEN_APT, status: 'cancelled' }, error: null });
+    expect(await pending).toBeInstanceOf(ValidationError);
   });
 
   it('rejects no charge after a collection', async () => {
