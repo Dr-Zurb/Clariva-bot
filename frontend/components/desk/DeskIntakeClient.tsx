@@ -14,6 +14,12 @@ import { DeskMovePanel } from "@/components/desk/DeskMovePanel";
 import { DeskPatientFacts } from "@/components/desk/DeskPatientFacts";
 import { DeskPaymentStep } from "@/components/desk/DeskPaymentStep";
 import { DeskSplit } from "@/components/desk/DeskSplit";
+import {
+  DESK_REQUIRED_FIELD_FOCUS,
+  deskMissingCheckInFields,
+  deskMissingFieldsLabel,
+  type DeskRequiredField,
+} from "@/lib/desk/checkin-ready";
 import { DeskPrepPanel } from "@/components/desk/DeskPrepPanel";
 import { cn } from "@/lib/utils";
 import {
@@ -56,7 +62,6 @@ import {
   digitsLast10,
   formatDeskPhone,
   isCompleteDeskPhone,
-  deskPatientMissingMobile,
 } from "@/lib/desk/phone";
 import {
   DESK_GUARDIAN_RELATIONS,
@@ -144,7 +149,9 @@ function titleCaseDeskName(raw: string): string {
     .join(" ");
 }
 
-const DESK_MOBILE_FIRST = "Add the patient's mobile number to check in.";
+function deskCompleteFirstMessage(fields: DeskRequiredField[]): string {
+  return `Add ${deskMissingFieldsLabel(fields)} to check in.`;
+}
 
 export function DeskIntakeClient({ token: initialToken }: { token: string }) {
   const { token } = useSessionAccessToken(initialToken);
@@ -277,10 +284,11 @@ export function DeskIntakeClient({ token: initialToken }: { token: string }) {
     setSaveError(null);
   }
 
-  const patientMissingMobile = patient
-    ? deskPatientMissingMobile(patient.phone)
-    : false;
-  const editNeedsMobile = formMode === "edit" && patientMissingMobile;
+  const patientMissingFields: DeskRequiredField[] = patient
+    ? deskMissingCheckInFields(patient)
+    : [];
+  const patientNeedsDetails = patientMissingFields.length > 0;
+  const editNeedsDetails = formMode === "edit" && patientNeedsDetails;
 
   function fillFormFromPatient(row: DeskPatientCard) {
     setName(titleCaseDeskName(row.name));
@@ -362,11 +370,15 @@ export function DeskIntakeClient({ token: initialToken }: { token: string }) {
     clearFormFields();
   }
 
-  function openMobileForm(row: DeskPatientCard) {
+  /** Open the filled form and put the cursor on the topmost empty required field. */
+  function openDetailsForm(row: DeskPatientCard) {
     fillFormFromPatient(row);
     setFormMode("edit");
+    const first = deskMissingCheckInFields(row)[0] ?? "mobile";
     window.setTimeout(() => {
-      document.getElementById("desk-register-phone")?.focus();
+      document
+        .querySelector<HTMLElement>(DESK_REQUIRED_FIELD_FOCUS[first])
+        ?.focus();
     }, 0);
   }
 
@@ -384,8 +396,8 @@ export function DeskIntakeClient({ token: initialToken }: { token: string }) {
     setCheckingIn(false);
     setCheckedInToken(null);
     arriveJobRef.current = null;
-    if (!row.archived_at && deskPatientMissingMobile(row.phone)) {
-      openMobileForm(row);
+    if (!row.archived_at && deskMissingCheckInFields(row).length > 0) {
+      openDetailsForm(row);
     }
   }
 
@@ -800,9 +812,10 @@ export function DeskIntakeClient({ token: initialToken }: { token: string }) {
 
   function startArrive(existingId?: string) {
     if (!patient || arriveJobRef.current) return;
-    if (deskPatientMissingMobile(patient.phone)) {
-      setBookError(DESK_MOBILE_FIRST);
-      openMobileForm(patient);
+    const missingBeforeVisit = deskMissingCheckInFields(patient);
+    if (missingBeforeVisit.length > 0) {
+      setBookError(deskCompleteFirstMessage(missingBeforeVisit));
+      openDetailsForm(patient);
       return;
     }
     setCheckedInToken(todayToken ?? nextDeskQueueToken(todayRows));
@@ -825,9 +838,10 @@ export function DeskIntakeClient({ token: initialToken }: { token: string }) {
     arrive: boolean;
   }) {
     if (!patient) return;
-    if (deskPatientMissingMobile(patient.phone)) {
-      setBookError(DESK_MOBILE_FIRST);
-      openMobileForm(patient);
+    const missingBeforeVisit = deskMissingCheckInFields(patient);
+    if (missingBeforeVisit.length > 0) {
+      setBookError(deskCompleteFirstMessage(missingBeforeVisit));
+      openDetailsForm(patient);
       return;
     }
     setBooking(true);
@@ -1166,15 +1180,15 @@ export function DeskIntakeClient({ token: initialToken }: { token: string }) {
         <div className="min-w-0">
           <p className="text-sm font-semibold text-foreground">
             {formMode === "edit"
-              ? editNeedsMobile
-                ? "Add mobile to check in"
+              ? editNeedsDetails
+                ? "Complete details to check in"
                 : "Edit patient"
               : "New patient"}
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {formMode === "edit"
-              ? editNeedsMobile
-                ? "This record has no mobile. Ask the patient for it, then save."
+              ? editNeedsDetails
+                ? `Missing ${deskMissingFieldsLabel(patientMissingFields)}. Ask the patient, then save.`
                 : "Save changes to this record. Mobile collisions will ask before overwrite."
               : "We'll look for an existing record as you type."}
           </p>
@@ -1572,7 +1586,7 @@ export function DeskIntakeClient({ token: initialToken }: { token: string }) {
   );
   const showArrive =
     !isArchived &&
-    !patientMissingMobile &&
+    !patientNeedsDetails &&
     !deskVitalsAppointmentId &&
     todayBucket !== "arrived" &&
     todayBucket !== "seen";
@@ -1605,19 +1619,19 @@ export function DeskIntakeClient({ token: initialToken }: { token: string }) {
               {bookError}
             </p>
           ) : null}
-          {patientMissingMobile && !isArchived ? (
+          {patientNeedsDetails && !isArchived ? (
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2">
               <p className="text-sm text-foreground">
-                No mobile on file. Add it to check in.
+                {deskCompleteFirstMessage(patientMissingFields)}
               </p>
               {formMode !== "edit" ? (
                 <Button
                   type="button"
                   size="sm"
                   variant="secondary"
-                  onClick={() => openMobileForm(patient)}
+                  onClick={() => openDetailsForm(patient)}
                 >
-                  Add mobile
+                  Add details
                 </Button>
               ) : null}
             </div>
