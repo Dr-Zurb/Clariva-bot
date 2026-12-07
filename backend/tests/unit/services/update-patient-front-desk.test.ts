@@ -91,6 +91,9 @@ describe('updatePatientForFrontDesk', () => {
     grantOwnedAccess();
     eq.mockImplementation(() => ({
       eq,
+      or(this: unknown) {
+        return this;
+      },
       single,
       maybeSingle,
       select,
@@ -106,6 +109,8 @@ describe('updatePatientForFrontDesk', () => {
     const result = await updatePatientForFrontDesk(DOCTOR_ID, PATIENT_ID, BODY, 'cid', ACTOR_ID);
 
     expect(result.kind).toBe('updated');
+    // Edits check mobile collisions only, not name/age look-alikes.
+    expect(findPossiblePatientMatches).not.toHaveBeenCalled();
     if (result.kind === 'updated') {
       expect(result.patient.guardian_name).toBe('Anil Sharma');
     }
@@ -130,15 +135,19 @@ describe('updatePatientForFrontDesk', () => {
 
   it('returns possible_duplicates when another owned patient shares the phone', async () => {
     grantOwnedAccess();
-    findPossiblePatientMatches.mockResolvedValue([
-      { patientId: OTHER_ID, name: 'Other', phone: '9814861579', confidence: 0.8 },
-    ]);
     eq.mockImplementation(() => ({
       eq,
+      or(this: unknown) {
+        return this;
+      },
       single,
       maybeSingle,
       select,
-      then: (resolve: (v: unknown) => void) => resolve({ data: [], error: null }),
+      then: (resolve: (v: unknown) => void) =>
+        resolve({
+          data: [{ id: OTHER_ID, name: 'Other', phone: '9814861579', archived_at: null }],
+          error: null,
+        }),
     }));
 
     const result = await updatePatientForFrontDesk(DOCTOR_ID, PATIENT_ID, BODY, 'cid');
@@ -157,6 +166,9 @@ describe('updatePatientForFrontDesk', () => {
     ]);
     eq.mockImplementation(() => ({
       eq,
+      or(this: unknown) {
+        return this;
+      },
       single,
       maybeSingle,
       select,

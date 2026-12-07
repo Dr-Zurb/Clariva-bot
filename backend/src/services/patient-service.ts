@@ -1727,22 +1727,17 @@ export async function updatePatientForFrontDesk(
     derivedDob != null ? (ageYearsFromIsoDate(derivedDob) ?? undefined) : data.age;
 
   if (!data.confirmNew) {
-    const [fuzzy, ownedPhone, ownedAlt] = await Promise.all([
-      findPossiblePatientMatches(
-        doctorId,
-        data.phone,
-        data.name,
-        ageYears,
-        data.gender,
-        correlationId,
-        data.guardianName
-      ),
+    // Editing an existing record: only a mobile already on another record is a
+    // collision worth asking about. Name/age look-alikes are not — on a large
+    // roster with common names (e.g. an imported gov OPD list) they flag most
+    // saves. New registrations still run the fuzzy identity check.
+    const [ownedPhone, ownedAlt] = await Promise.all([
       findOwnedPatientsByPhoneLast10(doctorId, data.phone, correlationId),
       altForStore
         ? findOwnedPatientsByPhoneLast10(doctorId, altForStore, correlationId)
         : Promise.resolve([]),
     ]);
-    const matches = mergeMatches(mergeMatches(fuzzy, ownedPhone), ownedAlt).filter(
+    const matches = mergeMatches(ownedPhone, ownedAlt).filter(
       (row) => row.patientId !== patientId
     );
     if (matches.length > 0) {
