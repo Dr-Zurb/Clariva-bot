@@ -55,34 +55,64 @@ const OWNED_PATIENT_SELECTS = [
 async function loadDoctorOwnedPatients(
   admin: NonNullable<ReturnType<typeof getSupabaseAdminClient>>,
   doctorId: string,
-  correlationId: string
+  correlationId: string,
+  opts: { activeOnly?: boolean } = {}
 ): Promise<DoctorOwnedPatientRow[]> {
-  let selectIdx = 0;
-  const out: DoctorOwnedPatientRow[] = [];
-  for (let from = 0; ; ) {
-    const { data, error } = await admin
+  const page = (selectIdx: number, from: number, withCount: boolean) => {
+    let q = admin
       .from('patients')
-      .select(OWNED_PATIENT_SELECTS[selectIdx])
-      .eq('doctor_id', doctorId)
-      .order('id', { ascending: true })
-      .range(from, from + OWNED_PATIENTS_PAGE - 1);
+      .select(OWNED_PATIENT_SELECTS[selectIdx], withCount ? { count: 'exact' } : undefined)
+      .eq('doctor_id', doctorId);
+    // Only the first select has archived_at (older schemas fall back without it).
+    if (opts.activeOnly && selectIdx === 0) q = q.is('archived_at', null);
+    return q.order('id', { ascending: true }).range(from, from + OWNED_PATIENTS_PAGE - 1);
+  };
 
-    if (error) {
-      const msg = error.message ?? '';
-      if (selectIdx === 0 && /archived_at/i.test(msg)) {
-        selectIdx = 1;
-        continue;
-      }
-      if (selectIdx < 2 && /guardian_name|alt_phone/i.test(msg)) {
-        selectIdx = 2;
-        continue;
-      }
-      handleSupabaseError(error, correlationId);
+  // First page also returns the total, so the rest can be fetched together
+  // (a doctor with thousands of imported patients used to pay one round trip
+  // per 1,000 rows, one after another).
+  let selectIdx = 0;
+  let first: Awaited<ReturnType<typeof page>>;
+  for (;;) {
+    first = await page(selectIdx, 0, true);
+    if (!first.error) break;
+    const msg = first.error.message ?? '';
+    if (selectIdx === 0 && /archived_at/i.test(msg)) {
+      selectIdx = 1;
+      continue;
     }
+    if (selectIdx < 2 && /guardian_name|alt_phone/i.test(msg)) {
+      selectIdx = 2;
+      continue;
+    }
+    handleSupabaseError(first.error, correlationId);
+  }
 
-    const rows = (data ?? []) as unknown as DoctorOwnedPatientRow[];
+  const out = [...((first.data ?? []) as unknown as DoctorOwnedPatientRow[])];
+  if (out.length < OWNED_PATIENTS_PAGE) return out;
+
+  // Without a total (count unavailable), the loop below reads on page by page.
+  const total = first.count ?? 0;
+  const starts: number[] = [];
+  for (let from = OWNED_PATIENTS_PAGE; from < total; from += OWNED_PATIENTS_PAGE) {
+    starts.push(from);
+  }
+  const rest = await Promise.all(starts.map((from) => page(selectIdx, from, false)));
+  for (const res of rest) {
+    if (res.error) handleSupabaseError(res.error, correlationId);
+    out.push(...((res.data ?? []) as unknown as DoctorOwnedPatientRow[]));
+  }
+
+  // A patient registered between the count and the pages can push one row
+  // past the counted range; read on until a short page, as before.
+  let lastLen = rest.length ? (rest[rest.length - 1].data ?? []).length : out.length;
+  let from = OWNED_PATIENTS_PAGE * (starts.length + 1);
+  while (lastLen === OWNED_PATIENTS_PAGE) {
+    const res = await page(selectIdx, from, false);
+    if (res.error) handleSupabaseError(res.error, correlationId);
+    const rows = (res.data ?? []) as unknown as DoctorOwnedPatientRow[];
     out.push(...rows);
-    if (rows.length < OWNED_PATIENTS_PAGE) break;
+    lastLen = rows.length;
     from += OWNED_PATIENTS_PAGE;
   }
   return out;
@@ -182,7 +212,11 @@ export async function findPossiblePatientMatches(
 
   // Doctor-owned rows only. Do not `.in(id, appointmentIds)` — a few hundred
   // UUIDs overflow undici response headers and 500 the register form.
-  const patients = await loadDoctorOwnedPatients(admin, doctorId, correlationId ?? '');
+  // Archived rows are skipped below anyway; leaving them out of the read
+  // keeps the pages few for doctors with archived imports.
+  const patients = await loadDoctorOwnedPatients(admin, doctorId, correlationId ?? '', {
+    activeOnly: true,
+  });
   if (patients.length === 0) return [];
 
   const gNorm = (s: string) =>
