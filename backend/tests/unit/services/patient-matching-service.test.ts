@@ -22,6 +22,7 @@ function createMockChain(responses: { data: unknown; error: unknown }[]) {
     select: jest.fn().mockReturnThis(),
     eq: jest.fn().mockReturnThis(),
     not: jest.fn().mockReturnThis(),
+    is: jest.fn().mockReturnThis(),
     order: jest.fn().mockReturnThis(),
     range: jest.fn().mockReturnThis(),
     in: jest.fn().mockImplementation(function (this: unknown) {
@@ -260,5 +261,51 @@ describe('Patient Matching Service (e-task-2)', () => {
     );
 
     expect(result.map((m) => m.patientId)).toContain('p-target');
+  });
+
+  it('fetches the remaining pages together once the first page gives the total', async () => {
+    const page = (start: number) =>
+      Array.from({ length: 1000 }, (_, i) => ({
+        id: `p-${start + i}`,
+        name: 'Placeholder Person',
+        phone: `90000${String(start + i).padStart(5, '0')}`,
+        age: 40,
+        gender: 'male',
+        medical_record_number: `P-${start + i}`,
+      }));
+    const target = {
+      id: 'p-target',
+      name: 'Test Patient',
+      phone: '9123456789',
+      age: 30,
+      gender: 'female',
+      medical_record_number: 'P-T',
+    };
+    const mock = createMockChain([
+      { data: page(0), error: null, count: 2001 } as { data: unknown; error: unknown },
+      { data: page(1000), error: null },
+      { data: [target], error: null },
+    ]);
+    const chain = mock.from();
+    mock.from.mockClear();
+    (mockedDb.getSupabaseAdminClient as jest.Mock).mockReturnValue({ from: mock.from });
+
+    const result = await findPossiblePatientMatches(
+      doctorId,
+      '9123456789',
+      'Test Patient',
+      30,
+      'female',
+      correlationId
+    );
+
+    expect(result.map((m) => m.patientId)).toContain('p-target');
+    expect(mock.from).toHaveBeenCalledTimes(3);
+    expect((chain as { is: jest.Mock }).is).toHaveBeenCalledWith('archived_at', null);
+    expect((chain as { range: jest.Mock }).range.mock.calls).toEqual([
+      [0, 999],
+      [1000, 1999],
+      [2000, 2999],
+    ]);
   });
 });

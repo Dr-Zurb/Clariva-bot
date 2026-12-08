@@ -1636,19 +1636,22 @@ export async function createPatientForFrontDesk(
   }
 
   const patientId = (created as Patient).id;
-  const mrn = await ensurePatientMrnIfEligible(patientId, correlationId);
+  const existingMrn = (created as Patient).medical_record_number;
+  // MRN and the WhatsApp choice write different columns; run them together.
+  const [mrn] = await Promise.all([
+    existingMrn ? Promise.resolve(existingMrn) : assignMrnToPatientWithoutOne(patientId, correlationId),
+    applyWhatsappChoiceIfPresent({
+      patientId,
+      choice: data.whatsappOptIn,
+      method: 'desk',
+      actor: actorId ?? doctorId,
+      correlationId,
+    }),
+  ]);
   const patient: Patient = {
     ...(created as Patient),
-    medical_record_number: mrn ?? (created as Patient).medical_record_number,
+    medical_record_number: mrn ?? existingMrn,
   };
-
-  await applyWhatsappChoiceIfPresent({
-    patientId,
-    choice: data.whatsappOptIn,
-    method: 'desk',
-    actor: actorId ?? doctorId,
-    correlationId,
-  });
 
   const onBehalf = actorId && actorId !== doctorId ? doctorId : undefined;
   await logDataModification(
@@ -2188,6 +2191,20 @@ export async function assignMrnAfterPayment(
   if (fetchErr || !patient) return null;
 
   if (patient.medical_record_number) return patient.medical_record_number;
+
+  return assignMrnToPatientWithoutOne(patientId, correlationId);
+}
+
+/**
+ * Assign an MRN to a patient already known to have none (e.g. the row just
+ * inserted), skipping the re-read `assignMrnAfterPayment` does.
+ */
+async function assignMrnToPatientWithoutOne(
+  patientId: string,
+  correlationId: string
+): Promise<string | null> {
+  const admin = getSupabaseAdminClient();
+  if (!admin) throw new InternalError('Service role client not available');
 
   const { data: seqRow, error: seqErr } = await admin.rpc('assign_patient_mrn', {
     p_patient_id: patientId,
