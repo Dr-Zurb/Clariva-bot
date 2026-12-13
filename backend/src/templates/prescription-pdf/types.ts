@@ -116,7 +116,7 @@ export interface PrescriptionPdfBodyData {
   vitals: string | null;
   /** Free-text exam findings; null → section omitted. */
   examinationFindings: string | null;
-  /** Derived plain-text social history (from `prescriptions.social_history`). */
+  /** Social history as one line, without sexual history (`social-history-format.ts`). */
   socialHistory: string | null;
   provisionalDiagnosis: string | null;
   investigations: string | null;

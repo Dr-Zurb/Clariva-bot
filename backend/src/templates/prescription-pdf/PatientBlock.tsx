@@ -5,8 +5,9 @@
  */
 
 import * as React from 'react';
-import { View, Text } from '@react-pdf/renderer';
+import { View } from '@react-pdf/renderer';
 import { COLORS, resolvePdfAccent, styles } from './styles';
+import { Text } from './Text';
 import { letterheadTypePt } from '../../types/letterhead';
 import { formatAgeGender, formatGuardianLine } from './patient-identity';
 import type { PrescriptionPdfLayout, PrescriptionPdfPatientData } from './types';

@@ -168,7 +168,8 @@ export const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     paddingLeft: 12,
-    marginBottom: 4,
+    // Not a margin: a list that fits the page without it would leave its title behind.
+    paddingBottom: 4,
   },
   invCell: {
     width: '50%',

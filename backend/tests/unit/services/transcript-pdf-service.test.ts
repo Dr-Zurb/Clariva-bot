@@ -27,11 +27,18 @@
  * policy pipeline (covered by the recording-access-service test).
  */
 
-import { describe, expect, it, jest, beforeEach } from '@jest/globals';
+import { afterEach, describe, expect, it, jest, beforeEach } from '@jest/globals';
 
 jest.mock('../../../src/config/logger', () => ({
   logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() },
 }));
+
+jest.mock('../../../src/config/env', () => {
+  const actual = jest.requireActual('../../../src/config/env') as { env: Record<string, unknown> };
+  return {
+    env: { ...actual.env, VOICE_TRANSCRIPTION_ENABLED: false, RECORDING_MODE: 'off' },
+  };
+});
 
 jest.mock('../../../src/config/database', () => ({
   getSupabaseAdminClient: jest.fn(),
@@ -44,7 +51,11 @@ jest.mock('../../../src/services/recording-access-service', () => {
       this.name = 'MintReplayError';
     }
   }
+  const { decideVoiceReplay } = jest.requireActual<
+    typeof import('../../../src/services/recording-access-service')
+  >('../../../src/services/recording-access-service');
   return {
+    decideVoiceReplay,
     MintReplayError,
     runReplayPolicyChecks: jest.fn(),
     isSessionOrCompositionRevoked: jest.fn(),
@@ -79,6 +90,7 @@ jest.mock('../../../src/services/recording-gap-service', () => ({
 }));
 
 import * as database from '../../../src/config/database';
+import { env } from '../../../src/config/env';
 import * as recAccess from '../../../src/services/recording-access-service';
 import * as notif from '../../../src/services/notification-service';
 import * as doctorSettings from '../../../src/services/doctor-settings-service';
@@ -114,6 +126,11 @@ interface AdminMockInit {
   patientName?:            string;
   chatRows?:               Array<Record<string, unknown>>;
   transcriptRows?:         Array<Record<string, unknown>>;
+  transcriptError?:        string;
+  /** The session's stored recordings, and its voice capture in our own storage. */
+  recordings?:             Array<{ artifact_kind: string; deleted?: boolean }>;
+  recordingsError?:        string;
+  voiceCapture?:           { state: string; keep: boolean };
   storageListRows?:        Array<{ name: string; updated_at: string | null }>;
   storageListError?:       string | null;
   storageUploadError?:     string | null;
@@ -174,10 +191,50 @@ function buildAdminMock(opts: AdminMockInit = {}): {
         select: () => ({
           eq: () => ({
             neq: () => ({
-              order: async () => ({ data: opts.transcriptRows ?? [], error: null }),
+              order: async () =>
+                opts.transcriptError
+                  ? { data: null, error: { message: opts.transcriptError } }
+                  : { data: opts.transcriptRows ?? [], error: null },
             }),
           }),
         }),
+      };
+    }
+    if (table === 'recording_artifact_index') {
+      let rows = (opts.recordings ?? []).map((r, i) => ({
+        id:              `file_${i}`,
+        artifact_kind:   r.artifact_kind,
+        storage_uri:     `consult-voice/${SESSION_ID}/voice.m4a`,
+        hard_deleted_at: r.deleted ? ENDED_AT.toISOString() : null,
+      }));
+      const answer = opts.recordingsError
+        ? { data: null, error: { message: opts.recordingsError } }
+        : null;
+      const query = {
+        select: () => query,
+        eq: (column: string, value: string) => {
+          if (column === 'artifact_kind') rows = rows.filter((r) => r.artifact_kind === value);
+          return query;
+        },
+        in: (_column: string, kinds: string[]) => {
+          rows = rows.filter((r) => kinds.includes(r.artifact_kind));
+          return query;
+        },
+        is: () => {
+          rows = rows.filter((r) => r.hard_deleted_at === null);
+          return query;
+        },
+        limit: () => query,
+        then: (resolve: (v: unknown) => unknown) => resolve(answer ?? { data: rows, error: null }),
+      };
+      return query;
+    }
+    if (table === 'consult_voice_captures') {
+      const data = opts.voiceCapture
+        ? { patient_answer: 'yes', choice_locks_at: null, deleted_reason: null, ...opts.voiceCapture }
+        : null;
+      return {
+        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data, error: null }) }) }),
       };
     }
     if (table === 'recording_access_audit') {
@@ -301,7 +358,7 @@ describe('renderConsultTranscriptPdf — cache miss', () => {
     // into the canonical object path.
     expect(mockedComposer.composeTranscriptPdfStream).toHaveBeenCalledTimes(1);
     expect(adm.uploads).toHaveLength(1);
-    expect(adm.uploads[0].path).toBe(`${SESSION_ID}/transcript.pdf`);
+    expect(adm.uploads[0].path).toBe(`${SESSION_ID}/transcript-2.pdf`);
     expect(adm.uploads[0].opts).toMatchObject({
       contentType: 'application/pdf',
       upsert:      true,
@@ -323,7 +380,7 @@ describe('renderConsultTranscriptPdf — cache miss', () => {
       outcome:     'granted',
       cache_hit:   false,
       ttl_seconds: 15 * 60,
-      url_prefix:  `consultation-transcripts/${SESSION_ID}/transcript.pdf`,
+      url_prefix:  `consultation-transcripts/${SESSION_ID}/transcript-2.pdf`,
       policy_id:   'policy_in',
     });
 
@@ -408,7 +465,7 @@ describe('renderConsultTranscriptPdf — cache hit', () => {
     const adm = buildAdminMock({
       storageListRows: [
         {
-          name:       'transcript.pdf',
+          name:       'transcript-2.pdf',
           updated_at: new Date(ENDED_AT.getTime() + 60_000).toISOString(),
         },
       ],
@@ -440,7 +497,7 @@ describe('renderConsultTranscriptPdf — cache hit', () => {
     const adm = buildAdminMock({
       storageListRows: [
         {
-          name:       'transcript.pdf',
+          name:       'transcript-2.pdf',
           updated_at: new Date(ENDED_AT.getTime() - 60_000).toISOString(),
         },
       ],
@@ -457,6 +514,206 @@ describe('renderConsultTranscriptPdf — cache hit', () => {
     expect(result.cacheHit).toBe(false);
     expect(mockedComposer.composeTranscriptPdfStream).toHaveBeenCalledTimes(1);
     expect(adm.uploads).toHaveLength(1);
+  });
+
+  it('makes a new PDF when the only copy is from before Hindi and symbols printed', async () => {
+    setPolicyPass();
+    const adm = buildAdminMock({
+      storageListRows: [
+        {
+          name:       'transcript.pdf',
+          updated_at: new Date(ENDED_AT.getTime() + 60_000).toISOString(),
+        },
+      ],
+    });
+    mockedDb.getSupabaseAdminClient.mockReturnValue(adm.client as never);
+
+    const result = await renderConsultTranscriptPdf({
+      sessionId:        SESSION_ID,
+      requestingUserId: 'doc_1',
+      requestingRole:   'doctor',
+      correlationId:    'req_5',
+    });
+
+    expect(result.cacheHit).toBe(false);
+    expect(adm.uploads.map((upload) => upload.path)).toEqual([`${SESSION_ID}/transcript-2.pdf`]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Calls: is the spoken part on its way, and may the PDF be kept?
+// ---------------------------------------------------------------------------
+
+describe('renderConsultTranscriptPdf — the spoken part of a call', () => {
+  const settings = env as { VOICE_TRANSCRIPTION_ENABLED: boolean; RECORDING_MODE: string };
+  const set = (isTranscribing: boolean, recordingMode: string): void => {
+    settings.VOICE_TRANSCRIPTION_ENABLED = isTranscribing;
+    settings.RECORDING_MODE = recordingMode;
+  };
+  afterEach(() => set(false, 'off'));
+
+  const row = (status: string, text: string | null = null): Record<string, unknown> => ({
+    provider:        'deepgram_nova_3',
+    transcript_json: null,
+    transcript_text: text,
+    status,
+    created_at:      ENDED_AT.toISOString(),
+  });
+
+  async function render(
+    opts: AdminMockInit,
+  ): Promise<{ pending: boolean; savedAs: string; signed: string }> {
+    setPolicyPass();
+    const adm = buildAdminMock(opts);
+    mockedDb.getSupabaseAdminClient.mockReturnValue(adm.client as never);
+    await renderConsultTranscriptPdf({
+      sessionId:        SESSION_ID,
+      requestingUserId: 'doc_1',
+      requestingRole:   'doctor',
+      correlationId:    'req_call',
+    });
+    const [input] = mockedComposer.composeTranscriptPdfStream.mock.calls[0]!;
+    return {
+      pending: input.context.voiceTranscriptionPending,
+      savedAs: adm.uploads[0]!.path.split('/')[1]!,
+      signed:  adm.signs[0]!.path.split('/')[1]!,
+    };
+  }
+
+  const FINISHED = { savedAs: 'transcript-2.pdf', signed: 'transcript-2.pdf' };
+  const UNFINISHED = {
+    savedAs: 'transcript-unfinished.pdf',
+    signed:  'transcript-unfinished.pdf',
+  };
+
+  it.each([
+    ['transcription is off', false, 'twilio'],
+    ['calls are not recorded', true, 'off'],
+    ['the recording is kept in our own storage', true, 'browser'],
+  ])('does not promise it when %s, even with the call in the line', async (_, isOn, mode) => {
+    set(isOn, mode);
+    expect(await render({ transcriptRows: [row('queued')] })).toEqual({
+      pending: false,
+      ...FINISHED,
+    });
+  });
+
+  it.each(['queued', 'processing'])('promises it while the call is %s', async (status) => {
+    set(true, 'twilio');
+    expect(await render({ transcriptRows: [row(status)] })).toEqual({
+      pending: true,
+      ...UNFINISHED,
+    });
+  });
+
+  it('keeps the PDF once the words are there', async () => {
+    set(true, 'twilio');
+    expect(await render({ transcriptRows: [row('completed', 'Hello')] })).toEqual({
+      pending: false,
+      ...FINISHED,
+    });
+  });
+
+  it('does not keep a PDF that was made before the call joined the line', async () => {
+    set(true, 'twilio');
+    expect(await render({ transcriptRows: [] })).toEqual({ pending: false, ...UNFINISHED });
+  });
+
+  it('does not keep a PDF from a moment when something could not be loaded', async () => {
+    expect(await render({ transcriptError: 'down' })).toEqual({ pending: false, ...UNFINISHED });
+
+    jest.clearAllMocks();
+    mockedGaps.listRecordingGaps.mockRejectedValueOnce(new Error('down'));
+    expect(await render({})).toEqual({ pending: false, ...UNFINISHED });
+  });
+
+  it('never uses an unfinished copy again', async () => {
+    setPolicyPass();
+    const adm = buildAdminMock({
+      storageListRows: [
+        {
+          name:       'transcript-unfinished.pdf',
+          updated_at: new Date(ENDED_AT.getTime() + 60_000).toISOString(),
+        },
+      ],
+    });
+    mockedDb.getSupabaseAdminClient.mockReturnValue(adm.client as never);
+    const result = await renderConsultTranscriptPdf({
+      sessionId:        SESSION_ID,
+      requestingUserId: 'doc_1',
+      requestingRole:   'doctor',
+      correlationId:    'req_again',
+    });
+    expect(result.cacheHit).toBe(false);
+    expect(adm.uploads).toHaveLength(1);
+  });
+
+  it('keeps the PDF of a chat, which has no spoken part', async () => {
+    set(true, 'twilio');
+    expect(await render({ modality: 'text' })).toEqual({ pending: false, ...FINISHED });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The footer mentions a recording only when one is kept
+// ---------------------------------------------------------------------------
+
+describe('renderConsultTranscriptPdf — a kept recording', () => {
+  const VOICE = [{ artifact_kind: 'consult_voice' }];
+
+  it.each<[string, AdminMockInit, boolean]>([
+    ['nothing was recorded', {}, false],
+    ['Twilio recorded the call', { recordings: [{ artifact_kind: 'audio_track' }] }, true],
+    [
+      'the Twilio recording was deleted',
+      { recordings: [{ artifact_kind: 'audio_composition', deleted: true }] },
+      false,
+    ],
+    ['only the transcript is stored', { recordings: [{ artifact_kind: 'transcript' }] }, false],
+    [
+      'the doctor kept the voice file',
+      { recordings: VOICE, voiceCapture: { state: 'kept', keep: true } },
+      true,
+    ],
+    [
+      'the doctor can still choose, with the tick on',
+      { recordings: VOICE, voiceCapture: { state: 'awaiting_choice', keep: true } },
+      false,
+    ],
+    [
+      'the doctor did not keep the voice file',
+      { recordings: VOICE, voiceCapture: { state: 'pending_deletion', keep: false } },
+      false,
+    ],
+    [
+      'the kept voice file was deleted later',
+      {
+        recordings:   [{ artifact_kind: 'consult_voice', deleted: true }],
+        voiceCapture: { state: 'kept', keep: true },
+      },
+      false,
+    ],
+    [
+      'it cannot be checked',
+      { recordings: [{ artifact_kind: 'audio_track' }], recordingsError: 'down' },
+      false,
+    ],
+  ])('when %s', async (_, opts, isMentioned) => {
+    setPolicyPass();
+    const adm = buildAdminMock(opts);
+    mockedDb.getSupabaseAdminClient.mockReturnValue(adm.client as never);
+    await renderConsultTranscriptPdf({
+      sessionId:        SESSION_ID,
+      requestingUserId: 'pat_1',
+      requestingRole:   'patient',
+      correlationId:    'req_recording',
+    });
+    const [input] = mockedComposer.composeTranscriptPdfStream.mock.calls[0]!;
+    expect(input.context.hasRecording).toBe(isMentioned);
+    // The recording can be deleted later, so a PDF that mentions it is not used again.
+    expect(adm.uploads[0]!.path).toBe(
+      `${SESSION_ID}/${isMentioned ? 'transcript-unfinished.pdf' : 'transcript-2.pdf'}`,
+    );
   });
 });
 

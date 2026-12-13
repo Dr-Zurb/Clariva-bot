@@ -4,7 +4,7 @@
  * Run with ts-node (Jest cannot parse @react-pdf/renderer, which is ESM).
  * Renders a real PDF and reads the text back. Every medicine, including
  * the last one, and every other patient-facing section must survive.
- * A private clinician note must not.
+ * A private clinician note and sexual history must not.
  */
 
 import * as path from 'path';
@@ -12,12 +12,14 @@ import * as assert from 'assert';
 import * as React from 'react';
 import { renderToBuffer, type DocumentProps } from '@react-pdf/renderer';
 import { mapPrescriptionToPdfBody } from '../../../src/services/prescription-pdf-composer';
+import { loadPrintFonts } from '../../../src/templates/prescription-pdf/fonts/print-fonts';
 import { PrescriptionDocument } from '../../../src/templates/prescription-pdf/PrescriptionDocument';
 import type { PrescriptionPdfData } from '../../../src/templates/prescription-pdf/types';
 import type { PrescriptionMedicine } from '../../../src/types/prescription';
 import { projectMedicineForDisplay } from '../../../src/utils/medicine-display';
 
 const PRIVATE_NOTE = 'PRIVATE_CLINICIAN_NOTE_SHOULD_NOT_PRINT';
+const SEXUAL_NOTE = 'SEXUAL_NOTE_SHOULD_NOT_PRINT';
 
 const SECTIONS = {
   allergies: 'Penicillin rash',
@@ -129,7 +131,10 @@ function composedBody(medicines: PrescriptionMedicine[]): PrescriptionPdfData['b
     {
       cc: SECTIONS.cc,
       hopi: SECTIONS.hopi,
-      social_history: SECTIONS.socialHistory,
+      social_history: `${SECTIONS.socialHistory} · Sexual: active (${SEXUAL_NOTE})`,
+      social_history_structured: {
+        sexual: { enabled: true, active: true, notes: SEXUAL_NOTE },
+      },
       examination_findings: SECTIONS.examinationFindings,
       vitals_bp_systolic: 128,
       vitals_bp_diastolic: 82,
@@ -253,6 +258,7 @@ async function checkVisit(): Promise<void> {
   mustContain(text, 'Home care');
   mustContain(text, 'Elevate the leg');
   assert.ok(!flat(text).includes(flat(PRIVATE_NOTE)), 'private note was printed');
+  assert.ok(!flat(text).includes('sexual'), 'sexual history was printed');
   assert.ok(!flat(text).includes('no medicines prescribed'), 'visit with medicines printed as empty');
 
   let cursor = -1;
@@ -306,9 +312,13 @@ async function checkEmptyMedicines(): Promise<void> {
   mustContain(text, 'Review in seven days');
   assert.ok(!flat(text).includes('tablet telmisartan'), 'empty visit invented a medicine');
   assert.ok(!flat(text).includes(flat(PRIVATE_NOTE)), 'private note was printed');
+  assert.ok(!flat(text).includes('sexual'), 'sexual history was printed');
 }
 
 async function main(): Promise<void> {
+  await loadPrintFonts((error) => {
+    throw error;
+  });
   await checkVisit();
   await checkLongList();
   await checkEmptyMedicines();
