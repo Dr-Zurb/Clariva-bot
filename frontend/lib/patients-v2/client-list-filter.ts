@@ -78,7 +78,6 @@ export function applyClientSegment(
     case "has-open-episodes":
       return patients.filter((p) => (p.open_episodes_count ?? 0) > 0);
     case "at-risk-followup":
-      // Server segment currently no-ops; enriched flag is the useful signal.
       return patients.filter((p) => Boolean(p.overdue_followup));
     default: {
       const _exhaustive: never = segment;

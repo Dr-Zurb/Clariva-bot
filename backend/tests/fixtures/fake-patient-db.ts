@@ -80,6 +80,10 @@ export function createFakePatientDb(tables: Record<string, Row[]>): FakePatientD
         tests.push((row) => wanted.has(row[column] as string));
         return query;
       },
+      gte: (column: string, value: string) => {
+        tests.push((row) => row[column] != null && String(row[column]) >= value);
+        return query;
+      },
       ilike: (column: string, pattern: string) => {
         tests.push((row) => ilike(row[column], pattern));
         return query;

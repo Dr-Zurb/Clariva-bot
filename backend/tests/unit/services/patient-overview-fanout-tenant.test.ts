@@ -51,6 +51,7 @@ function buildChain(result: Record<string, unknown>) {
   chain.gte = jest.fn().mockReturnValue(chain);
   chain.order = jest.fn().mockReturnValue(chain);
   chain.limit = jest.fn().mockReturnValue(chain);
+  chain.range = jest.fn().mockReturnValue(chain);
   chain.maybeSingle = terminal;
   chain.then = (resolve: (v: unknown) => void) => {
     void terminal().then(resolve);

@@ -8,12 +8,21 @@ import {
   listPatientsForDoctor,
   listPatientsForDoctorFiltered,
 } from '../../../src/services/patient-service';
+import {
+  __resetKpisCacheForTests,
+  computePatientsKpis,
+} from '../../../src/services/patient-overview-service';
 import * as database from '../../../src/config/database';
 import * as auditLogger from '../../../src/utils/audit-logger';
 import { createFakePatientDb } from '../../fixtures/fake-patient-db';
 
 jest.mock('../../../src/config/database');
 jest.mock('../../../src/utils/audit-logger');
+// The tile counts import this indirectly; its PDF library does not load in Jest.
+jest.mock('../../../src/services/prescription-pdf-service', () => ({
+  generatePrescriptionPdf: jest.fn(async () => Buffer.from([])),
+  buildPrescriptionPdfContext: jest.fn(async () => ({})),
+}));
 
 const mockedDb = database as jest.Mocked<typeof database>;
 const mockedAudit = auditLogger as jest.Mocked<typeof auditLogger>;
@@ -386,8 +395,35 @@ describe('a doctor with thousands of patients (made-up rows)', () => {
       visit(4001, uuid(7), 1),
       visit(4002, uuid(6400), 3, 'no_show'),
       visit(4003, uuid(6400), 4, 'no_show'),
+      // First visits this month: one listed, one archived since.
+      visit(4005, uuid(6410), 6),
+      visit(4006, uuid(24100), 6),
+      // Comes back after the follow-up date. Sorts past the first 1,000 rows.
+      visit(4007, uuid(6421), 12, 'confirmed'),
+      // Started consults that were never completed: one listed, one archived.
+      visit(4008, uuid(6430), 5, 'confirmed'),
+      visit(4009, uuid(24101), 5, 'confirmed'),
       { ...visit(4004, strangers, 1), doctor_id: otherDoctorId },
     ];
+    const followUp = (n: number, patientId: string, daysAgo: number, value: number) => ({
+      id: uuid(900000 + n),
+      doctor_id: doctorId,
+      patient_id: patientId,
+      created_at: isoDaysAgo(daysAgo),
+      follow_up_value: value,
+      follow_up_unit: 'days',
+    });
+    const startedConsult = (n: number, patientId: string, appointmentNumber: number) => ({
+      id: uuid(950000 + n),
+      doctor_id: doctorId,
+      patient_id: patientId,
+      appointment_id: uuid(500000 + appointmentNumber),
+      status: 'live',
+      actual_started_at: isoDaysAgo(5),
+      doctor_joined_at: isoDaysAgo(5),
+      patient_joined_at: isoDaysAgo(5),
+      scheduled_start_at: isoDaysAgo(5),
+    });
     return createFakePatientDb({
       patients,
       appointments,
@@ -396,7 +432,26 @@ describe('a doctor with thousands of patients (made-up rows)', () => {
         { id: uuid(800001), doctor_id: doctorId, patient_id: uuid(6499), archived_at: null },
       ],
       patient_problem_list_v: [],
-      prescriptions: [],
+      prescriptions: [
+        followUp(1, uuid(6420), 20, 7), // due 13 days ago, never came back
+        followUp(2, uuid(6421), 20, 7), // came back
+        followUp(3, uuid(6422), 20, 60), // not due yet
+        followUp(4, uuid(24102), 20, 7), // overdue, but archived
+        followUp(5, strangers, 20, 7), // not linked to this doctor
+      ],
+      consultation_sessions: [
+        // Booked, never started. Fills the first 1,000 rows.
+        ...Array.from({ length: 1100 }, (_, i) => ({
+          id: uuid(920000 + i),
+          doctor_id: doctorId,
+          patient_id: uuid(i),
+          appointment_id: uuid(500000 + i),
+          status: 'scheduled',
+          scheduled_start_at: isoDaysAgo(5),
+        })),
+        startedConsult(1, uuid(6430), 4008),
+        startedConsult(2, uuid(24101), 4009),
+      ],
     });
   }
 
@@ -481,12 +536,36 @@ describe('a doctor with thousands of patients (made-up rows)', () => {
   });
 
   it('segment filters work when there are too many ids for one request', async () => {
-    const ids = async (segment: 'no-show-prone' | 'has-allergies' | 'new-30d') =>
+    const ids = async (segment: Parameters<typeof list>[0]['segment']) =>
       (await list({ segment, page: 1, pageSize: 50 })).patients.map((p) => p.id);
 
     expect(await ids('no-show-prone')).toEqual([uuid(6400)]);
     expect(await ids('has-allergies')).toEqual([uuid(6499)]);
-    expect(await ids('new-30d')).toEqual([visitedBefore]);
+    expect(await ids('new-30d')).toEqual([visitedBefore, uuid(6410)]);
+    expect(await ids('at-risk-followup')).toEqual([uuid(6420)]);
+  });
+
+  it('marks the same patient overdue on the row as in the filter', async () => {
+    const { patients } = await list({ segment: 'at-risk-followup' });
+    expect(patients.map((p) => p.overdue_followup)).toEqual([true]);
+    const cameBack = await list({ q: 'Test Patient 6421' });
+    expect(cameBack.patients.map((p) => p.overdue_followup)).toEqual([false]);
+  });
+
+  it('each tile shows the number of patients its filter lists', async () => {
+    __resetKpisCacheForTests();
+    const { data } = await computePatientsKpis(doctorId, correlationId);
+    const total = async (segment: Parameters<typeof list>[0]['segment']) =>
+      (await list({ segment })).total;
+
+    expect(data.followup_overdue).toEqual({ count: 1, delta_7d: 0 });
+    expect(data.new_30d).toEqual({ count: 2, delta_7d: 2 });
+    expect(data.incomplete_consults).toEqual({ count: 1, delta_7d: 1 });
+
+    expect(await total('at-risk-followup')).toBe(data.followup_overdue.count);
+    expect(await total('new-30d')).toBe(data.new_30d.count);
+    expect(await total('revisit-30d')).toBe(data.revisits_30d.count);
+    expect(await total('incomplete-consult')).toBe(data.incomplete_consults.count);
   });
 
   it('desk search stays on owned patients and batches its visit dates', async () => {

@@ -16,7 +16,15 @@ import {
   NotFoundError,
   ValidationError,
 } from '../utils/errors';
+import {
+  fetchAllPages,
+  idChunks,
+  IN_FILTER_CHUNK,
+  mapLimited,
+  type PageResult,
+} from '../utils/bulk-reads';
 import { handleSupabaseError } from '../utils/db-helpers';
+import { overdueFollowUps, type FollowUpPlanRow } from '../utils/follow-up-overdue';
 import { logConsentEvent, logDataAccess, logDataModification, logAuditEvent } from '../utils/audit-logger';
 import { applyWhatsappChoiceIfPresent } from './whatsapp-opt-in-service';
 import { findPossiblePatientMatches, type PossiblePatientMatch } from './patient-matching-service';
@@ -386,11 +394,6 @@ function sortPatientSummaries(
   return items;
 }
 
-/** PostgREST default max rows per request. */
-const SUPABASE_PAGE = 1000;
-/** Stay under PostgREST URL limits for `.in()` (a few thousand UUIDs → 400). */
-const IN_FILTER_CHUNK = 100;
-
 const PATIENT_IDENTITY_SELECT =
   'id, name, phone, age, date_of_birth, gender, medical_record_number, patient_tag, patient_tags, platform, platform_external_id, guardian_name, guardian_relation, alt_phone, address, archived_at, created_at';
 const PATIENT_PRE_ARCHIVE_SELECT =
@@ -418,84 +421,7 @@ type LinkedPatientRow = {
   created_at: string | Date;
 };
 
-type PageResult<T> = {
-  data: T[] | null;
-  error: { message?: string } | null;
-  count?: number | null;
-};
-type QueryPage<T> = PromiseLike<PageResult<T>>;
 type Admin = NonNullable<ReturnType<typeof getSupabaseAdminClient>>;
-
-/** Database reads one list request may have in flight at once. */
-const MAX_PARALLEL_READS = 10;
-
-/** `Promise.all` over `items`, at most {@link MAX_PARALLEL_READS} at a time. Keeps order. */
-async function mapLimited<T, R>(
-  items: T[],
-  run: (item: T) => PromiseLike<R>
-): Promise<R[]> {
-  const out = new Array<R>(items.length);
-  let next = 0;
-  const worker = async (): Promise<void> => {
-    while (next < items.length) {
-      const i = next++;
-      out[i] = await run(items[i]);
-    }
-  };
-  await Promise.all(
-    Array.from({ length: Math.min(MAX_PARALLEL_READS, items.length) }, () => worker())
-  );
-  return out;
-}
-
-/**
- * Read every row of a query. The first page also returns the total, so the
- * other pages are fetched together instead of one after another.
- *
- * `runPage` must pass `count` to `.select()` and sort by a unique column, or
- * pages can repeat or skip rows.
- */
-async function fetchAllPages<T>(
-  runPage: (from: number, to: number, count?: { count: 'exact' }) => QueryPage<T>,
-  correlationId: string
-): Promise<T[]> {
-  const readPage = async (from: number, count?: { count: 'exact' }): Promise<PageResult<T>> => {
-    const res = await runPage(from, from + SUPABASE_PAGE - 1, count);
-    if (res.error) handleSupabaseError(res.error, correlationId);
-    return res;
-  };
-
-  const first = await readPage(0, { count: 'exact' });
-  const out: T[] = [...(first.data ?? [])];
-  let lastLength = out.length;
-  let from = SUPABASE_PAGE;
-
-  const starts: number[] = [];
-  for (; lastLength === SUPABASE_PAGE && from < (first.count ?? 0); from += SUPABASE_PAGE) {
-    starts.push(from);
-  }
-  for (const res of await mapLimited(starts, (start) => readPage(start))) {
-    const rows = res.data ?? [];
-    for (const row of rows) out.push(row);
-    lastLength = rows.length;
-  }
-
-  // No total, or rows added since it was counted: read on until a short page.
-  for (; lastLength === SUPABASE_PAGE; from += SUPABASE_PAGE) {
-    const rows = (await readPage(from)).data ?? [];
-    for (const row of rows) out.push(row);
-    lastLength = rows.length;
-  }
-  return out;
-}
-
-function idChunks(ids: string[]): string[][] {
-  const out: string[][] = [];
-  for (let i = 0; i < ids.length; i += IN_FILTER_CHUNK) {
-    out.push(ids.slice(i, i + IN_FILTER_CHUNK));
-  }
-  return out;
-}
 
 /** Run a `patients` read, dropping newer columns the database does not have yet. */
 async function readPatientRows(
@@ -533,6 +459,44 @@ function patientQFilter(pattern: string): string {
  */
 function patientQPrefilter(q: string): string {
   return patientQFilter(`%${q.replace(/[%_*,.:()"'\\]/g, '_')}%`);
+}
+
+/** Registered, not merged away, and not archived (unless asked for). */
+function isListedPatient(
+  patient: Pick<LinkedPatientRow, 'name' | 'phone' | 'medical_record_number' | 'archived_at'>,
+  includeArchived = false
+): boolean {
+  if (patient.name === '[Merged]' || (patient.phone ?? '').startsWith('merged-')) return false;
+  if (!includeArchived && patient.archived_at) return false;
+  return Boolean(patient.medical_record_number?.trim());
+}
+
+/**
+ * Of `patientIds`, the ones this doctor's Patients list shows. For counts that
+ * must match the list.
+ */
+export async function filterListedPatientIds(
+  admin: Admin,
+  doctorId: string,
+  patientIds: string[],
+  correlationId: string
+): Promise<Set<string>> {
+  const chunks = await mapLimited(idChunks(patientIds), async (chunk) => {
+    const { data, error } = await admin
+      .from('patients')
+      .select('id, doctor_id, name, phone, medical_record_number, archived_at')
+      .in('id', chunk);
+    if (error) handleSupabaseError(error, correlationId);
+    return data ?? [];
+  });
+  const listed = chunks.flat().filter((row) => isListedPatient(row));
+  const isOwned = (row: { doctor_id: string | null }): boolean => row.doctor_id === doctorId;
+  const linkedIds = listed.every(isOwned)
+    ? new Set<string>()
+    : await fetchLinkedPatientIds(admin, doctorId, correlationId);
+  return new Set(
+    listed.filter((row) => isOwned(row) || linkedIds.has(row.id)).map((row) => row.id as string)
+  );
 }
 
 async function fetchPatientsByIds(
@@ -694,15 +658,6 @@ function collectVisitBounds(rows: VisitRow[]): {
   return { lastByPatient, nextByPatient };
 }
 
-function followUpUnitToDays(unit: string | null, value: number | null): number | null {
-  if (value == null || value <= 0) return null;
-  const u = (unit ?? 'days').toLowerCase();
-  if (u === 'day' || u === 'days') return value;
-  if (u === 'week' || u === 'weeks') return value * 7;
-  if (u === 'month' || u === 'months') return value * 30;
-  return value;
-}
-
 async function enrichPatientSummariesForList(
   summaries: PatientSummary[],
   doctorId: string,
@@ -740,8 +695,6 @@ async function enrichPatientSummariesForList(
   if (episodes.error) handleSupabaseError(episodes.error, correlationId);
   if (appointments.error) handleSupabaseError(appointments.error, correlationId);
   if (prescriptions.error) handleSupabaseError(prescriptions.error, correlationId);
-  const aptRows = appointments.data;
-  const rxRows = prescriptions.data;
 
   const openEpisodeCount = new Map<string, number>();
   for (const row of episodes.data ?? []) {
@@ -750,36 +703,14 @@ async function enrichPatientSummariesForList(
     openEpisodeCount.set(r.patient_id, (openEpisodeCount.get(r.patient_id) ?? 0) + 1);
   }
 
-  const now = Date.now();
+  const visitRows = (appointments.data ?? []) as VisitRow[];
   const { lastByPatient: lastVisitByPatient, nextByPatient: nextVisitByPatient } =
-    collectVisitBounds((aptRows ?? []) as VisitRow[]);
-
-  const followupOverduePatients = new Set<string>();
-  for (const row of rxRows ?? []) {
-    const r = row as {
-      patient_id: string | null;
-      created_at: string;
-      follow_up_value: number | null;
-      follow_up_unit: string | null;
-    };
-    if (!r.patient_id) continue;
-    const days = followUpUnitToDays(r.follow_up_unit, r.follow_up_value);
-    if (days == null || days <= 0) continue;
-    const prescribedAt = new Date(r.created_at);
-    if (Number.isNaN(prescribedAt.getTime())) continue;
-    const followUpDate = new Date(prescribedAt.getTime() + days * 24 * 60 * 60 * 1000);
-    if (followUpDate.getTime() >= now) continue;
-    let hasLater = false;
-    for (const apt of aptRows ?? []) {
-      const a = apt as { patient_id: string; appointment_date: string };
-      if (a.patient_id !== r.patient_id) continue;
-      if (new Date(a.appointment_date).getTime() >= followUpDate.getTime()) {
-        hasLater = true;
-        break;
-      }
-    }
-    if (!hasLater) followupOverduePatients.add(r.patient_id);
-  }
+    collectVisitBounds(visitRows);
+  const followupOverduePatients = overdueFollowUps(
+    (prescriptions.data ?? []) as FollowUpPlanRow[],
+    visitRows,
+    Date.now()
+  );
 
   return summaries.map((p) => {
     const last = lastVisitByPatient.get(p.id);
@@ -826,15 +757,7 @@ async function buildPatientSummariesForDoctor(
   ];
   const { lastByPatient, nextByPatient } = collectVisitBounds(visitRows);
 
-  const activePatients = patientRows.filter((p) => {
-    if (p.name === '[Merged]' || (p.phone ?? '').startsWith('merged-')) return false;
-    if (!includeArchived && p.archived_at) return false;
-    return true;
-  });
-
-  const registeredPatients = activePatients.filter(
-    (p) => p.medical_record_number != null && String(p.medical_record_number).trim() !== ''
-  );
+  const registeredPatients = patientRows.filter((p) => isListedPatient(p, includeArchived));
 
   const summaries: PatientSummary[] = registeredPatients.map((patient) => {
     const tags = coercePatientTags(patient.patient_tags, patient.patient_tag);
@@ -879,17 +802,6 @@ async function getIncompleteConsultPatientIds(
     Date.now() - INCOMPLETE_CONSULT_LOOKBACK_DAYS * 24 * 60 * 60 * 1000
   ).toISOString();
 
-  const { data: sessions, error: sessErr } = await admin
-    .from('consultation_sessions')
-    .select(
-      'patient_id, appointment_id, status, actual_started_at, doctor_joined_at, patient_joined_at, scheduled_start_at'
-    )
-    .eq('doctor_id', doctorId)
-    .gte('scheduled_start_at', lookbackIso)
-    .not('patient_id', 'is', null);
-
-  if (sessErr) handleSupabaseError(sessErr, correlationId);
-
   type SessRow = {
     patient_id: string;
     appointment_id: string;
@@ -898,7 +810,22 @@ async function getIncompleteConsultPatientIds(
     doctor_joined_at: string | null;
     patient_joined_at: string | null;
   };
-  const startedRows = ((sessions ?? []) as SessRow[]).filter((s) => consultationSessionStarted(s));
+  const sessions = await fetchAllPages<SessRow>(
+    (from, to, count) =>
+      admin
+        .from('consultation_sessions')
+        .select(
+          'patient_id, appointment_id, status, actual_started_at, doctor_joined_at, patient_joined_at, scheduled_start_at',
+          count
+        )
+        .eq('doctor_id', doctorId)
+        .gte('scheduled_start_at', lookbackIso)
+        .not('patient_id', 'is', null)
+        .order('id', { ascending: true })
+        .range(from, to),
+    correlationId
+  );
+  const startedRows = sessions.filter((s) => consultationSessionStarted(s));
   const startedAptIds = [...new Set(startedRows.map((s) => s.appointment_id))];
   if (startedAptIds.length === 0) return new Set();
 
@@ -1026,6 +953,28 @@ async function getPatientIdsWithAllergies(
   return new Set(rows.map((r) => r.patient_id));
 }
 
+async function getFollowUpOverduePatientIds(
+  admin: Admin,
+  doctorId: string,
+  correlationId: string
+): Promise<Set<string>> {
+  const [plans, visits] = await Promise.all([
+    fetchAllPages<FollowUpPlanRow>(
+      (from, to, count) =>
+        admin
+          .from('prescriptions')
+          .select('patient_id, created_at, follow_up_value, follow_up_unit', count)
+          .eq('doctor_id', doctorId)
+          .not('follow_up_value', 'is', null)
+          .order('id', { ascending: true })
+          .range(from, to),
+      correlationId
+    ),
+    fetchVisitRows(admin, doctorId, correlationId),
+  ]);
+  return new Set(overdueFollowUps(plans, visits, Date.now()).keys());
+}
+
 async function getPatientIdsWithOpenEpisodes(
   admin: NonNullable<ReturnType<typeof getSupabaseAdminClient>>,
   doctorId: string,
@@ -1069,6 +1018,7 @@ async function applySegmentFilter(
     case 'incomplete-consult':
     case 'no-show-prone':
     case 'has-allergies':
+    case 'at-risk-followup':
     case 'has-open-episodes': {
       const admin = getSupabaseAdminClient();
       if (!admin) throw new InternalError('Service role client not available');
@@ -1100,11 +1050,13 @@ async function applySegmentFilter(
         const withAllergies = await getPatientIdsWithAllergies(admin, doctorId, correlationId);
         return summaries.filter((p) => withAllergies.has(p.id));
       }
+      if (segment === 'at-risk-followup') {
+        const overdue = await getFollowUpOverduePatientIds(admin, doctorId, correlationId);
+        return summaries.filter((p) => overdue.has(p.id));
+      }
       const withEpisodes = await getPatientIdsWithOpenEpisodes(admin, doctorId, correlationId);
       return summaries.filter((p) => withEpisodes.has(p.id));
     }
-    case 'at-risk-followup':
-      return summaries;
     default: {
       const _exhaustive: never = segment;
       return _exhaustive;
@@ -1247,12 +1199,7 @@ export async function listPatientsForDoctorFiltered(
     const includeArchived = filters.includeArchived === true;
     const rows = await fetchOwnedPatientsForLeanDesk(admin, doctorId, filters, correlationId);
     let summaries = rows
-      .filter((p) => {
-        if (p.name === '[Merged]' || (p.phone ?? '').startsWith('merged-')) return false;
-        if (!includeArchived && p.archived_at) return false;
-        if (!p.medical_record_number || String(p.medical_record_number).trim() === '') return false;
-        return true;
-      })
+      .filter((p) => isListedPatient(p, includeArchived))
       .map(linkedRowToSummary);
 
     if (filters.q) {
