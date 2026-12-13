@@ -63,7 +63,7 @@ Manual “add patient” from the doctor UI is **out of scope** until roster rul
 *Added 13 Dec 2026.* Each tile shows the number of patients that its filter lists. The tile and the filter use one rule and leave out the same people: archived, merged, unregistered, and not linked to the doctor. Two things to know:
 
 - **Archived patients are never counted,** even if they are overdue or have an unfinished consult. Restore the patient to see them in a tile again.
-- **Follow-up overdue:** a prescription asked the patient back by a date, that date has passed, and the patient has no appointment with the doctor on or after it. Any appointment counts, whatever its status, so a cancelled or missed one also clears it. The tile, the filter and the badge on the row all use `overdueFollowUps` in `backend/src/utils/follow-up-overdue.ts`.
+- **Follow-up overdue:** a prescription asked the patient back by a date, that date has passed, and the patient has no appointment with the doctor on or after it. A cancelled or missed appointment does not count, so the patient stays overdue. One that is booked ahead does count. The tile, the filter and the badge on the row all use `overdueFollowUps` in `backend/src/utils/follow-up-overdue.ts`.
 
 ---
 

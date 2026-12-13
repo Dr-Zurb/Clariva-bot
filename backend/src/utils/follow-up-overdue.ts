@@ -3,11 +3,12 @@
  * badge.
  *
  * A prescription asked the patient back by a date, that date has passed, and
- * the patient has no appointment with the doctor on or after it. Any
- * appointment counts, whatever its status.
+ * the patient has no appointment with the doctor on or after it. A cancelled or
+ * missed appointment does not count, so the patient stays overdue.
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const DID_NOT_COME = new Set(['cancelled', 'no_show']);
 
 export interface FollowUpPlanRow {
   patient_id: string | null;
@@ -19,6 +20,7 @@ export interface FollowUpPlanRow {
 export interface FollowUpVisitRow {
   patient_id: string | null;
   appointment_date: string;
+  status: string | null;
 }
 
 /** Days for a structured follow-up; null for "as needed" or no follow-up. */
@@ -47,6 +49,7 @@ export function overdueFollowUps(
   for (const visit of visits) {
     const ts = new Date(visit.appointment_date).getTime();
     if (!visit.patient_id || Number.isNaN(ts)) continue;
+    if (visit.status && DID_NOT_COME.has(visit.status)) continue;
     latestVisit.set(visit.patient_id, Math.max(latestVisit.get(visit.patient_id) ?? ts, ts));
   }
 

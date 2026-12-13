@@ -596,7 +596,7 @@ type VisitRow = {
   patient_id: string;
   appointment_date: string;
   consultation_type?: string | null;
-  status?: string | null;
+  status: string | null;
 };
 
 /**

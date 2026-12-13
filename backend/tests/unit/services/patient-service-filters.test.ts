@@ -400,6 +400,8 @@ describe('a doctor with thousands of patients (made-up rows)', () => {
       visit(4006, uuid(24100), 6),
       // Comes back after the follow-up date. Sorts past the first 1,000 rows.
       visit(4007, uuid(6421), 12, 'confirmed'),
+      // Cancelled the follow-up visit, so still overdue.
+      visit(4010, uuid(6423), 11, 'cancelled'),
       // Started consults that were never completed: one listed, one archived.
       visit(4008, uuid(6430), 5, 'confirmed'),
       visit(4009, uuid(24101), 5, 'confirmed'),
@@ -437,6 +439,7 @@ describe('a doctor with thousands of patients (made-up rows)', () => {
         followUp(2, uuid(6421), 20, 7), // came back
         followUp(3, uuid(6422), 20, 60), // not due yet
         followUp(4, uuid(24102), 20, 7), // overdue, but archived
+        followUp(6, uuid(6423), 20, 7), // cancelled the visit
         followUp(5, strangers, 20, 7), // not linked to this doctor
       ],
       consultation_sessions: [
@@ -542,12 +545,12 @@ describe('a doctor with thousands of patients (made-up rows)', () => {
     expect(await ids('no-show-prone')).toEqual([uuid(6400)]);
     expect(await ids('has-allergies')).toEqual([uuid(6499)]);
     expect(await ids('new-30d')).toEqual([visitedBefore, uuid(6410)]);
-    expect(await ids('at-risk-followup')).toEqual([uuid(6420)]);
+    expect((await ids('at-risk-followup')).sort()).toEqual([uuid(6420), uuid(6423)]);
   });
 
   it('marks the same patient overdue on the row as in the filter', async () => {
     const { patients } = await list({ segment: 'at-risk-followup' });
-    expect(patients.map((p) => p.overdue_followup)).toEqual([true]);
+    expect(patients.map((p) => p.overdue_followup)).toEqual([true, true]);
     const cameBack = await list({ q: 'Test Patient 6421' });
     expect(cameBack.patients.map((p) => p.overdue_followup)).toEqual([false]);
   });
@@ -558,7 +561,7 @@ describe('a doctor with thousands of patients (made-up rows)', () => {
     const total = async (segment: Parameters<typeof list>[0]['segment']) =>
       (await list({ segment })).total;
 
-    expect(data.followup_overdue).toEqual({ count: 1, delta_7d: 0 });
+    expect(data.followup_overdue).toEqual({ count: 2, delta_7d: 0 });
     expect(data.new_30d).toEqual({ count: 2, delta_7d: 2 });
     expect(data.incomplete_consults).toEqual({ count: 1, delta_7d: 1 });
 

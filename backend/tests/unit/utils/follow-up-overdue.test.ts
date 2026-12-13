@@ -8,7 +8,11 @@ const plan = (
   follow_up_value: number | null,
   follow_up_unit: string | null
 ) => ({ patient_id, created_at, follow_up_value, follow_up_unit });
-const visit = (patient_id: string, appointment_date: string) => ({ patient_id, appointment_date });
+const visit = (patient_id: string, appointment_date: string, status = 'completed') => ({
+  patient_id,
+  appointment_date,
+  status,
+});
 
 describe('follow-up overdue', () => {
   it('turns units into days', () => {
@@ -30,6 +34,19 @@ describe('follow-up overdue', () => {
     expect(overdueFollowUps(plans, [visit('a', '2026-12-20T10:00:00.000Z')], NOW).size).toBe(0);
     // Someone else's visit does not clear it.
     expect(overdueFollowUps(plans, [visit('b', '2026-12-09T10:00:00.000Z')], NOW).size).toBe(1);
+  });
+
+  it('stays overdue when the later appointment was cancelled or missed', () => {
+    const plans = [plan('a', '2026-12-01T10:00:00.000Z', 1, 'weeks')];
+    const later = (status: string) => visit('a', '2026-12-09T10:00:00.000Z', status);
+
+    expect(overdueFollowUps(plans, [later('cancelled')], NOW).size).toBe(1);
+    expect(overdueFollowUps(plans, [later('no_show')], NOW).size).toBe(1);
+    for (const status of ['pending', 'confirmed', 'completed']) {
+      expect(overdueFollowUps(plans, [later(status)], NOW).size).toBe(0);
+    }
+    // Cancelled once, then came.
+    expect(overdueFollowUps(plans, [later('completed'), later('cancelled')], NOW).size).toBe(0);
   });
 
   it('skips follow-ups that are not due, as needed, zero days, or unreadable', () => {
