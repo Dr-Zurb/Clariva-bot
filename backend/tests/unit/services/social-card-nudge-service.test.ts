@@ -113,6 +113,7 @@ describe('social card nudge', () => {
     expect(String(text)).toContain('https://app.example.com/dashboard/social?card=');
     expect(String(subject)).not.toContain('Fever reel');
     expect(String(text)).not.toContain('Fever reel');
+    expect(String(text)).toContain('in Axolem.');
     expect(String(subject)).not.toContain('room two');
     expect(String(text)).not.toContain('room two');
     expect(chain.insert).toHaveBeenCalledTimes(1);

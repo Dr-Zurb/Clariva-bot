@@ -391,7 +391,7 @@ Response: X-Correlation-ID: 550e8400-e29b-41d4-a716-446655440000
 | Field | Type | Meaning |
 |--------|------|---------|
 | `doctorId` | uuid | The practice the slug resolved. Unknown slug is **404**, not another practice. |
-| `practiceName` | string | Practice name, or `Halo Aid` when blank. |
+| `practiceName` | string | Practice name, or `Axolem` when blank. |
 | `timezone` | string | Practice timezone. |
 | `mode` | `book` | Always book. Reschedule stays on the token page. |
 | `opdMode` | `slot` \| `queue` | That practice’s mode for today in its timezone. |

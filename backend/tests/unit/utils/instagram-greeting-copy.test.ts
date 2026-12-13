@@ -29,6 +29,10 @@ describe('instagram-greeting-copy', () => {
     expect(buildReceptionistGreetingMessage('other')).toBe(RECEPTIONIST_GREETING_EN);
   });
 
+  it.each(['en', 'hi', 'hi-Latn', 'pa', 'pa-Latn'] as const)('names the product in %s', (language) => {
+    expect(buildReceptionistGreetingMessage(language)).toMatch(/Axolem/);
+  });
+
   it('uses the connected Instagram display name, not a numeric id', () => {
     expect(buildReceptionistGreetingMessage('en', { accountName: 'City Clinic' })).toBe(
       'Automated reply from City Clinic. Options: availability, cancel/reschedule, or a booking link.'

@@ -53,6 +53,7 @@ describe('deliverVideoReplayOtpCode', () => {
       fallbackFromWhatsapp: true,
     });
     expect(sendSms).toHaveBeenCalledTimes(1);
+    expect(sendSms.mock.calls[0]![1]).toContain('Your Axolem video replay code is 123456.');
   });
 
   it('uses Twilio SMS when WhatsApp Cloud API is not configured', async () => {

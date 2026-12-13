@@ -81,7 +81,7 @@ describe('lang-04 language reply directive', () => {
     });
 
     it('menu identity is an automated reply, not a person', () => {
-      expect(RESPONSE_SYSTEM_PROMPT_BASE).toContain('Automated reply from Halo Aid');
+      expect(RESPONSE_SYSTEM_PROMPT_BASE).toContain('Automated reply from Axolem');
       expect(RESPONSE_SYSTEM_PROMPT_BASE).not.toContain("I'm the receptionist");
       expect(RESPONSE_SYSTEM_PROMPT_BASE).not.toContain("practice's assistant");
       expect(RESPONSE_SYSTEM_PROMPT_BASE).toMatch(

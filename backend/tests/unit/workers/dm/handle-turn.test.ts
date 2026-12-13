@@ -240,7 +240,7 @@ describe('executeDmTurn — emergency head gate (rcp-08)', () => {
     expect(result.reply).toContain('Please continue on this page:');
     expect(result.reply).toContain('https://example.com/d/clinic');
     expect(result.reply).toContain('Reply STOP to stop these automated replies.');
-    expect(result.reply).not.toContain('Halo Aid');
+    expect(result.reply).not.toContain('Axolem');
     expect(ctx.runGenerateResponse).not.toHaveBeenCalled();
   });
 
