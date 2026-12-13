@@ -1,5 +1,5 @@
 import React from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AuthMethodPicker } from "../AuthMethodPicker";
 
@@ -102,7 +102,8 @@ describe("AuthMethodPicker", () => {
       expect(checkEmailStatus).toHaveBeenCalledWith("doc@example.com");
       expect(signInWithPassword).toHaveBeenCalledWith(
         "doc@example.com",
-        "secret12"
+        "secret12",
+        { captchaToken: undefined }
       );
       expect(routeAfterAuth).toHaveBeenCalled();
     });
@@ -131,7 +132,8 @@ describe("AuthMethodPicker", () => {
     await waitFor(() => {
       expect(signInWithPassword).toHaveBeenCalledWith(
         "doc@example.com",
-        "secret12"
+        "secret12",
+        { captchaToken: undefined }
       );
       expect(routeAfterAuth).toHaveBeenCalled();
     });
@@ -464,5 +466,93 @@ describe("AuthMethodPicker", () => {
     });
     expect(resend).toBeDisabled();
     expect(sendEmailOtp).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("AuthMethodPicker with the bot check on", () => {
+  const renderBox = vi.fn();
+  let issued = 0;
+
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "site-key");
+    issued = 0;
+    renderBox.mockReset();
+    const issue: Array<() => void> = [];
+    window.turnstile = {
+      render: (_el, options) => {
+        renderBox();
+        const run = () => options.callback(`token-${++issued}`);
+        issue.push(run);
+        run();
+        return String(issue.length - 1);
+      },
+      reset: (id) => issue[Number(id)](),
+      remove: () => {},
+    };
+    sendEmailOtp.mockReset();
+    signInWithPassword.mockReset();
+    checkEmailStatus.mockReset();
+    checkEmailStatus.mockResolvedValue({ ok: true, exists: true, confirmed: true });
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    delete window.turnstile;
+  });
+
+  function fillSignIn() {
+    fireEvent.change(screen.getByLabelText(/^email$/i), {
+      target: { value: "doc@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
+      target: { value: "secret12" },
+    });
+  }
+
+  it("uses a new token for each password try", async () => {
+    signInWithPassword.mockResolvedValue({ ok: false, message: "Incorrect password" });
+    render(<AuthMethodPicker mode="signin" />);
+    await waitFor(() => expect(renderBox).toHaveBeenCalled());
+    fillSignIn();
+
+    for (const attempt of [1, 2]) {
+      fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+      await waitFor(() => expect(signInWithPassword).toHaveBeenCalledTimes(attempt));
+      await screen.findByRole("button", { name: /^sign in$/i });
+    }
+    expect(signInWithPassword.mock.calls.map((call) => call[2])).toEqual([
+      { captchaToken: "token-1" },
+      { captchaToken: "token-2" },
+    ]);
+  });
+
+  it("sends a token with the code, and runs the next check only on Resend", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      sendEmailOtp.mockResolvedValue({ ok: true });
+      render(<AuthMethodPicker mode="signin" />);
+      fillSignIn();
+      fireEvent.click(
+        screen.getByRole("button", { name: /use a code instead/i })
+      );
+      await screen.findByLabelText(/verification code/i);
+      expect(sendEmailOtp).toHaveBeenLastCalledWith("doc@example.com", {
+        createIfMissing: false,
+        captchaToken: "token-1",
+      });
+      expect(renderBox).toHaveBeenCalledTimes(1);
+
+      for (let second = 0; second < 30; second += 1) {
+        await vi.advanceTimersByTimeAsync(1000);
+      }
+      fireEvent.click(await screen.findByRole("button", { name: /^resend code$/i }));
+      await waitFor(() => expect(sendEmailOtp).toHaveBeenCalledTimes(2));
+      expect(sendEmailOtp).toHaveBeenLastCalledWith("doc@example.com", {
+        createIfMissing: false,
+        captchaToken: "token-2",
+      });
+      expect(renderBox).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -5,6 +5,10 @@
  * Email login = password-first + OTP fallback (`shouldCreateUser: false`).
  * Email signup = OTP-verify email, then `updateUser({ password })` (AP-D9).
  * Recovery = Email OTP only (no reset-link).
+ *
+ * Sending a code and checking a password take a bot-check token
+ * (lib/auth/bot-check.ts). Supabase refuses both without one while its CAPTCHA
+ * switch is on. Entering a code and Google sign-in do not need it.
  */
 
 import { createClient } from "@/lib/supabase/client";
@@ -12,10 +16,22 @@ import type { User } from "@supabase/supabase-js";
 
 export type AuthResult =
   | { ok: true; user?: User }
-  | { ok: false; message: string };
+  | {
+      ok: false;
+      message: string;
+      /** Set when the bot check failed, not the email or password. */
+      reason?: "bot_check";
+    };
 
 /** Matches OQ-1 draft + Supabase min-length config (ap-04a). */
 export const MIN_PASSWORD_LENGTH = 8;
+
+function isBotCheckError(error: { message?: string; code?: string }): boolean {
+  return (
+    error?.code === "captcha_failed" ||
+    (error?.message ?? "").toLowerCase().includes("captcha")
+  );
+}
 
 /** Map Supabase auth errors to doctor-facing copy (never log the raw email). */
 export function authErrorMessage(error: {
@@ -25,6 +41,9 @@ export function authErrorMessage(error: {
   const msg = (error?.message ?? "").toLowerCase();
   const code = (error?.code ?? "").toLowerCase();
 
+  if (isBotCheckError(error)) {
+    return "The security check didn't go through. Turn off any ad blocker for this page, reload it and try again.";
+  }
   if (
     msg.includes("invalid login credentials") ||
     code === "invalid_credentials"
@@ -107,7 +126,19 @@ export function authErrorMessage(error: {
   return "Something went wrong. Please try again.";
 }
 
-export type SendEmailOtpOptions = {
+function authFailure(error: { message?: string; code?: string }): AuthResult {
+  const message = authErrorMessage(error);
+  return isBotCheckError(error)
+    ? { ok: false, message, reason: "bot_check" }
+    : { ok: false, message };
+}
+
+export type BotCheckedOptions = {
+  /** Single-use token from the bot check. Undefined when the check is off. */
+  captchaToken?: string;
+};
+
+export type SendEmailOtpOptions = BotCheckedOptions & {
   /** Default true. Login "use a code" passes false (AP-D10). */
   createIfMissing?: boolean;
 };
@@ -149,9 +180,9 @@ export async function sendEmailOtp(
     const supabase = createClient();
     const { error } = await supabase.auth.signInWithOtp({
       email: trimmed,
-      options: { shouldCreateUser },
+      options: { shouldCreateUser, captchaToken: options.captchaToken },
     });
-    if (error) return { ok: false, message: authErrorMessage(error) };
+    if (error) return authFailure(error);
     return { ok: true };
   } catch (err) {
     return { ok: false, message: configCatchMessage(err) };
@@ -216,7 +247,8 @@ export async function verifyOtpThenSetPassword(
 
 export async function signInWithPassword(
   email: string,
-  password: string
+  password: string,
+  options: BotCheckedOptions = {}
 ): Promise<AuthResult> {
   const trimmed = email.trim().toLowerCase();
   if (!trimmed) {
@@ -230,8 +262,9 @@ export async function signInWithPassword(
     const { data, error } = await supabase.auth.signInWithPassword({
       email: trimmed,
       password,
+      options: { captchaToken: options.captchaToken },
     });
-    if (error) return { ok: false, message: authErrorMessage(error) };
+    if (error) return authFailure(error);
     return { ok: true, user: data.user ?? undefined };
   } catch (err) {
     return { ok: false, message: configCatchMessage(err) };
@@ -240,7 +273,8 @@ export async function signInWithPassword(
 
 export async function signUpWithPassword(
   email: string,
-  password: string
+  password: string,
+  options: BotCheckedOptions = {}
 ): Promise<AuthResult> {
   const trimmed = email.trim().toLowerCase();
   if (!trimmed) {
@@ -260,8 +294,9 @@ export async function signUpWithPassword(
     const { data, error } = await supabase.auth.signUp({
       email: trimmed,
       password,
+      options: { captchaToken: options.captchaToken },
     });
-    if (error) return { ok: false, message: authErrorMessage(error) };
+    if (error) return authFailure(error);
     return { ok: true, user: data.user ?? undefined };
   } catch (err) {
     return { ok: false, message: configCatchMessage(err) };
@@ -299,8 +334,11 @@ export async function updatePassword(newPassword: string): Promise<AuthResult> {
  * Settings forgot-password / never-set path (AP-D19): send a 6-digit code
  * to the signed-in user's email. Does not create accounts.
  */
-export async function sendPasswordResetOtp(email: string): Promise<AuthResult> {
-  return sendEmailOtp(email, { createIfMissing: false });
+export async function sendPasswordResetOtp(
+  email: string,
+  options: BotCheckedOptions = {}
+): Promise<AuthResult> {
+  return sendEmailOtp(email, { ...options, createIfMissing: false });
 }
 
 /**

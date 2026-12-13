@@ -216,6 +216,7 @@ describe("signInWithPassword", () => {
     expect(signInWithPasswordMock).toHaveBeenCalledWith({
       email: "doc@example.com",
       password: "secret12",
+      options: { captchaToken: undefined },
     });
     expect(result).toEqual({ ok: true, user });
   });
@@ -252,6 +253,7 @@ describe("signUpWithPassword", () => {
     expect(signUpMock).toHaveBeenCalledWith({
       email: "doc@example.com",
       password: "secret12",
+      options: { captchaToken: undefined },
     });
     expect(result).toEqual({ ok: true, user });
   });
@@ -264,6 +266,57 @@ describe("signUpWithPassword", () => {
     const result = await signUpWithPassword("doc@example.com", "secret12");
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.message).toMatch(/already exists/i);
+  });
+});
+
+describe("bot check", () => {
+  const captchaToken = "bot-check-token";
+  const refused = {
+    message: "captcha protection: request disallowed (no captcha_token found)",
+    code: "captcha_failed",
+  };
+
+  beforeEach(() => {
+    signInWithOtpMock.mockReset();
+    signInWithPasswordMock.mockReset();
+    signUpMock.mockReset();
+  });
+
+  it("passes the token on with every call Supabase checks", async () => {
+    signInWithOtpMock.mockResolvedValue({ data: {}, error: null });
+    signInWithPasswordMock.mockResolvedValue({ data: { user: null }, error: null });
+    signUpMock.mockResolvedValue({ data: { user: null }, error: null });
+
+    await sendEmailOtp("doc@example.com", { captchaToken });
+    await sendPasswordResetOtp("doc@example.com", { captchaToken });
+    await signInWithPassword("doc@example.com", "secret12", { captchaToken });
+    await signUpWithPassword("doc@example.com", "secret12", { captchaToken });
+
+    expect(signInWithOtpMock.mock.calls.map(([call]) => call.options)).toEqual([
+      { shouldCreateUser: true, captchaToken },
+      { shouldCreateUser: false, captchaToken },
+    ]);
+    expect(signInWithPasswordMock.mock.calls[0][0].options).toEqual({ captchaToken });
+    expect(signUpMock.mock.calls[0][0].options).toEqual({ captchaToken });
+  });
+
+  it("says the check failed, not the email or the password", async () => {
+    signInWithOtpMock.mockResolvedValue({ data: {}, error: refused });
+    signInWithPasswordMock.mockResolvedValue({
+      data: { user: null },
+      error: { message: "captcha verification process failed", code: "unexpected_failure" },
+    });
+
+    for (const result of [
+      await sendEmailOtp("doc@example.com"),
+      await signInWithPassword("doc@example.com", "secret12"),
+    ]) {
+      expect(result).toEqual({
+        ok: false,
+        reason: "bot_check",
+        message: expect.stringMatching(/security check didn't go through/i),
+      });
+    }
   });
 });
 
