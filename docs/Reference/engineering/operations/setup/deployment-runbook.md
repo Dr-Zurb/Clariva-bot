@@ -56,7 +56,7 @@ Set in hosting dashboard or `.env.production` (never commit). See `backend/.env.
 - Incident: `OUTBOUND_MESSAGING_DISABLED=true` stops every outbound Meta send/reply (DMs, private replies, public comment replies, image/file). Inbound webhooks keep running. Set on the backend Render service and redeploy. Unset/false to resume.
 - Spike watch: schedule Render Cron `POST /cron/outbound-spike` every 10 minutes (`CRON_SECRET`). Emails `DEFAULT_DOCTOR_EMAIL` and auto-pauses that doctor's receptionist at 8 attributed send failures / 15 minutes. Set `OUTBOUND_SPIKE_AUTO_PAUSE=false` for email-only.
 - Payment: `RAZORPAY_*`, `PAYPAL_*` (live keys in prod), `PAYPAL_MODE=live`
-- Notifications: `RESEND_API_KEY`, `DEFAULT_DOCTOR_EMAIL`
+- Notifications: `RESEND_API_KEY`, `DEFAULT_DOCTOR_EMAIL`, and `EMAIL_FROM_ADDRESS=no-reply@axolem.com` once axolem.com is verified in Resend. Without the address, emails reach only the owner of the Resend account. An address at a domain that is not verified stops every email.
 - Optional: `REDIS_URL` (webhook queue), `OPENAI_API_KEY`
 
 ---

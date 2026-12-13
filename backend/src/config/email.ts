@@ -12,11 +12,16 @@ import { env } from './env';
 import { logger } from './logger';
 
 const RESEND_API_KEY = env.RESEND_API_KEY?.trim();
-const DEFAULT_FROM = 'Halo Aid <onboarding@resend.dev>';
+/** Resend delivers from this address only to the owner of the Resend account. */
+const TEST_ADDRESS = 'onboarding@resend.dev';
+const FROM = `Axolem <${env.EMAIL_FROM_ADDRESS ?? TEST_ADDRESS}>`;
 
 let resendClient: Resend | null = null;
 if (RESEND_API_KEY) {
   resendClient = new Resend(RESEND_API_KEY);
+  if (env.NODE_ENV === 'production' && !env.EMAIL_FROM_ADDRESS) {
+    logger.warn('EMAIL_FROM_ADDRESS is not set: emails reach only the owner of the Resend account');
+  }
 }
 
 /**
@@ -60,7 +65,7 @@ export async function sendEmail(
 
   try {
     const { data, error } = await resendClient.emails.send({
-      from: DEFAULT_FROM,
+      from: FROM,
       to: [to],
       subject,
       text,

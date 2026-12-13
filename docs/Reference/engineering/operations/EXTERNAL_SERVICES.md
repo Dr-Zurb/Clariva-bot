@@ -311,7 +311,7 @@ export const createAppointment = asyncHandler(async (req, res) => {
 - Inline templates for Phase 0; no PII in logs (only metadata: correlationId, emailId)
 - Notification failures must not block booking or payment (fire-and-forget with catch log)
 
-**Config:** RESEND_API_KEY (optional); DEFAULT_DOCTOR_EMAIL (optional fallback when doctor not in auth)
+**Config:** RESEND_API_KEY (optional); EMAIL_FROM_ADDRESS (live server only: the sender, at a domain verified in Resend; unset means Resend's test address, which reaches only the owner of the Resend account); DEFAULT_DOCTOR_EMAIL (optional fallback when doctor not in auth)
 
 **See:** [COMPLIANCE.md](../compliance/COMPLIANCE.md) — no PII in logs; audit all notification events
 

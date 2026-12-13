@@ -332,6 +332,16 @@ const envSchema = z.object({
 
   // Notifications (e-task-5 - email via Resend)
   RESEND_API_KEY: z.string().optional(),
+  /**
+   * The address the app's emails come from, at a domain that is verified in
+   * Resend. Set it on the live server only. Without it, emails come from
+   * Resend's test address and reach nobody but the owner of the Resend
+   * account, so a developer's computer cannot email a patient.
+   */
+  EMAIL_FROM_ADDRESS: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().trim().email().optional()
+  ),
   // Doctor email for notifications when not in auth (MVP fallback)
   DEFAULT_DOCTOR_EMAIL: z.string().email().optional(),
 
