@@ -78,7 +78,22 @@ Live Halo Aid is **Render-only**: the Next.js app at `haloaid.com` and the API a
 3. **Frontend env** (Render → Environment):
    - `NEXT_PUBLIC_API_URL` = `https://backend-77rs.onrender.com` (no trailing slash)
    - `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` = production Supabase
+   - `NEXT_PUBLIC_TURNSTILE_SITE_KEY` = the public site key of the sign-in bot check (below)
 4. **Deploy:** a git push does not update live until you **Manual Deploy** that service from `main`. Redeploy **both** services when frontend and API must stay in sync (e.g. a new public route the login page already calls).
+
+### Sign-in bot check (Cloudflare Turnstile)
+
+Supabase enforces the check; the site only collects the token. **Follow this order. With the Supabase switch on and the key missing from the live site, nobody can sign in with a password or an email code.** Google sign-in is not affected.
+
+1. **Cloudflare** → Turnstile → Add widget. Mode: Managed. Hostnames: `axolem.com`, `haloaid.com` (the Android app opens it) and `localhost`. Subdomains are covered.
+2. **Render, Frontend service:** set `NEXT_PUBLIC_TURNSTILE_SITE_KEY` to the **site key**, then Manual Deploy. The key is built into the pages, so a restart is not enough.
+3. **Check:** sign in on the live site. It must work before the next step, with or without a box to tick.
+4. **Supabase** → Authentication → Bot and Abuse Protection → Enable CAPTCHA protection → Turnstile → paste the **secret key**. The secret key belongs nowhere else.
+5. **Check again** in a private window: password, "Use a code instead", and Settings → Account → Change password.
+
+**To undo:** turn the Supabase switch off. It takes effect at once and needs no deploy.
+
+The switch covers everything that uses the same Supabase project. Local development then needs the site key in `frontend/.env.local`, and `backend/scripts/measure-p1-auth-floor.ts` and `measure-p4-db-path-profile.ts`, which sign in with a password, stop working. Cloudflare's public test keys do not work against a project with a real secret key.
 
 ### Custom domain & SSL
 

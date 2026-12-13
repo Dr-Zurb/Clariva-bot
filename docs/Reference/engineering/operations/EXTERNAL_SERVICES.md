@@ -302,6 +302,18 @@ export const createAppointment = asyncHandler(async (req, res) => {
 
 **See:** [COMPLIANCE.md](../compliance/COMPLIANCE.md) "External AI" section
 
+### Sign-in bot check (Cloudflare Turnstile)
+
+**Why:** anyone can ask for a sign-in code for any address. Codes sent to strangers bounce or get marked as spam, and Resend can pause the account for that.
+
+**Patterns:**
+- Supabase enforces it (its CAPTCHA switch, with the secret key). `frontend/lib/auth/bot-check.ts` only fetches a token and `components/auth/BotCheck.tsx` shows the box when Cloudflare wants one ticked.
+- Every form that calls `sendEmailOtp`, `sendPasswordResetOtp`, `signInWithPassword` or `signUpWithPassword` must mount `BotCheck` and pass a token. Each token works once. Entering a code and Google sign-in need none.
+- No token (script blocked, wrong setup): the call goes out without one and Supabase decides. `AuthResult.reason` is `bot_check` when Supabase refuses, so a form never blames the password for it.
+- Cloudflare's script loads only on the sign-in and sign-up pages, and in Settings when a password is being changed. Cloudflare sees the visitor's IP address and browser details, never what is typed. Do not add it to pages with patient data.
+
+**Config:** NEXT_PUBLIC_TURNSTILE_SITE_KEY (frontend; unset = off). Switching it on: [deployment-runbook.md](./setup/deployment-runbook.md) §4, in that order.
+
 ### Email (Resend) — e-task-5
 
 **Provider:** Resend (https://resend.com). TLS 1.2+ by default (HTTPS).

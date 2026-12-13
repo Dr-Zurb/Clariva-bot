@@ -88,7 +88,8 @@ describe("PasswordPanel", () => {
     await waitFor(() => {
       expect(signInWithPassword).toHaveBeenCalledWith(
         "doc@example.com",
-        "oldsecret1"
+        "oldsecret1",
+        { captchaToken: undefined }
       );
       expect(updatePassword).toHaveBeenCalledWith("newsecret1");
     });
@@ -124,6 +125,38 @@ describe("PasswordPanel", () => {
     expect(updatePassword).not.toHaveBeenCalled();
   });
 
+  it("change path: a failed bot check does not blame the password", async () => {
+    const user = {
+      email: "doc@example.com",
+      identities: [{ provider: "email" }],
+    };
+    getUser.mockResolvedValue({ data: { user } });
+    isOAuthOnlyUser.mockReturnValue(false);
+    signInWithPassword.mockResolvedValue({
+      ok: false,
+      reason: "bot_check",
+      message: "The security check didn't go through.",
+    });
+
+    render(<PasswordPanel />);
+
+    await screen.findByRole("heading", { name: /change password/i });
+
+    fireEvent.change(screen.getByLabelText("Current password"), {
+      target: { value: "oldsecret1" },
+    });
+    fireEvent.change(screen.getByLabelText("New password"), {
+      target: { value: "newsecret1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /update password/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /security check didn't go through/i
+    );
+    expect(screen.queryByText(/current password is incorrect/i)).toBeNull();
+    expect(updatePassword).not.toHaveBeenCalled();
+  });
+
   it("reset path: send code → verify OTP + set password", async () => {
     const user = {
       email: "doc@example.com",
@@ -153,7 +186,9 @@ describe("PasswordPanel", () => {
     );
 
     await screen.findByLabelText(/verification code/i);
-    expect(sendPasswordResetOtp).toHaveBeenCalledWith("doc@example.com");
+    expect(sendPasswordResetOtp).toHaveBeenCalledWith("doc@example.com", {
+      captchaToken: undefined,
+    });
 
     fireEvent.change(screen.getByLabelText(/verification code/i), {
       target: { value: "123456" },

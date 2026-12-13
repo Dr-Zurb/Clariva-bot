@@ -1,5 +1,6 @@
 "use client";
 
+import { BotCheck, type BotCheckHandle } from "@/components/auth/BotCheck";
 import { DoctorNameField } from "@/components/auth/DoctorNameField";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -65,6 +66,7 @@ function GoogleGlyph({ className }: { className?: string }) {
 export function AuthMethodPicker({ mode }: AuthMethodPickerProps) {
   const router = useRouter();
   const otpRef = useRef<HTMLInputElement>(null);
+  const botCheckRef = useRef<BotCheckHandle>(null);
 
   const [step, setStep] = useState<Step>("methods");
   const [fullName, setFullName] = useState("");
@@ -181,7 +183,11 @@ export function AuthMethodPicker({ mode }: AuthMethodPickerProps) {
         }
 
         // AP-D9: send OTP; name/password/practice stay in state across the step.
-        const result = await sendEmailOtp(trimmed, { createIfMissing: true });
+        const captchaToken = await botCheckRef.current?.getToken();
+        const result = await sendEmailOtp(trimmed, {
+          createIfMissing: true,
+          captchaToken,
+        });
         if (!result.ok) {
           setError(result.message);
           return;
@@ -209,7 +215,10 @@ export function AuthMethodPicker({ mode }: AuthMethodPickerProps) {
         return;
       }
 
-      const result = await signInWithPassword(trimmed, password);
+      const captchaToken = await botCheckRef.current?.getToken();
+      const result = await signInWithPassword(trimmed, password, {
+        captchaToken,
+      });
       if (!result.ok) {
         setError(result.message);
         return;
@@ -229,7 +238,11 @@ export function AuthMethodPicker({ mode }: AuthMethodPickerProps) {
     }
     setLoading(true);
     try {
-      const result = await sendEmailOtp(trimmed, { createIfMissing: false });
+      const captchaToken = await botCheckRef.current?.getToken();
+      const result = await sendEmailOtp(trimmed, {
+        createIfMissing: false,
+        captchaToken,
+      });
       if (!result.ok) {
         setError(result.message);
         return;
@@ -284,7 +297,11 @@ export function AuthMethodPicker({ mode }: AuthMethodPickerProps) {
     setError(null);
     setLoading(true);
     try {
-      const result = await sendEmailOtp(email, { createIfMissing });
+      const captchaToken = await botCheckRef.current?.getToken();
+      const result = await sendEmailOtp(email, {
+        createIfMissing,
+        captchaToken,
+      });
       if (!result.ok) {
         setError(result.message);
         return;
@@ -355,6 +372,9 @@ export function AuthMethodPicker({ mode }: AuthMethodPickerProps) {
             {loading ? "Verifying…" : "Verify & continue"}
           </Button>
         </form>
+
+        {/* "Resend code" needs a token. Entering the code does not. */}
+        <BotCheck ref={botCheckRef} theme="light" />
 
         <div className="flex flex-col gap-2 text-center text-sm">
           <button
@@ -530,6 +550,8 @@ export function AuthMethodPicker({ mode }: AuthMethodPickerProps) {
             {error}
           </p>
         )}
+
+        <BotCheck ref={botCheckRef} eager theme="light" />
 
         <Button type="submit" className="w-full" disabled={loading}>
           {loading

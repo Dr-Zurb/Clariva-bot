@@ -8,8 +8,9 @@
  * - Forgot / never set: OTP step-up → set new password (AP-D19). No reset-link.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
+import { BotCheck, type BotCheckHandle } from "@/components/auth/BotCheck";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -29,6 +30,7 @@ const RESEND_COOLDOWN_SEC = 30;
 type Mode = "set" | "change" | "reset";
 
 export function PasswordPanel() {
+  const botCheckRef = useRef<BotCheckHandle>(null);
   const [user, setUser] = useState<User | null>(null);
   const [loadingUser, setLoadingUser] = useState(true);
   const [mode, setMode] = useState<Mode>("set");
@@ -99,7 +101,8 @@ export function PasswordPanel() {
     }
     setLoading(true);
     try {
-      const result = await sendPasswordResetOtp(email);
+      const captchaToken = await botCheckRef.current?.getToken();
+      const result = await sendPasswordResetOtp(email, { captchaToken });
       if (!result.ok) {
         setError(result.message);
         return;
@@ -159,9 +162,16 @@ export function PasswordPanel() {
     setLoading(true);
     try {
       if (mode === "change") {
-        const verified = await signInWithPassword(email, currentPassword);
+        const captchaToken = await botCheckRef.current?.getToken();
+        const verified = await signInWithPassword(email, currentPassword, {
+          captchaToken,
+        });
         if (!verified.ok) {
-          setError("Current password is incorrect.");
+          setError(
+            verified.reason === "bot_check"
+              ? verified.message
+              : "Current password is incorrect."
+          );
           return;
         }
         const result = await updatePassword(newPassword);
@@ -362,6 +372,9 @@ export function PasswordPanel() {
             {success}
           </p>
         ) : null}
+
+        {/* Runs only when asked: opening Settings does not call Cloudflare. */}
+        <BotCheck ref={botCheckRef} />
 
         <Button
           type="submit"
