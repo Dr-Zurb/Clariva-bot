@@ -47,9 +47,24 @@ Manual “add patient” from the doctor UI is **out of scope** until roster rul
 
 ---
 
+## Large lists (thousands of patients)
+
+*Added 13 Dec 2026.* The list must load in about 2 to 3 seconds for a clinic with 10,000 rows. Rules that keep it that way:
+
+- **Who is on the list:** patients registered under the doctor, plus patients linked to the doctor by an appointment or a conversation. The desk lookup (`lean=true` with `q` or an identity field) covers only patients registered under the doctor, so do not use it where the full list is expected.
+- **Reading many rows:** use `fetchAllPages` in `patient-service.ts`. It reads 1,000 rows at a time, the pages after the first together. Give every paged query a unique sort column.
+- **Never put every patient id in one request.** Over a few hundred ids the request fails. Read the doctor's rows and match in memory, or split the ids with `idChunks` and `mapLimited`.
+- **Patients page:** one request loads the first 200 patients (latest visit first), which fills pages 1 to 4. Later pages, searches and filters ask the server.
+- **Top search (Cmd-K):** sends the typed text as `q` after a short pause and asks for 8 patients.
+- **When it fails:** the page retries once, or stops waiting after 25 seconds, then shows the error with Retry. The top search says it did not load. It must never say "No results" after a failure, because the clinic could then register the patient twice.
+
+---
+
 ## Implementation pointers (code)
 
-- `listPatientsForDoctor` — `backend/src/services/patient-service.ts`
+- `listPatientsForDoctor`, `listPatientsForDoctorFiltered` — `backend/src/services/patient-service.ts`
+- Patients page data — `frontend/hooks/queries/usePatientsListQuery.ts`
+- Top search — `frontend/lib/search/patients.ts`
 - `assignMrnAfterPayment` / `ensurePatientMrnIfEligible` — `backend/src/services/patient-service.ts`
 - Payment webhook MRN — `backend/src/workers/webhook-worker.ts`
 - Zero-amount slot completion — `backend/src/services/slot-selection-service.ts`

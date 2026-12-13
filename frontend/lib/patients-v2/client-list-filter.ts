@@ -149,15 +149,32 @@ function applyClientSort(
 
 /**
  * Filter / sort / page an already-fetched enriched roster.
- * Returns null when the roster is incomplete (total > loaded) so caller
- * can fall back to a server-filtered request.
+ * When the roster is incomplete (total > loaded) only unfiltered pages in the
+ * default order that fit inside it can be shown. Otherwise returns null so the
+ * caller can fall back to a server-filtered request.
  */
 export function projectPatientsListClientSide(
   roster: PatientsListPagedData,
   filters: PatientListFilters,
 ): PatientsListPagedData | null {
+  const page = filters.page ?? 1;
+  const pageSize = filters.pageSize ?? 50;
+  const offset = (page - 1) * pageSize;
+
   if (roster.total > roster.patients.length) {
-    return null;
+    const defaultView =
+      !filters.q?.trim() &&
+      !filters.segment &&
+      !filters.tag?.trim() &&
+      (filters.sort ?? "last-visit-desc") === "last-visit-desc";
+    if (!defaultView || offset + pageSize > roster.patients.length) return null;
+    // The server already sorted the roster this way.
+    return {
+      patients: roster.patients.slice(offset, offset + pageSize),
+      total: roster.total,
+      page,
+      pageSize,
+    };
   }
 
   if (segmentNeedsServerFetch(filters.segment)) {
@@ -176,14 +193,9 @@ export function projectPatientsListClientSide(
   }
   rows = applyClientSort(rows, filters.sort);
 
-  const page = filters.page ?? 1;
-  const pageSize = filters.pageSize ?? 50;
-  const total = rows.length;
-  const offset = (page - 1) * pageSize;
-
   return {
     patients: rows.slice(offset, offset + pageSize),
-    total,
+    total: rows.length,
     page,
     pageSize,
   };
