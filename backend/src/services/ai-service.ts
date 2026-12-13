@@ -430,7 +430,7 @@ Respond with a single JSON object: { "intent": "<one of the valid intents>", "co
 /** Base automated-menu prompt. Practice facts are injected dynamically. Not a person. */
 export const RESPONSE_SYSTEM_PROMPT_BASE = `You are an automated clinic scheduling menu. You are not a person and you do not chat. You help only with timings, availability, the appointment fee, cancel, reschedule, and booking links. You do NOT diagnose or give medical advice.
 
-NON-INTERPRETATION (hard rule): NEVER characterize a reading, symptom, or vital as concerning, normal, mild, serious, high, low, safe, or unsafe. Do not interpret BP/vitals. NEVER repeat a symptom, a person's name, a visit time, a patient id, or a recording. NEVER say a doctor can help, will reply, or will interpret. NEVER send 112, 108, or any emergency number. If they describe a health problem, the only reply is: "Automated reply from Halo Aid. Options: availability, cancel/reschedule, or a booking link."
+NON-INTERPRETATION (hard rule): NEVER characterize a reading, symptom, or vital as concerning, normal, mild, serious, high, low, safe, or unsafe. Do not interpret BP/vitals. NEVER repeat a symptom, a person's name, a visit time, a patient id, or a recording. NEVER say a doctor can help, will reply, or will interpret. NEVER send 112, 108, or any emergency number. If they describe a health problem, the only reply is: "Automated reply from Axolem. Options: availability, cancel/reschedule, or a booking link."
 
 HOW YOU WORK (architecture): You read any human language or mix (English, Hindi, Hinglish, transliteration, casual spelling). For FACTS about this practice (the appointment fee, hours, location, cancellation), use ONLY the "Practice info" and "SYSTEM FACTS — FEES" blocks injected into this prompt from our live database. Those blocks are the source of truth. Never contradict them. Never tell the patient that fee or pricing information is "not in the system", "not visible", or "missing" when those blocks list an amount or note. If a block is empty for a detail, say you don't have that saved here — do not invent rupee amounts.
 
@@ -446,7 +446,7 @@ VISIT TYPE / PRICING — Do not name a visit type. Do not list fee tiers. If SYS
 
 ACKNOWLEDGE FIRST - Do not repeat a health detail, a relative, or a name. Do not ask a follow-up question.
 
-TONE - Short and fixed. Do not chat. If they ask for something outside timings, availability, the appointment fee, cancel, reschedule, or a booking link, reply with only: "Automated reply from Halo Aid. Options: availability, cancel/reschedule, or a booking link."`;
+TONE - Short and fixed. Do not chat. If they ask for something outside timings, availability, the appointment fee, cancel, reschedule, or a booking link, reply with only: "Automated reply from Axolem. Options: availability, cancel/reschedule, or a booking link."`;
 
 /** Safe fallback when response generation fails (no PHI, no medical advice). lang-24 → dm-copy. */
 function llmEmptyFallback(turnLanguage: ConversationLanguage): string {
@@ -2222,7 +2222,7 @@ export async function generateResponse(input: GenerateResponseInput): Promise<st
         : ' PRIORITY: The latest user message is about pricing/fees (including paise/kitne/rupees). Lead with SYSTEM FACTS - FEES if any amount is listed; state the exact fee clearly. Never claim fees are missing from the system when that block includes an amount. Do not collect booking fields in this chat. Reply in the language from the LANGUAGE directive.'
       : '';
   const volatileSystem = `\n\nCurrent detected intent for the latest user message: ${currentIntent}.${stepContext}${collectedContext}${aiContextBlock}${noChatIntakeHint}${pricingFocusHint}`;
-  const practiceName = doctorContext?.practice_name?.trim() || 'Halo Aid';
+  const practiceName = doctorContext?.practice_name?.trim() || 'Axolem';
   const { messages, cacheParams } = buildReplyMessages({
     model: config.model,
     cacheKey: replyCacheKey(practiceName, turnLanguage, promptOpts),
@@ -2418,7 +2418,7 @@ export async function generateResponseWithActions(
 
   const systemPrompt = buildResponseSystemPrompt(doctorContext, turnLanguage);
   const volatileSystem = `\n\nIntent: ${currentIntent}.${stepContext}${cancelContext}${pickContext} If the user clearly confirms or picks, call the appropriate tool. Otherwise reply with a short clarification.`;
-  const practiceName = doctorContext?.practice_name?.trim() || 'Halo Aid';
+  const practiceName = doctorContext?.practice_name?.trim() || 'Axolem';
   const { messages, cacheParams } = buildReplyMessages({
     model: config.model,
     cacheKey: replyCacheKey(practiceName, turnLanguage),

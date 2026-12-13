@@ -217,7 +217,7 @@ const extras: Record<
     offered: true,
   },
   '/dashboard/settings/payments': {
-    about: 'Payments is the doctor\'s own Razorpay, which is how patients pay the doctor. It is not Halo Aid\'s account. Do not paste keys into AxoAid.',
+    about: 'Payments is the doctor\'s own Razorpay, which is how patients pay the doctor. It is not Axolem\'s account. Do not paste keys into AxoAid.',
     reach: 'Settings, Payments.',
     settings: [
       { label: 'Razorpay', changes: 'The doctor\'s payment account.' },
@@ -320,7 +320,7 @@ const extras: Record<
     offered: true,
   },
   '/dashboard/inbox': {
-    about: 'Inbox is not part of Halo Aid today.',
+    about: 'Inbox is not part of Axolem today.',
     reach: 'It is not in the sidebar.',
     settings: [],
     offered: false,

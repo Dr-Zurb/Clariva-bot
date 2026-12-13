@@ -134,7 +134,7 @@ export const getSlotPageInfoHandler = asyncHandler(async (req: Request, res: Res
 
   const doctorSettings = await getDoctorSettings(doctorId);
   const convState = await getConversationState(conversationId, correlationId);
-  const practiceName = doctorSettings?.practice_name?.trim() || 'Halo Aid';
+  const practiceName = doctorSettings?.practice_name?.trim() || 'Axolem';
   const mode = appointmentId ? ('reschedule' as const) : ('book' as const);
   const timezone = doctorSettings?.timezone ?? 'Asia/Kolkata';
   const todayYmd = new Intl.DateTimeFormat('en-CA', {

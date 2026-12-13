@@ -93,7 +93,7 @@ describe('runOutboundSpikeJob', () => {
     expect(mockPause).toHaveBeenCalledWith(DOCTOR_ID, 'c1');
     expect(mockSendEmail).toHaveBeenCalledWith(
       'founder@example.com',
-      'Halo Aid: Instagram send-failure spike',
+      'Axolem: Instagram send-failure spike',
       expect.stringContaining(DOCTOR_ID),
       'c1'
     );

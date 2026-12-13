@@ -188,7 +188,7 @@ describe('idleFeeTriageStage', () => {
     const result = await idleFeeTriageStage.handle(ctx);
     expect(result.branch).toBe('medical_safety');
     expect(result.reply).not.toContain('https://example.com/book');
-    expect(result.reply).toContain('Automated reply from Halo Aid');
+    expect(result.reply).toContain('Automated reply from Axolem');
     expect(result.reply).not.toMatch(/prescribe|medical advice|cough|consultation for/i);
   });
 
@@ -501,7 +501,7 @@ describe('idleFeeTriageStage', () => {
     expect(result.branch).toBe('greeting_template');
     expect(patientService.findPatientByIdWithAdmin).not.toHaveBeenCalled();
     expect(result.reply).not.toContain('Welcome back');
-    expect(result.reply).toContain('Automated reply from Halo Aid');
+    expect(result.reply).toContain('Automated reply from Axolem');
     expect(ctx.runGenerateResponse).not.toHaveBeenCalled();
   });
 
@@ -525,7 +525,7 @@ describe('idleFeeTriageStage', () => {
     const result = await idleFeeTriageStage.handle(ctx);
     expect(result.branch).toBe('greeting_template');
     expect(composeDmReplySegments).not.toHaveBeenCalled();
-    expect(result.reply).toContain('Automated reply from Halo Aid');
+    expect(result.reply).toContain('Automated reply from Axolem');
     expect(ctx.runGenerateResponse).not.toHaveBeenCalled();
   });
 

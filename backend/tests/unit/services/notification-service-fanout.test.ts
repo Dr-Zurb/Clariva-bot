@@ -369,7 +369,7 @@ describe('Notification fan-out helpers (Plan 01 · Task 16)', () => {
       );
       expect(emailConfig.sendEmail).toHaveBeenCalledWith(
         'patient@example.com',
-        'Join your video consult — Halo Aid',
+        'Join your video consult — Axolem',
         'CONSULT_READY_BODY',
         correlationId
       );

@@ -64,7 +64,7 @@ describe('instagram visit replies', () => {
     }
     expect(rendered('visits')).toBe(`New visit / revisit / follow-up: ${URL}`);
     expect(rendered('menu')).toBe(MENU);
-    expect(rendered('menu')).not.toContain('Halo Aid');
+    expect(rendered('menu')).not.toContain('Axolem');
   });
 
   it('greets only the first menu, then repeats the list without Hi', () => {
@@ -192,7 +192,7 @@ describe('instagram visit replies', () => {
       const text = rendered(kind).replace(/https?:\/\/\S+/g, '');
       expect(text).not.toMatch(/\bI\b/);
       expect(text).not.toContain('?');
-      expect(text).not.toMatch(/\b(appointment|booking|slot|token|queue|Halo Aid|automated|consultation)\b/i);
+      expect(text).not.toMatch(/\b(appointment|booking|slot|token|queue|Axolem|automated|consultation)\b/i);
     }
   });
 });
