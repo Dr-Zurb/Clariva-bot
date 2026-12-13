@@ -22,12 +22,50 @@ function parseInvestigationSegments(value: string): string[] {
     .filter(Boolean);
 }
 
+/** Split on commas, leaving brackets whole. A stray bracket falls back to every comma. */
+function splitInvestigationMembers(body: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < body.length; i += 1) {
+    const ch = body[i];
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth -= 1;
+    if (depth < 0) break;
+    if (ch === ',' && depth === 0) {
+      parts.push(body.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(body.slice(start));
+  return (depth === 0 ? parts : body.split(','))
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+/** A typed name that holds a comma is kept in brackets inside a package. */
+function unwrapInvestigationMember(text: string): string {
+  const inner = /^\((.*)\)$/.exec(text)?.[1];
+  return inner && splitInvestigationMembers(inner).length > 1 && !/[()]/.test(inner)
+    ? inner.trim()
+    : text;
+}
+
+const INSTRUCTION_START =
+  /^(bring|come|please|take|return|keep|show|call|do not)\b/i;
+
+/** `Title: a, b` — a name over at least two tests. */
+function isPackageText(text: string): boolean {
+  const colon = text.indexOf(':');
+  return colon > 0 && splitInvestigationMembers(text.slice(colon + 1)).length > 1;
+}
+
 function looksLikeInvestigationNote(text: string): boolean {
   const t = text.trim().replace(/\.$/, '');
   if (!t) return false;
-  if (/^(bring|come|please|take|return|keep|show|call|do not)\b/i.test(t)) {
-    return true;
-  }
+  if (INSTRUCTION_START.test(t)) return true;
+  // A long list of tests is a package, not a sentence.
+  if (isPackageText(t)) return false;
   return t.split(/\s+/).filter(Boolean).length >= 8;
 }
 
@@ -38,7 +76,9 @@ function peelTrailingNote(text: string): { rest: string; note: string | null } {
   }
   const rest = text.slice(0, lastDot).trim();
   const last = text.slice(lastDot + 2).trim();
-  if (!looksLikeInvestigationNote(last)) {
+  // "Sr. creatinine, TSH, …" inside a package is still its tests.
+  const insidePackage = isPackageText(text) && !INSTRUCTION_START.test(last);
+  if (insidePackage || !looksLikeInvestigationNote(last)) {
     return { rest: text.replace(/\.$/, '').trim(), note: null };
   }
   return { rest, note: last };
@@ -48,10 +88,7 @@ function splitCommaOrders(text: string): string[] {
   const trimmed = text.trim();
   if (!trimmed) return [];
   if (/^[^,]+:\s/.test(trimmed)) return [trimmed];
-  return trimmed
-    .split(',')
-    .map((part) => part.trim())
-    .filter(Boolean);
+  return splitInvestigationMembers(trimmed);
 }
 
 function peelNoteFromItems(items: string[]): {
@@ -72,7 +109,10 @@ function peelIndication(rest: string): { body: string; indication: string | null
   return { body, indication: indication || null };
 }
 
-/** `CBC: a, b` → package; `CBC` / `CBC:` → plain order. */
+/**
+ * `CBC: a, b` → package; `CBC` / `CBC:` → plain order. A panel inside a package
+ * keeps its picks on its own line: `Routine: KFT, CBC (Hb, TLC)`.
+ */
 export function itemFromInvestigationSegment(
   segment: string,
 ): InvestigationsRxItem {
@@ -83,12 +123,7 @@ export function itemFromInvestigationSegment(
   if (!title) return { kind: 'order', label: segment };
 
   const { body, indication } = peelIndication(segment.slice(colon + 1).trim());
-  const members = body
-    ? body
-        .split(',')
-        .map((part) => part.trim())
-        .filter(Boolean)
-    : [];
+  const members = splitInvestigationMembers(body).map(unwrapInvestigationMember);
   const label = indication ? `${title} — ${indication}` : title;
   if (members.length === 0) return { kind: 'order', label };
   return { kind: 'package', label, members };

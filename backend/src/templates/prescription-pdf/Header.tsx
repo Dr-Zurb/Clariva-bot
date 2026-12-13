@@ -6,10 +6,11 @@
  */
 
 import * as React from 'react';
-import { View, Text, Image } from '@react-pdf/renderer';
+import { View, Image } from '@react-pdf/renderer';
 import { letterheadImageFitCss, letterheadTypePt, logoSizePx } from '../../types/letterhead';
 import { letterheadHeading } from './letterhead-heading';
 import { mmToPt, resolvePdfAccent, styles } from './styles';
+import { Text } from './Text';
 import type { PrescriptionPdfHeaderData, PrescriptionPdfLayout } from './types';
 
 interface HeaderProps {

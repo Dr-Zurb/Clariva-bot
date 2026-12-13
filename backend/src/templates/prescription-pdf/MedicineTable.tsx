@@ -11,16 +11,17 @@
  * (matches the HTML letterhead preview). Cells are direct children of
  * the row so % widths line up with the header — no nested 100% wrap.
  *
- * Multi-page flow: heading + header stay together (`wrap={false}`).
- * Medicine rows may wrap so a tall first name cannot be clipped off
- * the page-1 leftover (react-pdf drops `wrap={false}` blocks that
- * do not fit).
+ * Multi-page flow: the heading and header stay with the first medicine, and
+ * a medicine moves to the next page as a whole. On the next page the cells
+ * of a split row would stand under the wrong headings, without the name.
  */
 
 import * as React from 'react';
-import { View, Text } from '@react-pdf/renderer';
+import { View } from '@react-pdf/renderer';
 import { letterheadTypePt, type LetterheadTextSize } from '../../types/letterhead';
+import { BEFORE_TITLE, roomAfterTitle, THREE_LINES } from './page-breaks';
 import { styles } from './styles';
+import { Text } from './Text';
 import type { PrescriptionMedicine } from '../../types/prescription';
 import { projectMedicineForDisplay } from '../../utils/medicine-display';
 import { RX_INSTRUCTION_MARKER } from '../../utils/rx-instruction-marker';
@@ -44,7 +45,9 @@ export const MedicineTable: React.FC<MedicineTableProps> = ({
   if (!medicines || medicines.length === 0) {
     return (
       <>
-        <Text style={headingStyle}>Rx</Text>
+        <Text style={headingStyle} minPresenceAhead={24}>
+          Rx
+        </Text>
         <Text style={[styles.medsEmpty, { fontSize: bodySize }]}>
           No medicines prescribed.
         </Text>
@@ -56,8 +59,14 @@ export const MedicineTable: React.FC<MedicineTableProps> = ({
     (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0),
   );
 
+  /** The name and its note are the tallest cell, with about 25 letters on a line. */
+  const linesOf = (med: PrescriptionMedicine): number => {
+    const { name, instructions } = projectMedicineForDisplay(med);
+    return `${name} ${instructions ?? ''}`.length / 25;
+  };
+
   const headerRow = (
-    <View style={styles.medRowHeader} minPresenceAhead={28}>
+    <View style={styles.medRowHeader}>
       <Text style={[styles.medCellIdx, styles.medHeaderText, { fontSize: labelSize }]}>#</Text>
       <Text style={[styles.medCellName, styles.medHeaderText, { fontSize: labelSize }]}>
         Medicine
@@ -86,9 +95,15 @@ export const MedicineTable: React.FC<MedicineTableProps> = ({
       <View
         key={med.id}
         style={styles.medRow}
-        minPresenceAhead={64}
+        minPresenceAhead={i === 0 ? undefined : 64}
       >
-        <Text style={[styles.medCellIdx, { fontSize: labelSize }]}>{i + 1}.</Text>
+        {i === 0 ? null : BEFORE_TITLE}
+        <Text
+          style={[styles.medCellIdx, { fontSize: labelSize }]}
+          minPresenceAhead={i === 0 ? undefined : roomAfterTitle(linesOf(med))}
+        >
+          {i + 1}.
+        </Text>
         <View style={styles.medCellName}>
           <Text style={[styles.medCellText, { fontSize: bodySize }]}>
             {d.name || '—'}
@@ -115,15 +130,21 @@ export const MedicineTable: React.FC<MedicineTableProps> = ({
     );
   };
 
-  // Heading + header stay together. Each medicine is its own wrapping
-  // row so a 3-line name is not clipped off the page-1 leftover.
+  const [first, ...rest] = sorted;
   return (
     <>
-      <View wrap={false} minPresenceAhead={40}>
-        <Text style={headingStyle}>Rx</Text>
+      <View minPresenceAhead={64}>
+        {BEFORE_TITLE}
+        <Text
+          style={headingStyle}
+          minPresenceAhead={Math.max(roomAfterTitle(linesOf(first!)), 2 * THREE_LINES)}
+        >
+          Rx
+        </Text>
         {headerRow}
+        {medicineRow(first!, 0)}
       </View>
-      {sorted.map((med, i) => medicineRow(med, i))}
+      {rest.map((med, i) => medicineRow(med, i + 1))}
     </>
   );
 };

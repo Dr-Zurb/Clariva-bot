@@ -74,6 +74,15 @@ jest.mock('../../../src/templates/prescription-pdf/PrescriptionDocument', () => 
   PrescriptionDocument: () => null,
 }));
 
+jest.mock('../../../src/templates/prescription-pdf/fonts/print-fonts', () => ({
+  loadPrintFonts: jest.fn(async () => undefined),
+}));
+
+// The stub is not a real PDF, so it cannot be stamped.
+jest.mock('../../../src/templates/prescription-pdf/page-numbers', () => ({
+  stampPrescriptionPageNumbers: jest.fn(async (pdf: Buffer) => pdf),
+}));
+
 import { renderToBuffer } from '@react-pdf/renderer';
 import * as database from '../../../src/config/database';
 import { invalidatePrescriptionPdfCache } from '../../../src/services/prescription-pdf-cache';
@@ -82,6 +91,7 @@ import {
   getOrCreateSignedPdfUrl,
   getPrescriptionPdfBytes,
 } from '../../../src/services/prescription-pdf-service';
+import { loadPrintFonts } from '../../../src/templates/prescription-pdf/fonts/print-fonts';
 import { PrescriptionMedicinesMismatchError } from '../../../src/utils/errors';
 
 const mockedRender = renderToBuffer as jest.MockedFunction<typeof renderToBuffer>;
@@ -244,6 +254,24 @@ describe('getPrescriptionPdfBytes', () => {
     });
     expect(adm.upload).not.toHaveBeenCalled();
     expect(adm.createSignedUrl).not.toHaveBeenCalled();
+  });
+
+  it('has the print fonts ready before it draws the prescription', async () => {
+    const adm = mockAdmin({ sentToPatientAt: null, signedUrl: FRESH_URL });
+    mockedDb.getSupabaseAdminClient.mockReturnValue(adm.client as never);
+    const steps: string[] = [];
+    jest.mocked(loadPrintFonts).mockImplementationOnce(async () => {
+      await new Promise((resolve) => setImmediate(resolve));
+      steps.push('font ready');
+    });
+    mockedRender.mockImplementationOnce(async () => {
+      steps.push('drawn');
+      return Buffer.from('%PDF-stub%');
+    });
+
+    await getPrescriptionPdfBytes(RX_ID, 'corr-font');
+
+    expect(steps).toEqual(['font ready', 'drawn']);
   });
 
   it('downloads the frozen file for a sent prescription', async () => {

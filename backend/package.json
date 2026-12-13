@@ -5,7 +5,8 @@
   "main": "dist/index.js",
   "scripts": {
     "dev": "nodemon --watch src --ext ts,json --delay 1500 --exec ts-node src/index.ts",
-    "build": "tsc",
+    "build": "tsc && npm run build:files",
+    "build:files": "node -e \"require('fs').cpSync('src', 'dist', { recursive: true, filter: (f) => !f.endsWith('.ts') && !f.endsWith('.tsx') })\"",
     "start": "node dist/index.js",
     "type-check": "tsc --noEmit",
     "lint": "eslint src --ext .ts",

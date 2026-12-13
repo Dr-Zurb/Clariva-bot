@@ -14,7 +14,7 @@
  *   ├──────────────────────────────────────────────────────────────┤
  *   │ Advice · Education · Follow-up · Referral (plan-p1)          │  ← flows
  *   ├──────────────────────────────────────────────────────────────┤
- *   │ Footer (signature line + Halo Aid attribution + Rx-ID + page) │  ← REPEATS per page
+ *   │ Footer (signature line + Axolem attribution + Rx-ID + page)   │  ← REPEATS per page
  *   └──────────────────────────────────────────────────────────────┘
  *
  * Clinical notes are doctor-private and are NOT rendered on the patient PDF
@@ -25,15 +25,17 @@
  */
 
 import * as React from 'react';
-import { Document, Page, View, Text, Image } from '@react-pdf/renderer';
+import { Document, Page, View, Image } from '@react-pdf/renderer';
 import { letterheadImageFitCss, letterheadTypePt, type LetterheadTextSize } from '../../types/letterhead';
 import { mmToPt, resolvePdfAccent, styles } from './styles';
+import { Text } from './Text';
 import { Header } from './Header';
-import { Footer } from './Footer';
+import { Footer, footerHeight } from './Footer';
 import { PatientBlock } from './PatientBlock';
 import { MedicineTable } from './MedicineTable';
 import { SectionBlock } from './SectionBlock';
 import { InvestigationsBlock } from './InvestigationsBlock';
+import { BEFORE_TITLE, linesIn, roomAfterTitle, THREE_LINES } from './page-breaks';
 import type { PrescriptionPdfData, PrescriptionPdfHeaderData } from './types';
 import type { OutputCustomSubsection } from '../../utils/custom-subsections';
 
@@ -77,22 +79,36 @@ export function renderCustomSubsections(
   const labelStyle = accentColor
     ? [styles.sectionLabel, { color: accentColor, fontSize: labelSize }]
     : [styles.sectionLabel, { fontSize: labelSize }];
-  return sections.map((section, i) => (
-    <View key={`custom-subsection-${i}`} style={styles.section} wrap={false}>
-      {section.title ? <Text style={labelStyle}>{section.title}</Text> : null}
-      {section.body ? (
-        <Text style={[styles.sectionBody, { fontSize: bodySize }]}>{section.body}</Text>
-      ) : null}
-      {section.children.map((child, j) => (
-        <View key={`custom-subsection-${i}-child-${j}`} style={{ marginLeft: 12, marginTop: 4 }}>
-          <Text style={labelStyle}>{child.title}</Text>
-          {child.body ? (
-            <Text style={[styles.sectionBody, { fontSize: bodySize }]}>{child.body}</Text>
-          ) : null}
-        </View>
-      ))}
-    </View>
-  ));
+  return sections.map((section, i) => {
+    const bodies = [section.body, ...section.children.map((child) => `${child.title}\n${child.body}`)];
+    const room = roomAfterTitle(linesIn(bodies.join('\n')));
+    return (
+      <View key={`custom-subsection-${i}`} style={styles.section}>
+        {BEFORE_TITLE}
+        {section.title ? (
+          <Text style={labelStyle} minPresenceAhead={room}>
+            {section.title}
+          </Text>
+        ) : (
+          <View minPresenceAhead={room} />
+        )}
+        {section.body ? (
+          <Text style={[styles.sectionBody, { fontSize: bodySize }]}>{section.body}</Text>
+        ) : null}
+        {section.children.map((child, j) => (
+          <View key={`custom-subsection-${i}-child-${j}`} style={{ marginLeft: 12, marginTop: 4 }}>
+            {BEFORE_TITLE}
+            <Text style={labelStyle} minPresenceAhead={THREE_LINES}>
+              {child.title}
+            </Text>
+            {child.body ? (
+              <Text style={[styles.sectionBody, { fontSize: bodySize }]}>{child.body}</Text>
+            ) : null}
+          </View>
+        ))}
+      </View>
+    );
+  });
 }
 
 export const PrescriptionDocument: React.FC<PrescriptionDocumentProps> = ({ data }) => {
@@ -137,7 +153,13 @@ export const PrescriptionDocument: React.FC<PrescriptionDocumentProps> = ({ data
 
   return (
     <Document author={header.doctorName} title={`Prescription · ${patient.patientName}`}>
-      <Page size={pageSize} style={pageStyle}>
+      <Page
+        size={pageSize}
+        style={[
+          pageStyle,
+          { paddingBottom: Math.max(pageStyle.paddingBottom, footerHeight(footer, layout)) },
+        ]}
+      >
         {showBackground && layout?.backgroundSrc ? (
           <Image
             src={layout.backgroundSrc}

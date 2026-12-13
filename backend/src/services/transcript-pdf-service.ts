@@ -23,7 +23,7 @@
  *      pass an empty `compositionSid` because a transcript isn't tied
  *      to a Twilio composition by URL — only the session-scoped
  *      prefix shapes in the blocklist apply.
- *   4. Cache check — Supabase Storage `consultation-transcripts/{sid}/transcript.pdf`.
+ *   4. Cache check — Supabase Storage `consultation-transcripts/{sid}/{SAVED_COPY}`.
  *      Hit when file exists AND `file.updated_at >= actual_ended_at`
  *      (a re-end of a session flips `actual_ended_at` forward, which
  *      is what invalidates the cache). See Decision 4 note #14 in the
@@ -53,11 +53,10 @@
  * audits".
  *
  * **No Twilio calls.** Unlike the audio path, we don't depend on
- * provider readiness for the transcript. If the voice-transcription
- * worker hasn't finished (Plan 05 Task 25 is still `processing`), we
- * still render the chat portion of the PDF and display a
- * "Transcript not yet available" banner in the composer. Users can
- * re-download once the worker finishes.
+ * provider readiness for the transcript. If the call is still being
+ * transcribed, the PDF has the chat and a note to download it again
+ * later. A PDF that may not stay true is saved under `UNFINISHED_COPY`
+ * and never reused, so the next download is a new one.
  *
  * @see docs/Work/Daily-plans/April 2026/19-04-2026/Tasks/task-32-transcript-pdf-export.md
  * @see backend/src/services/transcript-pdf-composer.ts
@@ -67,6 +66,7 @@
 import { PassThrough } from 'stream';
 
 import { getSupabaseAdminClient } from '../config/database';
+import { env } from '../config/env';
 import { logger } from '../config/logger';
 import { InternalError, ValidationError } from '../utils/errors';
 import { getDoctorSettings } from './doctor-settings-service';
@@ -74,7 +74,9 @@ import {
   notifyDoctorOfPatientReplay,
   notifyPatientOfDoctorReplay,
 } from './notification-service';
+import { getVoiceReplayStore } from './consult-voice/replay-store';
 import {
+  decideVoiceReplay,
   MintReplayError,
   runReplayPolicyChecks,
   isSessionOrCompositionRevoked,
@@ -82,6 +84,7 @@ import {
   type SessionContext,
 } from './recording-access-service';
 import { listRecordingGaps } from './recording-gap-service';
+import { isTwilioRecordingOn } from './recording-mode';
 import {
   composeTranscriptPdfStream,
   type ChatMessageRow,
@@ -133,6 +136,12 @@ export interface RenderTranscriptResult {
 // ============================================================================
 
 const BUCKET = 'consultation-transcripts';
+/**
+ * Give this a new number when old copies must not be used any more; they are then
+ * made again from the messages. `transcript.pdf` had wrong letters for Hindi and ≤.
+ */
+const SAVED_COPY = 'transcript-2.pdf';
+const UNFINISHED_COPY = 'transcript-unfinished.pdf';
 const SIGNED_URL_TTL_SEC = 15 * 60;
 const CONTENT_TYPE = 'application/pdf';
 
@@ -219,7 +228,7 @@ export async function renderConsultTranscriptPdf(
     );
   }
 
-  const objectPath = `${sessionId}/transcript.pdf`;
+  let objectPath = `${sessionId}/${SAVED_COPY}`;
 
   // Stage 4 — cache check.
   const cache = await lookupCachedPdf(objectPath, session.actualEndedAt, correlationId);
@@ -228,12 +237,7 @@ export async function renderConsultTranscriptPdf(
     cacheHit = true;
   } else {
     // Stage 5 — compose.
-    await composeAndUploadPdf({
-      sessionId,
-      session,
-      objectPath,
-      correlationId,
-    });
+    objectPath = await composeAndUploadPdf({ sessionId, session, correlationId });
   }
 
   // Stage 6 — mint signed URL.
@@ -412,11 +416,11 @@ async function lookupCachedPdf(
 interface ComposeAndUploadInput {
   sessionId:     string;
   session:       SessionContext;
-  objectPath:    string;
   correlationId: string;
 }
 
-async function composeAndUploadPdf(input: ComposeAndUploadInput): Promise<void> {
+/** Returns where the PDF was saved. */
+async function composeAndUploadPdf(input: ComposeAndUploadInput): Promise<string> {
   const admin = getSupabaseAdminClient();
   if (!admin) {
     throw new InternalError(
@@ -424,18 +428,22 @@ async function composeAndUploadPdf(input: ComposeAndUploadInput): Promise<void> 
     );
   }
 
-  const [messages, voiceSegments, composeCtx, gapLoad] = await Promise.all([
+  const [messages, voice, composeCtx, gapLoad, hasRecording] = await Promise.all([
     loadChatMessages(input.sessionId),
-    loadVoiceTranscriptSegments(input.sessionId),
+    loadVoiceTranscript(input.sessionId),
     loadComposeContext(input.session),
     loadTranscriptGaps(input.sessionId, input.correlationId),
+    hasKeptRecording(input.sessionId, input.correlationId),
   ]);
 
-  // Detect "voice transcription pending" so the composer can render
-  // the warning banner when the modality was audio/video but no
-  // segments exist yet (Plan 05 Task 25 worker still running).
-  const pendingVoiceXcript =
-    composeCtx.modality !== 'text' && voiceSegments.length === 0;
+  const wordsMayFollow =
+    callsAreTranscribed() &&
+    composeCtx.modality !== 'text' &&
+    voice.segments.length === 0;
+  // A kept recording can be deleted later, and then the PDF must not mention it.
+  const isFinished =
+    !wordsMayFollow && !voice.loadFailed && !gapLoad.failed && !hasRecording;
+  const objectPath = `${input.sessionId}/${isFinished ? SAVED_COPY : UNFINISHED_COPY}`;
 
   const pdfStream = new PassThrough();
 
@@ -459,11 +467,12 @@ async function composeAndUploadPdf(input: ComposeAndUploadInput): Promise<void> 
   await composeTranscriptPdfStream({
     context: {
       ...composeCtx,
-      voiceTranscriptionPending: pendingVoiceXcript,
+      voiceTranscriptionPending: voice.pending,
       gapsLoadFailed:            gapLoad.failed,
+      hasRecording,
     },
     messages,
-    voiceSegments,
+    voiceSegments: voice.segments,
     gaps: gapLoad.gaps,
     output: pdfStream,
   });
@@ -472,7 +481,7 @@ async function composeAndUploadPdf(input: ComposeAndUploadInput): Promise<void> 
 
   const { error: uploadErr } = await admin.storage
     .from(BUCKET)
-    .upload(input.objectPath, pdfBuffer, {
+    .upload(objectPath, pdfBuffer, {
       contentType: CONTENT_TYPE,
       upsert:      true,
     });
@@ -488,14 +497,16 @@ async function composeAndUploadPdf(input: ComposeAndUploadInput): Promise<void> 
       sessionId:     input.sessionId,
       pdfBytes:      pdfBuffer.length,
       modality:      composeCtx.modality,
-      voiceSegments: voiceSegments.length,
+      voiceSegments: voice.segments.length,
       chatMessages:  messages.length,
       gapCount:      gapLoad.gaps.length,
       gapsFailed:    gapLoad.failed,
-      voicePending:  pendingVoiceXcript,
+      voicePending:  voice.pending,
+      isFinished,
     },
     'transcript-pdf-service: PDF composed + uploaded',
   );
+  return objectPath;
 }
 
 // ============================================================================
@@ -614,9 +625,55 @@ async function loadTranscriptGaps(
   }
 }
 
-async function loadVoiceTranscriptSegments(
-  sessionId: string,
-): Promise<VoiceTranscriptSegment[]> {
+/** Twilio's files: the whole call, or one for each person. */
+const TWILIO_RECORDINGS = ['audio_composition', 'video_composition', 'audio_track', 'video_track'];
+
+/**
+ * True when a recording is kept that the patient may know about. While the
+ * doctor can still choose, the patient must not learn how the choice stands
+ * (BP-3). If it cannot be checked, the PDF says nothing about a recording.
+ */
+async function hasKeptRecording(sessionId: string, correlationId: string): Promise<boolean> {
+  try {
+    const admin = getSupabaseAdminClient();
+    if (!admin) throw new InternalError('Supabase admin client unavailable');
+    const { data, error } = await admin
+      .from('recording_artifact_index')
+      .select('id')
+      .eq('session_id', sessionId)
+      .in('artifact_kind', TWILIO_RECORDINGS)
+      .is('hard_deleted_at', null)
+      .limit(1);
+    if (error) throw new InternalError(error.message);
+    if (data.length > 0) return true;
+
+    const voice = await getVoiceReplayStore().loadSource(sessionId);
+    return voice !== null && decideVoiceReplay(voice, 'patient', sessionId).ok;
+  } catch (error) {
+    logger.warn(
+      { sessionId, correlationId, error: error instanceof Error ? error.message : String(error) },
+      'transcript-pdf-service: recording check failed (non-fatal; footer says nothing about one)',
+    );
+    return false;
+  }
+}
+
+/**
+ * Only Twilio recordings are transcribed. With the setting on but nothing
+ * recorded, calls still join the line and wait there for ever.
+ */
+function callsAreTranscribed(): boolean {
+  return env.VOICE_TRANSCRIPTION_ENABLED && isTwilioRecordingOn();
+}
+
+interface VoiceTranscript {
+  segments:   VoiceTranscriptSegment[];
+  /** Being transcribed now, or next in line. */
+  pending:    boolean;
+  loadFailed: boolean;
+}
+
+async function loadVoiceTranscript(sessionId: string): Promise<VoiceTranscript> {
   const admin = getSupabaseAdminClient();
   if (!admin) {
     throw new InternalError(
@@ -635,7 +692,7 @@ async function loadVoiceTranscriptSegments(
       { sessionId, error: error.message },
       'transcript-pdf-service: transcripts query failed (non-fatal; rendering chat only)',
     );
-    return [];
+    return { segments: [], pending: false, loadFailed: true };
   }
 
   const rows = (data ?? []) as Array<{
@@ -690,7 +747,11 @@ async function loadVoiceTranscriptSegments(
     }
   }
 
-  return segments;
+  const pending =
+    callsAreTranscribed() &&
+    segments.length === 0 &&
+    rows.some((row) => row.status === 'queued' || row.status === 'processing');
+  return { segments, pending, loadFailed: false };
 }
 
 async function loadComposeContext(

@@ -13,10 +13,14 @@ jest.mock('@react-pdf/renderer', () => ({
     wrap?: boolean;
     fixed?: boolean;
     minPresenceAhead?: number;
-  }) =>
-    React.createElement('view', { wrap, fixed, minPresenceAhead }, children),
-  Text: ({ children }: { children?: React.ReactNode }) =>
-    React.createElement('text', null, children),
+  }) => React.createElement('view', { wrap, fixed, minPresenceAhead }, children),
+  Text: ({
+    children,
+    minPresenceAhead,
+  }: {
+    children?: React.ReactNode;
+    minPresenceAhead?: number;
+  }) => React.createElement('text', { minPresenceAhead }, children),
 }));
 
 jest.mock('../../../src/templates/prescription-pdf/styles', () => ({
@@ -58,9 +62,7 @@ function collectText(node: React.ReactNode): string[] {
   return out;
 }
 
-function makeMed(
-  overrides: Partial<PrescriptionMedicine> = {},
-): PrescriptionMedicine {
+function makeMed(overrides: Partial<PrescriptionMedicine> = {}): PrescriptionMedicine {
   return {
     id: 'med-1',
     prescription_id: 'rx-1',
@@ -101,7 +103,7 @@ describe('MedicineTable', () => {
     expect(i('Twice daily')).toBeLessThan(i('30 days'));
   });
 
-  it('keeps Rx heading and column header together, then lists every medicine', () => {
+  it('keeps the Rx heading, the column header and the first medicine together, then lists every medicine', () => {
     const tree = MedicineTable({
       medicines: [
         makeMed({
@@ -138,19 +140,25 @@ describe('MedicineTable', () => {
     };
     const root = React.isValidElement(tree) ? tree : null;
     const children = React.Children.toArray(
-      (root?.props as { children?: React.ReactNode })?.children,
+      (root?.props as { children?: React.ReactNode })?.children
     );
-    const group = children[0];
-    expect(propsOf(group)?.wrap).toBe(false);
-    expect(propsOf(group)?.minPresenceAhead).toBe(40);
-    const groupTexts = collectText(group);
+    const firstTextOf = (view: React.ReactNode): Record<string, unknown> | null => {
+      const parts = React.Children.toArray(propsOf(view)?.children as React.ReactNode);
+      // The library needs something before the text that must stay with the rest.
+      expect(collectText(parts[0])).toEqual([]);
+      return propsOf(parts[1]);
+    };
+    expect(children).toHaveLength(4);
+    const groupTexts = collectText(children[0]);
     expect(groupTexts).toContain('Rx');
     expect(groupTexts).toContain('Medicine');
-    expect(groupTexts).not.toContain('Gel antacid');
-    expect(children).toHaveLength(5);
-    for (const row of children.slice(1)) {
-      expect(propsOf(row)?.wrap).not.toBe(false);
-      expect(propsOf(row)?.minPresenceAhead).toBe(64);
+    expect(groupTexts).toContain('Gel antacid');
+    expect(groupTexts).not.toContain('Calcium carbonate');
+    for (const part of children) {
+      // `wrap={false}` would cut off a medicine that is taller than the page.
+      expect(propsOf(part)?.wrap).not.toBe(false);
+      expect(propsOf(part)?.minPresenceAhead).toBe(64);
+      expect(firstTextOf(part)?.minPresenceAhead).toBe(Infinity);
     }
   });
 });

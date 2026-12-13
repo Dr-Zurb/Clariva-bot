@@ -10,7 +10,12 @@
  */
 
 import type { PrescriptionPdfData } from '../templates/prescription-pdf/types';
-import type { CustomSubsection, FollowUpUnit, PrescriptionMedicine } from '../types/prescription';
+import type {
+  CustomSubsection,
+  FollowUpUnit,
+  PrescriptionMedicine,
+  SocialHistoryStructured,
+} from '../types/prescription';
 import { sanitizeCustomSubsectionsForOutput } from '../utils/custom-subsections';
 import { resolveAdviceForOutput } from '../utils/advice-format';
 import { resolveFollowUpForOutput } from '../utils/follow-up-format';
@@ -18,12 +23,15 @@ import {
   formatAllergiesForOutput,
   type AllergyForOutput,
 } from '../utils/allergy-format';
+import { formatSocialHistoryForOutput } from '../utils/social-history-format';
 import { formatVitalsForOutput } from '../utils/vitals-format';
 
 export interface PrescriptionPdfSourceRow {
   cc: string | null;
   hopi: string | null;
   social_history?: string | null;
+  /** Read only to leave sexual history off the print. */
+  social_history_structured?: SocialHistoryStructured | null;
   examination_findings?: string | null;
   vitals_bp_systolic?: number | null;
   vitals_bp_diastolic?: number | null;
@@ -76,7 +84,10 @@ export function mapPrescriptionToPdfBody(
   medicines: PrescriptionMedicine[],
   extras: PrescriptionPdfBodyExtras = {},
 ): PrescriptionPdfData['body'] {
-  const socialHistory = rx.social_history?.trim() || null;
+  const socialHistory = formatSocialHistoryForOutput(
+    rx.social_history,
+    rx.social_history_structured,
+  );
   const referral = rx.referral?.trim() || null;
   const examinationFindings = rx.examination_findings?.trim() || null;
   return {

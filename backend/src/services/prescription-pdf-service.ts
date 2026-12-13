@@ -66,6 +66,7 @@ import { getDoctorSettings } from './doctor-settings-service';
 import { withPrescriptionMedicinesLock } from './prescription-medicine-lock';
 import { prescriptionMedicinePrintKey } from '../utils/prescription-medicine-print-key';
 import { resolveLetterhead } from './letterhead-service';
+import { loadPrintFonts } from '../templates/prescription-pdf/fonts/print-fonts';
 import { stampPrescriptionPageNumbers } from '../templates/prescription-pdf/page-numbers';
 import { PrescriptionDocument } from '../templates/prescription-pdf/PrescriptionDocument';
 import type { PrescriptionPdfData } from '../templates/prescription-pdf/types';
@@ -461,6 +462,13 @@ async function buildPdfData(
 // ============================================================================
 
 async function renderPdfBuffer(data: PrescriptionPdfData): Promise<Buffer> {
+  await loadPrintFonts((error) =>
+    logger.error(
+      { error: error instanceof Error ? error.message : String(error) },
+      'Print font did not load; Hindi letters or symbols on prescriptions will not print correctly'
+    )
+  );
+
   // Render the React-PDF tree to a Buffer. `renderToBuffer` returns
   // a Node Buffer (when running on the server) — its types declare
   // `Promise<Blob | Buffer>` to support browser usage.

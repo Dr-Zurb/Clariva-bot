@@ -93,6 +93,7 @@ jest.mock('../../../src/templates/prescription-pdf/PatientBlock', () => ({
 }));
 jest.mock('../../../src/templates/prescription-pdf/Footer', () => ({
   Footer: () => null,
+  footerHeight: () => 0,
 }));
 jest.mock('../../../src/templates/prescription-pdf/MedicineTable', () => ({
   MedicineTable: () => null,
@@ -161,6 +162,21 @@ describe('mapPrescriptionToPdfBody (sh-12)', () => {
   it('returns null socialHistory when TEXT is blank', () => {
     expect(mapPrescriptionToPdfBody({ ...emptyRx, social_history: '   ' }, []).socialHistory).toBeNull();
     expect(mapPrescriptionToPdfBody({ ...emptyRx }, []).socialHistory).toBeNull();
+  });
+
+  it('never prints sexual history, and keeps the rest of social history', () => {
+    const body = mapPrescriptionToPdfBody(
+      {
+        ...emptyRx,
+        social_history: 'Smoking: Non-smoker · Sexual: active (dummy words) · Lives near clinic',
+        social_history_structured: {
+          sexual: { enabled: true, active: true, notes: 'dummy words' },
+          notes: 'Lives near clinic',
+        },
+      },
+      [],
+    );
+    expect(body.socialHistory).toBe('Smoking: Non-smoker · Lives near clinic');
   });
 
   it('defaults customSubsections to [] when absent (subj-22)', () => {

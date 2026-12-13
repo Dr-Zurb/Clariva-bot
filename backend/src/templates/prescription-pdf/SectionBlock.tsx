@@ -10,14 +10,16 @@
  *     short Rx.
  *   - Label is uppercase + brand accent color; body is regular ink
  *     color. Spacing is consistent across all sections.
- *   - Long bodies wrap and flow to the next page automatically via
- *     @react-pdf/renderer's flexbox.
+ *   - A section moves to the next page as a whole, and one that is taller
+ *     than a page continues there (`page-breaks.tsx`).
  */
 
 import * as React from 'react';
-import { View, Text } from '@react-pdf/renderer';
+import { View } from '@react-pdf/renderer';
 import { letterheadTypePt, type LetterheadTextSize } from '../../types/letterhead';
+import { BEFORE_TITLE, linesIn, roomAfterTitle } from './page-breaks';
 import { styles } from './styles';
+import { Text } from './Text';
 
 interface SectionBlockProps {
   label: string;
@@ -36,8 +38,10 @@ export const SectionBlock: React.FC<SectionBlockProps> = ({
   const labelSize = letterheadTypePt('bodyLabel', textSize);
   const bodySize = letterheadTypePt('bodyText', textSize);
   return (
-    <View style={styles.section} wrap={false}>
+    <View style={styles.section}>
+      {BEFORE_TITLE}
       <Text
+        minPresenceAhead={roomAfterTitle(linesIn(body.trim()))}
         style={
           accentColor
             ? [styles.sectionLabel, { color: accentColor, fontSize: labelSize }]

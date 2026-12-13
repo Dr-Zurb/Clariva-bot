@@ -5,9 +5,11 @@
  */
 
 import * as React from 'react';
-import { View, Text } from '@react-pdf/renderer';
+import { View } from '@react-pdf/renderer';
 import { letterheadTypePt, type LetterheadTextSize } from '../../types/letterhead';
+import { BEFORE_TITLE, linesIn, roomAfterTitle } from './page-breaks';
 import { styles } from './styles';
+import { Text } from './Text';
 import {
   layoutInvestigationsForRx,
   rowsFromInvestigationItems,
@@ -49,9 +51,15 @@ export const InvestigationsBlock: React.FC<InvestigationsBlockProps> = ({
     </View>
   );
 
+  /** A package has two tests on each line. */
+  const linesOf = (row: InvestigationsRxRow): number =>
+    row.kind === 'package' ? row.members.length / 2 : 1;
+
+  /** `room` is how much must follow a package name on the same page. */
   const renderRow = (
     row: InvestigationsRxRow,
     key: string,
+    room?: number,
   ): React.ReactElement => {
     if (row.kind === 'pair') {
       return (
@@ -61,8 +69,9 @@ export const InvestigationsBlock: React.FC<InvestigationsBlockProps> = ({
       );
     }
     return (
-      <View key={key} wrap={false}>
-        <View style={styles.invPackage} wrap={false}>
+      <View key={key}>
+        {BEFORE_TITLE}
+        <View style={styles.invPackage} wrap={false} minPresenceAhead={room}>
           <View style={styles.invTick} />
           <Text
             style={[
@@ -86,12 +95,13 @@ export const InvestigationsBlock: React.FC<InvestigationsBlockProps> = ({
   if (layout.kind === 'paragraph') {
     return (
       <View style={styles.section}>
-        <View wrap={false} minPresenceAhead={24}>
-          <Text style={labelStyle}>Investigations</Text>
-          <Text style={[styles.sectionBody, { fontSize: bodySize }]}>
-            {layout.text}
-          </Text>
-        </View>
+        {BEFORE_TITLE}
+        <Text style={labelStyle} minPresenceAhead={roomAfterTitle(linesIn(layout.text))}>
+          Investigations
+        </Text>
+        <Text style={[styles.sectionBody, { fontSize: bodySize }]}>
+          {layout.text}
+        </Text>
       </View>
     );
   }
@@ -102,11 +112,14 @@ export const InvestigationsBlock: React.FC<InvestigationsBlockProps> = ({
 
   return (
     <View style={styles.section}>
-      <View wrap={false} minPresenceAhead={24}>
-        <Text style={labelStyle}>Investigations</Text>
+      <View minPresenceAhead={24}>
+        {BEFORE_TITLE}
+        <Text style={labelStyle} minPresenceAhead={roomAfterTitle(first ? linesOf(first) : 0)}>
+          Investigations
+        </Text>
         {first ? renderRow(first, 'inv-row-0') : null}
       </View>
-      {rest.map((row, i) => renderRow(row, `inv-row-${i + 1}`))}
+      {rest.map((row, i) => renderRow(row, `inv-row-${i + 1}`, roomAfterTitle(linesOf(row))))}
       {layout.note ? (
         <Text style={[styles.invNote, { fontSize: bodySize }]}>
           {layout.note}
