@@ -132,7 +132,7 @@ export function nudgeLetter(
   const link = root ? `${root}${path}` : path;
   return {
     subject: 'A new note on a content card',
-    text: `There is a new note on a content card in Halo Aid.\n\nSign in to read it: ${link}`,
+    text: `There is a new note on a content card in Axolem.\n\nSign in to read it: ${link}`,
   };
 }
 

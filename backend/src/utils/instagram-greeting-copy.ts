@@ -27,22 +27,22 @@ export function instagramAccountNameForGreeting(raw: string | null | undefined):
   return name;
 }
 
-const DEFAULT_FROM = 'Halo Aid';
+const DEFAULT_FROM = 'Axolem';
 
 export const AUTOMATED_MENU_EN =
-  'Automated reply from Halo Aid. Options: availability, cancel/reschedule, or a booking link.';
+  'Automated reply from Axolem. Options: availability, cancel/reschedule, or a booking link.';
 
 export const AUTOMATED_MENU_HI =
-  'Halo Aid का automated message. Options: availability, cancel/reschedule, या booking link.';
+  'Axolem का automated message. Options: availability, cancel/reschedule, या booking link.';
 
 export const AUTOMATED_MENU_HI_LATN =
-  'Halo Aid ka automated message. Options: availability, cancel/reschedule, ya booking link.';
+  'Axolem ka automated message. Options: availability, cancel/reschedule, ya booking link.';
 
 export const AUTOMATED_MENU_PA =
-  'Halo Aid ਦਾ automated message. Options: availability, cancel/reschedule, ਜਾਂ booking link.';
+  'Axolem ਦਾ automated message. Options: availability, cancel/reschedule, ਜਾਂ booking link.';
 
 export const AUTOMATED_MENU_PA_LATN =
-  'Halo Aid da automated message. Options: availability, cancel/reschedule, ja booking link.';
+  'Axolem da automated message. Options: availability, cancel/reschedule, ja booking link.';
 
 /** Default hello. Kept so existing imports still compile. */
 export const RECEPTIONIST_GREETING_EN = AUTOMATED_MENU_EN;

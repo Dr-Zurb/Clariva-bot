@@ -1,6 +1,6 @@
 # Clariva — Brand Reference
 
-> **Last updated:** 2026-11-29  
+> **Last updated:** 2026-12-13  
 > **Owner:** Design / Product (promote to a named person when the team grows).  
 > This is the single source of truth for all visual and copy decisions in the dashboard. All new UI work should reference this doc before picking a colour, font size, or writing system copy.
 
@@ -8,7 +8,7 @@
 
 ## Identity
 
-**Product:** Halo Aid — turn your audience into your practice.
+**Product:** Axolem — turn your audience into your practice. Every message, page and PDF says Axolem. HALO AID PRIVATE LIMITED is the company behind it, and appears only where the legal name belongs: invoices, the privacy policy, the terms, and the website footer.
 
 **Tone statement:** Clinical, calm, modern. We respect the doctor's time and never patronize the patient. Every word earns its place. Write public marketing as if the doctor's own patient will read it. Prefer *patients, practice, visits* over *leads, funnel, influencer*.
 
@@ -178,6 +178,7 @@ Live files are in `frontend/public/brand/axolem/`. The source package is `Axolem
 
 | Date | Change | By |
 |---|---|---|
+| 2026-12-13 | Product name on this doc is Axolem. Patient messages and the sender name changed from Halo Aid. | Owner |
 | 2026-11-29 | Primary recorded as royal blue. Accent is the hover slate. AI violet added. Marketing gradient is cyan → blue → violet, with navy `#0B1020`. Assets point at Axial Center. | Agent (AXT-01) |
 | 2026-09-12 | Clinic opener is records / visits / Rx, not receptionist. | Agent (clinics pitch) |
 | 2026-09-12 | `/clinics` noted as the second public pitch. `/` stays creator-first. | Agent (clinic-path P1) |

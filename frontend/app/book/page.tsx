@@ -1054,7 +1054,7 @@ function BookPageContent({ slug }: { slug?: string }) {
                 <label htmlFor="book-whatsapp" className="text-xs text-gray-700">
                   Send my visit updates and prescription on WhatsApp to this number.
                   <span className="mt-1 block text-gray-500">
-                    From Halo Aid&apos;s WhatsApp number for this clinic. Reply STOP anytime.
+                    From Axolem&apos;s WhatsApp number for this clinic. Reply STOP anytime.
                   </span>
                 </label>
               </div>

@@ -1036,7 +1036,7 @@ export async function sendInstagramReconnectNudgeToDoctor(
     return true;
   }
 
-  let settingsHint = 'Open your Clariva dashboard → Settings → Integrations → Instagram to reconnect.';
+  let settingsHint = 'Open your Axolem dashboard → Settings → Integrations → Instagram to reconnect.';
   const redirect = env.INSTAGRAM_FRONTEND_REDIRECT_URI;
   if (redirect) {
     try {
@@ -1595,7 +1595,7 @@ export async function sendConsultationReadyToPatient(input: {
 
   // Email subject is deliberately specific (modality + action). The
   // older generic "Your consult is starting" was easy to miss next to
-  // probes / other Halo Aid mail, and Gmail often parks it under
+  // probes / other Axolem mail, and Gmail often parks it under
   // Promotions when the body is a bare JWT join URL.
   const modalityLabel =
     session.modality === 'voice'
@@ -1609,7 +1609,7 @@ export async function sendConsultationReadyToPatient(input: {
   const channelOutcomes = await dispatchFanOut({
     channels,
     message,
-    emailSubject: `Join your ${modalityLabel} consult — Halo Aid`,
+    emailSubject: `Join your ${modalityLabel} consult — Axolem`,
     correlationId,
     moment: 'consultation_ready',
     appointmentId: session.appointment_id,
@@ -1868,8 +1868,8 @@ export async function sendPrevisitNotifyToPatient(input: {
         minutesLeft: minutesLeftActual ?? undefined,
       });
       emailSubject = firstName
-        ? `Hi ${firstName} — tomorrow at ${whenLabel} — Halo Aid`
-        : `Reminder: tomorrow at ${whenLabel} — Halo Aid`;
+        ? `Hi ${firstName} — tomorrow at ${whenLabel} — Axolem`
+        : `Reminder: tomorrow at ${whenLabel} — Axolem`;
     } else {
       if (!joinUrl) {
         logger.warn(
@@ -1889,8 +1889,8 @@ export async function sendPrevisitNotifyToPatient(input: {
         const leftBits =
           minutesLeftActual != null ? ` — ~${minutesLeftActual} min left` : '';
         emailSubject = firstName
-          ? `Hi ${firstName} — check in (${whenLabel}${leftBits}) — Halo Aid`
-          : `Check in for your visit (${whenLabel}${leftBits}) — Halo Aid`;
+          ? `Hi ${firstName} — check in (${whenLabel}${leftBits}) — Axolem`
+          : `Check in for your visit (${whenLabel}${leftBits}) — Axolem`;
       } else if (stage === 'starting_now') {
         message = buildConsultationStartingNowDm({
           language,
@@ -1899,8 +1899,8 @@ export async function sendPrevisitNotifyToPatient(input: {
           whenLabel,
         });
         emailSubject = firstName
-          ? `Hi ${firstName} — starting now (${whenLabel}) — Halo Aid`
-          : `Starting now (${whenLabel}) — Halo Aid`;
+          ? `Hi ${firstName} — starting now (${whenLabel}) — Axolem`
+          : `Starting now (${whenLabel}) — Axolem`;
       } else {
         const minutesLeft = stage === 'nudge_5' ? 5 : 15;
         message = buildConsultationCheckinNudgeDm({
@@ -1918,8 +1918,8 @@ export async function sendPrevisitNotifyToPatient(input: {
               ? '~5 min left'
               : '15 min left';
         emailSubject = firstName
-          ? `Hi ${firstName} — ${leftLabel} (${whenLabel}) — Halo Aid`
-          : `${leftLabel} (${whenLabel}) — Halo Aid`;
+          ? `Hi ${firstName} — ${leftLabel} (${whenLabel}) — Axolem`
+          : `${leftLabel} (${whenLabel}) — Axolem`;
       }
     }
   } catch (err) {
@@ -3159,7 +3159,7 @@ export async function deliverWhatsappFailureSms(
   if (!channels?.phone) return;
   const sent = await sendSms(
     channels.phone,
-    `Your visit with ${channels.practiceName} could not be sent on WhatsApp. Open Halo Aid for the latest.`,
+    `Your visit with ${channels.practiceName} could not be sent on WhatsApp. Open Axolem for the latest.`,
     correlationId
   );
   await recordPatientMessage({

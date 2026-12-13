@@ -1328,14 +1328,14 @@ export async function updateSocialCard(
       throw new ValidationError('This card is already posted.');
     }
     if (socialCardPostsByHand(current.words)) {
-      throw new ValidationError('Halo Aid will not send this. You post it from the phone.');
+      throw new ValidationError('Axolem will not send this. You post it from the phone.');
     }
     const nextStage = stageChange ?? current.stage;
     if (nextStage !== 'ready' || !current.file_path) {
       throw new ValidationError('A time needs a Ready card with a file');
     }
     if (socialCardSending(current)) {
-      throw new ConflictError('Halo Aid is already sending this.');
+      throw new ConflictError('Axolem is already sending this.');
     }
     patch.scheduled_at = new Date().toISOString();
     patch.publish_attempt_at = null;

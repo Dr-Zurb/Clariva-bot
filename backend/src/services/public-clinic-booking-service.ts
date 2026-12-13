@@ -138,7 +138,7 @@ export function buildPublicClinicPageInfo(input: {
   opdMode: OpdMode;
   doctorVerified: boolean;
 }): PublicClinicPageInfo {
-  const practiceName = input.settings?.practice_name?.trim() || 'Halo Aid';
+  const practiceName = input.settings?.practice_name?.trim() || 'Axolem';
   const timezone = input.settings?.timezone ?? 'Asia/Kolkata';
   const serviceCatalog = publicClinicCatalog(input.settings);
   const clinicAddress = input.settings?.address_summary?.trim() || '';

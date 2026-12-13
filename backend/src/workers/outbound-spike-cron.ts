@@ -122,7 +122,7 @@ export async function runOutboundSpikeJob(correlationId: string): Promise<Outbou
       : 'Auto-pause is off. Set instagram_receptionist_paused or OUTBOUND_MESSAGING_DISABLED.';
     const sent = await sendEmail(
       to,
-      'Halo Aid: Instagram send-failure spike',
+      'Axolem: Instagram send-failure spike',
       `Doctor ${doctorId} had ${stats.count} outbound Meta send failures in 15 minutes (${types}).\n\n${pauseNote}\n\nUnpause in Settings after you confirm the account is healthy.`,
       correlationId
     );

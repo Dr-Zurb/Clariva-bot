@@ -20,7 +20,7 @@ export interface DeliverVideoReplayOtpResult {
 
 function buildOtpSmsBody(code: string): string {
   return (
-    `Your Halo Aid video replay code is ${code}. Valid for 5 minutes. ` +
+    `Your Axolem video replay code is ${code}. Valid for 5 minutes. ` +
     `If you didn't request this, ignore this SMS.`
   );
 }
