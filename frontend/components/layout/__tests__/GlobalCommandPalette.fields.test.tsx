@@ -119,3 +119,37 @@ describe("GlobalCommandPalette fields source (rfeq-03)", () => {
     );
   });
 });
+
+describe("GlobalCommandPalette patient search", () => {
+  beforeEach(() => {
+    pathnameRef.current = "/dashboard/appointments/appt-1";
+    searchPatients.mockReset();
+    window.localStorage.clear();
+  });
+
+  it("says the search failed, not that there are no results, and retries", async () => {
+    pathnameRef.current = "/dashboard/patients-v2";
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    searchPatients.mockRejectedValueOnce(new Error("Failed to load patients"));
+    renderPalette();
+    await typeQuery("failing search");
+
+    const retry = await screen.findByText("Try again");
+    expect(screen.queryByText(/no results/i)).not.toBeInTheDocument();
+
+    searchPatients.mockResolvedValue([
+      { id: "p1", name: "Ravi Sharma", phone: "999", igHandle: null },
+    ]);
+    fireEvent.click(retry);
+    expect(await screen.findByText("Ravi Sharma")).toBeInTheDocument();
+    expect(screen.queryByText("Try again")).not.toBeInTheDocument();
+    warn.mockRestore();
+  });
+
+  it("shows fields without waiting for patients", async () => {
+    searchPatients.mockReturnValue(new Promise(() => {}));
+    renderPalette();
+    await typeQuery("spo2");
+    expect(await screen.findByText(spo2Label())).toBeInTheDocument();
+  });
+});

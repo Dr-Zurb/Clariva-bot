@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { getPatientsList } from "@/lib/api/patients";
+import { getPatientsList, PATIENTS_LIST_TIMEOUT } from "@/lib/api/patients";
+import { isClientError } from "@/lib/query/is-client-error";
 import { queryKeys } from "@/lib/query/keys";
 import { STALE } from "@/lib/query/stale";
 import type { PatientListFilters, PatientSegmentId } from "@/types/patient";
@@ -37,6 +38,13 @@ export function normalizePatientsListFilters(
   return next;
 }
 
+/** One quick retry, and none after a timeout: the doctor has waited enough. */
+function retryPatientsList(failureCount: number, error: Error): boolean {
+  if (isClientError(error)) return false;
+  if ((error as Error & { code?: string }).code === PATIENTS_LIST_TIMEOUT) return false;
+  return failureCount < 1;
+}
+
 export function patientsListQueryOptions(
   token: string,
   filters: PatientListFilters,
@@ -47,6 +55,7 @@ export function patientsListQueryOptions(
     queryKey: [...queryKeys.patients.list({ ...normalized }), refreshKey] as const,
     queryFn: () => getPatientsList(token, normalized),
     staleTime: STALE.COUNTS,
+    retry: retryPatientsList,
   };
 }
 

@@ -45,7 +45,6 @@ import type {
 import {
   PATIENT_LIST_SORT_IDS,
   PATIENT_SEGMENT_IDS,
-  PRESCRIPTION_FOLLOW_UP_VALUE_SUPPORTED,
 } from '../services/patient-list-segment-sql';
 import { PAST_SURGICAL_CATALOG_PROCEDURE_SLUGS, REVISION_REASONS } from '../types/prescription';
 import { RX_TEMPLATE_SCOPE_VALUES } from '../types/rx-template';
@@ -5299,13 +5298,6 @@ export function validatePatientListQuery(
     PATIENT_SEGMENT_IDS,
     'invalid_segment'
   );
-
-  if (segment === 'at-risk-followup' && !PRESCRIPTION_FOLLOW_UP_VALUE_SUPPORTED) {
-    throw new PatientListQueryError(
-      'segment_unsupported_on_current_schema',
-      'The at-risk-followup segment requires follow_up_value on prescriptions'
-    );
-  }
 
   const ageRaw = pick('age');
   const age =

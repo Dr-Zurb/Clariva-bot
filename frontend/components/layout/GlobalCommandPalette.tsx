@@ -21,7 +21,11 @@
  *   - Debounce: React 18 `useDeferredValue` on the input value. React
  *     batches/yields naturally during fast typing — simpler than a
  *     handcrafted setTimeout debounce, and the orchestrator effect
- *     fires on the deferred value.
+ *     fires on the deferred value. The patients source also waits for a
+ *     short pause in typing, because each search is a server request.
+ *   - Failure: a failed source is not cached and offers "Try again". It
+ *     never reads as "No results", which could lead to a double
+ *     registration.
  *   - Cancellation: each search cycle owns an `AbortController`. Pending
  *     fetches are aborted on next cycle or on close.
  *   - Cache: last 10 distinct queries kept in-memory (LRU-ish — Map
@@ -45,7 +49,7 @@
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Clock, Stethoscope, User } from "lucide-react";
+import { Clock, RotateCw, Stethoscope, User } from "lucide-react";
 
 import {
   CommandDialog,
@@ -221,6 +225,9 @@ export function GlobalCommandPalette({
   const deferredQuery = useDeferredValue(query);
   const [results, setResults] = useState<SourceResults>({});
   const [loading, setLoading] = useState(false);
+  /** A source failed, so "no results" would be wrong. */
+  const [failed, setFailed] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
 
   /** Keep the latest abort controller so a new cycle can cancel it. */
   const inflightRef = useRef<AbortController | null>(null);
@@ -242,6 +249,7 @@ export function GlobalCommandPalette({
       setQuery("");
       setResults({});
       setLoading(false);
+      setFailed(false);
     }
   }, [open]);
 
@@ -250,6 +258,7 @@ export function GlobalCommandPalette({
   useEffect(() => {
     if (!open) return undefined;
     const trimmed = deferredQuery.trim();
+    setFailed(false);
 
     // Empty query → don't run sources. The palette renders the
     // "Recent" group instead.
@@ -290,46 +299,33 @@ export function GlobalCommandPalette({
     let cancelled = false;
     void (async () => {
       try {
-        const settled = await Promise.all(
+        const next: SourceResults = {};
+        let anyFailed = false;
+        await Promise.all(
           sourceRegistry.map(async (source) => {
+            let items: SourceItem[] = [];
             try {
-              const items = await source.search(
-                token,
-                trimmed,
-                controller.signal,
-              );
-              return [source.key, items] as const;
+              items = await source.search(token, trimmed, controller.signal);
             } catch (error) {
-              // Swallow per-source failures so one broken source doesn't
-              // tank the whole palette. AbortError bubbles to the outer
-              // catch — but since we wrapped each source, abort here just
-              // produces an empty list for that source while the outer
-              // orchestrator stays alive. That's OK; on the next cycle the
-              // controller is brand new so a fresh fetch will happen.
-              if ((error as { name?: string } | null)?.name === "AbortError") {
-                return [source.key, [] as SourceItem[]] as const;
-              }
-              // Defensive: log + return empty.
-              if (typeof console !== "undefined") {
+              // One broken source must not tank the whole palette. Abort
+              // means a newer cycle took over, which the check below covers.
+              if ((error as { name?: string } | null)?.name !== "AbortError") {
+                anyFailed = true;
                 // eslint-disable-next-line no-console
-                console.warn(
-                  `[cmdk] source "${source.key}" failed`,
-                  error,
-                );
+                console.warn(`[cmdk] source "${source.key}" failed`, error);
               }
-              return [source.key, [] as SourceItem[]] as const;
             }
+            if (cancelled || controller.signal.aborted) return;
+            next[source.key] = items;
+            // Show each source as it lands: fields should not wait for patients.
+            setResults((prev) => ({ ...prev, [source.key]: items }));
           }),
         );
 
         if (cancelled || controller.signal.aborted) return;
 
-        const next: SourceResults = {};
-        for (const [key, items] of settled) {
-          next[key] = items;
-        }
-        writeCache(cacheScope, trimmed, next);
-        setResults(next);
+        if (anyFailed) setFailed(true);
+        else writeCache(cacheScope, trimmed, next);
       } finally {
         if (!cancelled && inflightRef.current === controller) {
           setLoading(false);
@@ -342,7 +338,7 @@ export function GlobalCommandPalette({
       cancelled = true;
       controller.abort();
     };
-  }, [deferredQuery, open, token, cacheScope, sourceRegistry]);
+  }, [deferredQuery, open, token, cacheScope, sourceRegistry, retryCount]);
 
   const handleSelect = useCallback(
     (sourceKey: CmdkSourceKey, item: SourceItem) => {
@@ -381,7 +377,8 @@ export function GlobalCommandPalette({
     !showSkeleton &&
     query.trim().length > 0 &&
     totalResults === 0 &&
-    !loading;
+    !loading &&
+    !failed;
 
   return (
     <CommandDialog
@@ -464,6 +461,18 @@ export function GlobalCommandPalette({
                 <Skeleton className="ml-auto h-3 w-16" />
               </div>
             ))}
+          </CommandGroup>
+        ) : null}
+
+        {failed && !loading ? (
+          <CommandGroup heading="Patient search didn&apos;t load">
+            <CommandItem
+              value="retry-search"
+              onSelect={() => setRetryCount((n) => n + 1)}
+            >
+              <RotateCw className="mr-2 h-4 w-4 text-muted-foreground" />
+              <span className="flex-1 truncate">Try again</span>
+            </CommandItem>
           </CommandGroup>
         ) : null}
 
