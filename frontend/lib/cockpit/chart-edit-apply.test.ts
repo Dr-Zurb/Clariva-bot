@@ -37,6 +37,54 @@ function apply(state: RxFormState, actions: RxFormAction[]): RxFormState {
 }
 
 describe("planChartEdits", () => {
+  it("keeps the doctor's words in a complaint and does not add it twice", () => {
+    const add = (state: RxFormState, name: string, more = {}) => {
+      const plan = planChartEdits({
+        fields: state.fields,
+        writable: true,
+        operations: [
+          { op: "add", section: "complaints", value: { name, ...more }, source: "doctor" },
+        ],
+      });
+      expect(plan.ok).toBe(true);
+      return plan.ok ? apply(state, plan.actions) : state;
+    };
+    let state = add(fresh(), "baye pair me dard");
+    expect(state.fields.complaints[0]).toMatchObject({
+      name: "Baye pair me dard",
+      laterality: "Left",
+      category: "pain",
+    });
+
+    state = add(state, "left leg pain", { duration: "3 days" });
+    expect(state.fields.complaints.map(({ name, duration }) => [name, duration])).toEqual([
+      ["Baye pair me dard", "3 days"],
+    ]);
+
+    const changed = planChartEdits({
+      fields: state.fields,
+      writable: true,
+      operations: [
+        {
+          op: "change",
+          section: "complaints",
+          itemId: state.fields.complaints[0]!.id,
+          value: { name: "Pain in right leg" },
+          expected: { name: "Baye pair me dard", duration: "3 days" },
+          source: "doctor",
+        },
+      ],
+    });
+    expect(changed.ok).toBe(true);
+    if (!changed.ok) return;
+    state = apply(state, changed.actions);
+    expect(state.fields.complaints[0]).toMatchObject({
+      name: "Pain in right leg",
+      laterality: "Right",
+      duration: "3 days",
+    });
+  });
+
   it("applies add, change, and remove through the reducer", () => {
     let state = fresh();
     const added = planChartEdits({
@@ -182,7 +230,9 @@ describe("planChartEdits", () => {
     expect(state.fields.complaints[0]?.duration).toBe("5 days");
     expect(state.fields.medicines[0]?.dosage).toContain("500");
     expect(state.fields.vitalsHr).toBe(88);
-    expect(state.fields.examinationFindings).toBe("Throat congested");
+    expect(buildChartDraftSnapshot(state.fields).examination).toBe(
+      "Ear, nose and throat: Throat congested"
+    );
     expect(state.fields.advice).toBe("Rest and fluids");
     expect(state.fields.clinicalNotes).toBe("Looks tired");
     expect(state.fields.referral).toBe("ENT if worse");
@@ -238,6 +288,44 @@ describe("planChartEdits", () => {
     expect(
       state.fields.medicines.some((row) => row.medicineName === "Paracetamol")
     ).toBe(false);
+  });
+
+  it("adds exam text to the cards and never drops or replaces what is there", () => {
+    const exam = (state: RxFormState, value: string, expected = "") =>
+      planChartEdits({
+        fields: state.fields,
+        writable: true,
+        operations: [{ op: "change", section: "examination", value, expected, source: "doctor" }],
+      });
+    let state = fresh();
+    for (const text of ["wheeze b/l", "left breast lump"]) {
+      const plan = exam(state, text);
+      if (!plan.ok) throw new Error("edit failed");
+      state = apply(state, plan.actions);
+    }
+    expect(state.fields.examFindings.map((row) => row.systemId)).toEqual([
+      "resp",
+      "additional_notes",
+    ]);
+    // The card already says wheeze, so this is left for the doctor.
+    expect(exam(state, "chest clear")).toMatchObject({ actions: [], stale: ["examination"] });
+    expect(exam(state, "pallor", "something else")).toMatchObject({ stale: ["examination"] });
+  });
+
+  it("calls only the doctor's own exam cards normal", () => {
+    const state = fresh();
+    const plan = planChartEdits({
+      fields: state.fields,
+      writable: true,
+      operations: [
+        { op: "change", section: "examination", value: "rest normal", expected: "", source: "doctor" },
+      ],
+      keptExamCards: ["skin", "general"],
+    });
+    if (!plan.ok) throw new Error("edit failed");
+    expect(
+      apply(state, plan.actions).fields.examFindings.map((row) => row.systemId)
+    ).toEqual(["skin", "general"]);
   });
 
   it("applies nothing when the prescription is not writable", () => {

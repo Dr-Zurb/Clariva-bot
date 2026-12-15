@@ -79,6 +79,7 @@ export const DEFAULT_LETTERHEAD_TEXT_SIZE: LetterheadTextSize = 'medium';
 
 export type LetterheadTypeRole =
   | 'headerTitle'
+  | 'headerDoctor'
   | 'headerMeta'
   | 'patientName'
   | 'patientNameCompact'
@@ -88,6 +89,7 @@ export type LetterheadTypeRole =
 
 const LETTERHEAD_TYPE_PT: Record<LetterheadTypeRole, Record<LetterheadTextSize, number>> = {
   headerTitle: { small: 12, medium: 14, large: 17 },
+  headerDoctor: { small: 10, medium: 11, large: 13 },
   headerMeta: { small: 8, medium: 9, large: 11 },
   patientName: { small: 11, medium: 13, large: 16 },
   patientNameCompact: { small: 10, medium: 11, large: 13 },

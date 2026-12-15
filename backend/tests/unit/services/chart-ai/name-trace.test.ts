@@ -91,13 +91,13 @@ describe('catalog trace', () => {
     expect(fromWords[0]).toMatchObject({ value: { label: 'Thyroid profile' } });
   });
 
-  it('allows a Hinglish complaint to be written in English', () => {
+  it('keeps a complaint in the language the doctor used', () => {
     const traced = traceChartOperations(
-      [op('complaints', { name: 'Sore throat', duration: '3 days' })],
+      [op('complaints', { name: 'Gale mein dard', duration: '3 days' })],
       'gale mein dard 3 din',
       catalogs
     );
-    expect(traced[0]).toMatchObject({ value: { name: 'Sore throat', duration: '3 days' } });
+    expect(traced[0]).toMatchObject({ value: { name: 'Gale mein dard', duration: '3 days' } });
   });
 
   it('clears a strength the doctor did not say', () => {

@@ -41,6 +41,14 @@
     --ai: 257 85% 55%; /* logo violet — #622BEE. Means AI, and only AI. */
     --ai-foreground: 0 0% 100%;
 
+    /* The four parts of a visit (owner, 13 Dec 2026): icon, left edge and tab
+       button only, never a page or card background. Kept clear of the status
+       hues (red, amber, green) and of --ai. */
+    --soap-subjective: 215 75% 41%; /* blue */
+    --soap-objective: 180 80% 23%; /* teal */
+    --soap-assessment: 325 65% 41%; /* pink */
+    --soap-plan: 20 75% 35%; /* orange-brown */
+
     /* Neutrals */
     --secondary: 210 40% 96%; /* slate-100 */
     --secondary-foreground: 222 47% 11%;
@@ -93,6 +101,11 @@
     --ai: 257 90% 72%;
     --ai-foreground: 222 47% 7%;
 
+    --soap-subjective: 213 80% 70%;
+    --soap-objective: 176 50% 55%;
+    --soap-assessment: 325 70% 74%;
+    --soap-plan: 22 70% 67%;
+
     --secondary: 217 33% 17%;
     --secondary-foreground: 210 40% 98%;
     --muted: 217 33% 17%;
@@ -117,6 +130,20 @@
 }
 
 @layer base {
+  /* A browser paints a field white unless told otherwise, and dark text colour
+     is near-white, so a field without its own background could not be read in
+     dark mode. Visit screen only: other pages still have always-light cards.
+     `:where` keeps this weaker than any utility class. */
+  :where(.dark [data-cockpit-focus="true"])
+    :where(
+      input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]),
+      select,
+      textarea
+    ) {
+    background-color: hsl(var(--background));
+    color-scheme: dark;
+  }
+
   * {
     border-color: hsl(var(--border));
     /* Dense 4-column cockpit: native overlay bars are ~15px and steal width. */

@@ -13,6 +13,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { extractVisitNarrative } from "@/lib/api/visit-narrative-extract";
 import { recordVisitNarrativeProvenance } from "@/lib/api/visit-narrative-provenance";
+import { useKeptExamCards } from "@/components/cockpit/rx/inputs/useExamCards";
 import { useRxForm } from "@/components/cockpit/rx/RxFormContext";
 import {
   showHiddenTarget,
@@ -20,9 +21,12 @@ import {
 } from "@/components/cockpit/rx/command-bar/rx-hidden-set";
 import { VisitParseProposal } from "@/components/cockpit/rx/subjective/VisitParseProposal";
 import {
+  captureAiComplaints,
+  captureChanges,
+} from "@/lib/cockpit/complaint-capture";
+import {
   applyVisitProseItems,
   applyVisitVitalItems,
-  complaintFromAiParsed,
   diagnosisFromSuggestion,
   isVisitProposalEmpty,
   medicineFromVisitPlanItem,
@@ -112,6 +116,7 @@ function VisitNarrativeAmendmentPanel({
   onClose: () => void;
 }) {
   const { dispatch, setField, state } = useRxForm();
+  const keptExamCards = useKeptExamCards();
   const hidden = useRxHiddenTargets();
   const [status, setStatus] = useState<"loading" | "ready">("loading");
   const [proposal, setProposal] = useState<VisitParseProposalDto | null>(null);
@@ -218,9 +223,14 @@ function VisitNarrativeAmendmentPanel({
         const item = proposal.subjective[index];
         if (!item) return;
         visitDescribeTranscriptAccepted("subjective", 1);
-        const complaint = complaintFromAiParsed(item);
-        if (complaint) dispatch({ type: "ADD_COMPLAINT", complaint });
-        recordProvenance(tab, index, complaint?.id);
+        const { complaints } = state.fields;
+        const result = captureAiComplaints([item], complaints);
+        captureChanges(result).forEach((change) => dispatch(change));
+        const [card] = [
+          ...result.added,
+          ...result.matched.map((match) => complaints[match.index]!),
+        ];
+        recordProvenance(tab, index, card?.id);
         finishOrSet({
           ...proposal,
           subjective: proposal.subjective.filter((_, i) => i !== index),
@@ -292,7 +302,7 @@ function VisitNarrativeAmendmentPanel({
       const item = proposal.prose[index];
       if (!item) return;
       visitDescribeTranscriptAccepted("prose", 1);
-      applyVisitProseItems(setField, state.fields, [item]);
+      applyVisitProseItems(setField, state.fields, [item], keptExamCards);
       recordProvenance(tab, index);
       finishOrSet({
         ...proposal,
@@ -303,6 +313,7 @@ function VisitNarrativeAmendmentPanel({
       dispatch,
       finishOrSet,
       hidden,
+      keptExamCards,
       proposal,
       recordProvenance,
       setField,

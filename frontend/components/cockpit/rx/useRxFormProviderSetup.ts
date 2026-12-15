@@ -40,6 +40,7 @@ import {
 import type { SubjectiveSectionCollapseMap } from "@/lib/cockpit/subjective-section-collapse";
 import type { SubjectiveSectionHiddenSet } from "@/lib/cockpit/subjective-section-visibility";
 import type { SubjectiveSectionId } from "@/lib/cockpit/subjective-section-order";
+import type { ExamCardSettings } from "@/lib/cockpit/exam-cards-page";
 import type { ObjectiveSectionId } from "@/lib/cockpit/objective-section-order";
 import type { PlanSectionId } from "@/lib/cockpit/plan-section-order";
 import type { PlanSectionCollapseMap } from "@/lib/cockpit/plan-section-collapse";
@@ -109,6 +110,7 @@ type DoctorLayoutDefaultsBundle = {
   assessment: DoctorAssessmentDefaults;
   /** prescribe-pad (pad-07): the Prescribe page's own order and hidden list (PA-7). */
   prescribePage: PrescribePageSettings;
+  examCards: ExamCardSettings;
   specialty: string | null;
   timezone: string;
 };
@@ -145,6 +147,7 @@ function doctorLayoutDefaultsFromSettings(
       order: settings.prescribe_section_order ?? [],
       hidden: settings.prescribe_section_hidden ?? [],
     },
+    examCards: { saved: settings.exam_cards ?? [], specialty: settings.specialty ?? null },
     specialty: settings.specialty ?? null,
     timezone: settings.timezone?.trim() || "Asia/Kolkata",
   };
@@ -195,6 +198,7 @@ async function loadDoctorSubjectiveDefaults(
       plan: EMPTY_PLAN_DEFAULTS,
       assessment: EMPTY_ASSESSMENT_DEFAULTS,
       prescribePage: EMPTY_PRESCRIBE_PAGE_SETTINGS,
+      examCards: { saved: [], specialty: null },
       specialty: null,
       timezone: "Asia/Kolkata",
     };
@@ -307,6 +311,13 @@ export interface RxFormProviderSetup {
     React.SetStateAction<PrescribePageSettings | null>
   >;
   /**
+   * The exam cards the doctor keeps, and the speciality their starting cards
+   * come from; `null` until the first settings read resolves. Optional so a
+   * shell can be built without it (Examination then starts as the general page).
+   */
+  examCardSettings?: ExamCardSettings | null;
+  setExamCardSettings?: React.Dispatch<React.SetStateAction<ExamCardSettings | null>>;
+  /**
    * obj-14 (OBJ-D6): modality/specialty default-layout seed for the Objective
    * tab. View-only (never persisted, never reaches `buildRxPayload`); a doctor
    * override always wins over it. Optional so the shell can be constructed
@@ -399,6 +410,9 @@ export function useRxFormProviderSetup({
     useState<DoctorAssessmentDefaults | null>(layoutSeed?.assessment ?? null);
   const [prescribePageSettings, setPrescribePageSettings] =
     useState<PrescribePageSettings | null>(layoutSeed?.prescribePage ?? null);
+  const [examCardSettings, setExamCardSettings] = useState<ExamCardSettings | null>(
+    layoutSeed?.examCards ?? null,
+  );
   const [objectiveSeed, setObjectiveSeed] = useState<DefaultLayout | null>(null);
   const [consultationType, setConsultationType] = useState<string | null>(null);
   const [noteClosed, setNoteClosed] = useState<boolean | undefined>(undefined);
@@ -449,6 +463,7 @@ export function useRxFormProviderSetup({
       setPlanDefaults(defaults.plan);
       setAssessmentDefaults(defaults.assessment);
       setPrescribePageSettings(defaults.prescribePage);
+      setExamCardSettings(defaults.examCards);
       setObjectiveSeed(
         resolveDefaultLayout({
           modality: appt.consultationType,
@@ -473,6 +488,7 @@ export function useRxFormProviderSetup({
       setPlanDefaults(defaults.plan);
       setAssessmentDefaults(defaults.assessment);
       setPrescribePageSettings(defaults.prescribePage);
+      setExamCardSettings(defaults.examCards);
     };
 
     const adoptDraft = (
@@ -653,6 +669,8 @@ export function useRxFormProviderSetup({
     setAssessmentDefaults,
     prescribePageSettings,
     setPrescribePageSettings,
+    examCardSettings,
+    setExamCardSettings,
     objectiveSeed,
     noteClosed,
     closedSibling,

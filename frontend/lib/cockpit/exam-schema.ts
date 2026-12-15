@@ -16,6 +16,8 @@
  * exported as `EXAM_CORE_SYSTEM_ORDER` for obj-01 derivation + obj-03 render.
  */
 
+import { EXTRA_EXAM_CARDS } from "@/lib/cockpit/extra-exam-cards";
+
 /** Remote feasibility for a rendered exam subsection (teleconsult-exam · tc-01). */
 export type ExamRemoteFeasibility = "assessable" | "in_person_only";
 
@@ -68,7 +70,7 @@ export const EXAM_CORE_SYSTEMS: readonly ExamSystemDefinition[] = [
       {
         id: "peripheral",
         label: "Peripheral",
-        chips: ["Clubbing", "Lymphadenopathy"],
+        chips: ["Clubbing", "Lymphadenopathy", "Thyroid swelling"],
       },
       { id: "nutrition", label: "Nutrition", chips: ["Nutrition / habitus"] },
     ],
@@ -364,6 +366,22 @@ export const EXAM_CORE_SYSTEMS: readonly ExamSystemDefinition[] = [
   },
 ] as const;
 
+/** The cards beyond the five core systems, such as skin. See `extra-exam-cards.ts`. */
+export const EXAM_EXTRA_SYSTEMS: readonly ExamSystemDefinition[] = EXTRA_EXAM_CARDS.map(
+  (card) => ({
+    systemId: card.systemId,
+    label: card.label,
+    normalLine: card.normalLine,
+    teleconsultNormalLine: card.teleconsultNormalLine,
+    subsections: card.subsections.map((subsection) => ({
+      ...subsection,
+      chips: card.findings
+        .filter((def) => def.subsectionId === subsection.id)
+        .map((def) => def.label),
+    })),
+  }),
+);
+
 /**
  * Sibling free-text card rendered after the five core systems (not part of
  * Mark-entire-exam-normal / core chip vocabulary). Persists in
@@ -405,9 +423,10 @@ export const EXAM_RENDER_SYSTEM_ORDER: readonly string[] = [
   EXAM_ADDITIONAL_NOTES_SYSTEM_ID,
 ];
 
-/** Order used for derived-text sort (core → exam notes → objective notes → alpha). */
+/** Order used for derived-text sort (core → extra → exam notes → objective notes → alpha). */
 export const EXAM_DERIVATION_SYSTEM_ORDER: readonly string[] = [
   ...EXAM_CORE_SYSTEM_ORDER,
+  ...EXAM_EXTRA_SYSTEMS.map((s) => s.systemId),
   EXAM_ADDITIONAL_NOTES_SYSTEM_ID,
   EXAM_OBJECTIVE_NOTES_SYSTEM_ID,
 ];
@@ -435,6 +454,7 @@ const DEFAULT_EXAM_SYSTEM_BODY = {
 const RENDER_BY_ID = new Map(
   [
     ...EXAM_CORE_SYSTEMS,
+    ...EXAM_EXTRA_SYSTEMS,
     EXAM_ADDITIONAL_NOTES_SYSTEM,
     EXAM_OBJECTIVE_NOTES_SYSTEM,
   ].map((s) => [s.systemId, s]),

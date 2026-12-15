@@ -74,7 +74,6 @@ type SlotActionTelemetry =
   | "open_appointment_nav"
   | "reschedule_nav"
   | "cancel_slot_nav"
-  | "rebook_nav"
   | "delay_menu_stub";
 
 function emitSlotAction(
@@ -122,9 +121,22 @@ export function OpdSlotRowActions({
     (e: React.MouseEvent, telemetry: SlotActionTelemetry) => {
       e.stopPropagation();
       emitSlotAction(entry, telemetry, "success");
-      router.push(apptPath);
+      const visitAction =
+        telemetry === "reschedule_nav"
+          ? "reschedule"
+          : telemetry === "cancel_slot_nav"
+            ? "cancel"
+            : null;
+      router.push(
+        visitAction
+          ? buildCockpitAppointmentPath(entry.appointmentId, "opd-today", {
+              opdDate: sessionDate,
+              visitAction,
+            })
+          : apptPath
+      );
     },
-    [router, apptPath, entry]
+    [router, apptPath, entry, sessionDate]
   );
 
   const earlyJoinTarget = useMemo(
@@ -210,6 +222,22 @@ export function OpdSlotRowActions({
   const menuForStatus = (): JSX.Element => {
     const s = entry.slotStatus;
     const isWalkIn = entry.patientId == null;
+    // Once the patient has arrived, the server refuses a move or a cancel.
+    const canMoveOrCancel = canMarkArrived(entry);
+    const rescheduleItem = canMoveOrCancel ? (
+      <DropdownMenuItem onClick={(e) => navigateOpen(e, "reschedule_nav")}>
+        <CalendarClock className="mr-2 h-4 w-4" />
+        Reschedule
+      </DropdownMenuItem>
+    ) : null;
+    const cancelItem = canMoveOrCancel ? (
+      <>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={(e) => navigateOpen(e, "cancel_slot_nav")}>
+          Cancel slot
+        </DropdownMenuItem>
+      </>
+    ) : null;
 
     if (s === "cancelled") {
       return (
@@ -327,12 +355,7 @@ export function OpdSlotRowActions({
             <X className="mr-2 h-4 w-4" />
             Mark no-show
           </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={(e) => navigateOpen(e, "rebook_nav")}
-          >
-            <CalendarClock className="mr-2 h-4 w-4" />
-            Send rebook link
-          </DropdownMenuItem>
+          {rescheduleItem}
           <DropdownMenuSeparator />
           <DropdownMenuItem
             disabled={pending || !onOpenAddSlotDialog}
@@ -340,6 +363,7 @@ export function OpdSlotRowActions({
           >
             Approve overflow
           </DropdownMenuItem>
+          {cancelItem}
         </>
       );
     }
@@ -376,18 +400,8 @@ export function OpdSlotRowActions({
               Offer early join
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem
-            onClick={(e) => navigateOpen(e, "reschedule_nav")}
-          >
-            <CalendarClock className="mr-2 h-4 w-4" />
-            Reschedule
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            onClick={(e) => navigateOpen(e, "cancel_slot_nav")}
-          >
-            Cancel slot
-          </DropdownMenuItem>
+          {rescheduleItem}
+          {cancelItem}
         </>
       );
     }

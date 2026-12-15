@@ -6,7 +6,8 @@ import { cn } from "@/lib/utils";
 export interface ExamSystemStatusToolbarProps {
   systemId: string;
   status: ExamSystemCardStatus;
-  normalLine: string;
+  /** Null when the doctor wrote their own words for a normal examination. */
+  normalLine: string | null;
   disabled?: boolean;
   onMarkNormal: () => void;
   onClear: () => void;
@@ -81,7 +82,7 @@ export function ExamSystemStatusToolbar({
           </button>
         </>
       ) : null}
-      {status === "normal" ? (
+      {status === "normal" && normalLine ? (
         <span className="text-xs text-muted-foreground">{normalLine}</span>
       ) : null}
     </div>

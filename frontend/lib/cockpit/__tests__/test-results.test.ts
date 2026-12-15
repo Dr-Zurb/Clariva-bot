@@ -118,6 +118,16 @@ describe("deriveTestResults (OBJ-D2)", () => {
     ).toBe("Urine dipstick");
   });
 
+  it("leaves out tests that are not filled in yet", () => {
+    const blank = { ...RBS, value: null };
+    expect(deriveTestResults([blank, HBA1C])).toBe(
+      "HbA1c: 7.8 % (High) [2026-06-10] — fasting"
+    );
+    expect(deriveTestResults([{ ...blank, unit: null, refText: "Negative" }])).toBe("");
+    // A flag or a remark is a result, and a unit needs a value beside it.
+    expect(deriveTestResults([{ ...blank, interpretation: "normal" }])).toBe("RBS (Normal)");
+  });
+
   it("does not leak method into derived text", () => {
     expect(deriveTestResults([{ ...HBA1C, method: "HPLC" }])).toBe(
       "HbA1c: 7.8 % (High) [2026-06-10] — fasting"

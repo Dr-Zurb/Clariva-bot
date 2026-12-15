@@ -1,102 +1,116 @@
 "use client";
 
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import type { Complaint } from "@/types/prescription";
 import { isComplaintCategory } from "@/lib/cockpit/complaint-schema";
 import {
   ComplaintAutocomplete,
   type ComplaintCommitPayload,
 } from "@/components/cockpit/rx/subjective/ComplaintAutocomplete";
 import { RX_FIELD_INPUT_CLASS } from "@/components/cockpit/rx/sections/field-styles";
-import { parseComplaintText } from "@/lib/cockpit/parse-complaint-text";
-import {
-  COMPLAINT_PARSE_WARNING_COPY,
-  complaintParseWarning,
-} from "@/lib/cockpit/should-request-ai-parse";
-import { createEmptyComplaint } from "@/components/cockpit/rx/RxFormContext";
+import { cn } from "@/lib/utils";
+import type {
+  ComplaintCapturePayload,
+  ComplaintComboCapture,
+} from "@/lib/cockpit/complaint-capture";
 import { buildComplaintDetailSummary } from "@/lib/cockpit/complaint-card-state";
+import { wordsIn } from "@/lib/cockpit/complaint-display";
+import { splitComplaintLine } from "@/lib/cockpit/complaint-line-split";
+import { formatTitleWithDuration } from "@/lib/cockpit/complaint-time-text";
+import { readTitleDetails } from "@/lib/cockpit/parse-complaint-text";
 import { useDoctorComplaintCombos } from "@/hooks/useDoctorComplaintCombos";
+import { useTemplateSuggestions } from "@/hooks/useTemplateSearch";
 import type { DoctorComplaintCombo } from "@/lib/api/doctor-complaint-combos";
+import type { DoctorRxTemplate } from "@/types/rx-template";
 import {
   formatComplaintComboHint,
   matchComplaintCombos,
 } from "@/lib/cockpit/complaint-combos";
 
-export interface ComplaintComboCapture {
-  complaintName: string;
-  category: string | null;
-  severityBand: string | null;
-  laterality: string | null;
-  character: string | null;
-  associatedNames: string[];
-}
-
-export interface ComplaintCapturePayload {
-  name: string;
-  category?: Complaint["category"];
-  /** Doctor's original typed text when a catalog row matched — parsed for fields
-   *  while `name` stays the canonical catalog name. Absent for free text. */
-  rawText?: string;
-  /** Attested habit pack — apply fields, skip duration/parse. */
-  combo?: ComplaintComboCapture;
-}
-
 export interface ComplaintCaptureBarProps {
   disabled?: boolean;
   token?: string;
   onCapture: (payload: ComplaintCapturePayload) => void;
+  /** What came of the last line ("Already added: Fever."). Gone once the doctor types again. */
+  note?: string | null;
   inputId?: string;
   /** Accessible name when no external <label htmlFor> is present. */
   inputAriaLabel?: string;
+  /** The box for associated symptoms, where every comma starts a new one. */
+  isAssociated?: boolean;
+  /** Offers the doctor's chief complaint templates while typing. */
+  onPickTemplate?: (template: DoctorRxTemplate) => void;
 }
 
-function capturePreviewLine(rawText: string): {
-  details: string;
-  warning: string | null;
-} {
-  const parsed = parseComplaintText(rawText);
-  const warningReason = complaintParseWarning(rawText, parsed);
-  const warning = warningReason
-    ? COMPLAINT_PARSE_WARNING_COPY[warningReason]
-    : null;
-  if (warning) return { details: "", warning };
+/** "fever 2 days, cou" → what is finished, and what is still being typed. */
+function splitAtLastComma(line: string): { typedBefore: string; current: string } {
+  const end = Math.max(line.lastIndexOf(","), line.lastIndexOf(";")) + 1;
+  return { typedBefore: line.slice(0, end).trim(), current: line.slice(end).trim() };
+}
 
-  const draft = createEmptyComplaint();
-  draft.name = parsed.name;
-  Object.assign(draft, parsed.patch);
-  const summary = buildComplaintDetailSummary(draft).fullText;
-  const duration =
-    typeof parsed.patch.duration === "string" ? parsed.patch.duration.trim() : "";
-  const associated =
-    parsed.associated.length > 0 ? `+ ${parsed.associated.join(", ")}` : "";
-  const details = [duration, summary, associated].filter(Boolean).join(" · ");
-  return { details, warning: null };
+/** What Enter will do with the line, or null when there is nothing to tell. */
+function readPreview(
+  line: string,
+  isAssociated: boolean,
+): { cards: string[] } | { details: string } | null {
+  if (wordsIn(line).length === 0) return null;
+  const complaints = splitComplaintLine(line, { isAssociated });
+  if (complaints.length > 1) {
+    return {
+      cards: complaints.map(({ title, duration }) => formatTitleWithDuration(title, duration)),
+    };
+  }
+  const { title, duration } = complaints[0]!;
+  const { patch, associated } = readTitleDetails(title);
+  const details = [
+    duration,
+    buildComplaintDetailSummary({ id: "preview", name: title, ...patch }, { full: true }).fullText,
+    associated.length > 0 ? `+ ${associated.join(", ")}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return details ? { details } : null;
+}
+
+function EnterKey() {
+  return <kbd className="rounded border border-border bg-muted px-1">↵</kbd>;
 }
 
 export function ComplaintCaptureBar({
   disabled = false,
   token,
   onCapture,
+  note,
   inputId = "complaint-capture",
   inputAriaLabel = "Add chief complaint",
+  isAssociated = false,
+  onPickTemplate,
 }: ComplaintCaptureBarProps) {
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
   const { combos, clearCombo } = useDoctorComplaintCombos(token ?? "");
 
+  const { typedBefore, current } = splitAtLastComma(draft);
   const matchingCombos = useMemo(
-    () => (token ? matchComplaintCombos(combos, draft) : []),
-    [combos, draft, token]
+    () => (token ? matchComplaintCombos(combos, current) : []),
+    [combos, current, token]
+  );
+
+  const templates = useTemplateSuggestions(
+    onPickTemplate && token ? token : "",
+    "chief_complaints",
+    current,
   );
 
   const extraOptions = useMemo(
-    () =>
-      matchingCombos.map((combo, idx) => ({
+    () => [
+      ...matchingCombos.map((combo, idx) => ({
         id: `${combo.nameKey}:${combo.lastUsedAt}:${idx}`,
         label: formatComplaintComboHint(combo),
         badge: idx === 0 ? "Most frequent" : undefined,
       })),
-    [matchingCombos]
+      ...templates,
+    ],
+    [matchingCombos, templates]
   );
 
   const focusInput = useCallback(() => {
@@ -107,12 +121,7 @@ export function ComplaintCaptureBar({
     (payload: ComplaintCapturePayload) => {
       const trimmed = payload.name.trim();
       if (!trimmed) return;
-      onCapture({
-        name: trimmed,
-        category: payload.category,
-        rawText: payload.rawText,
-        combo: payload.combo,
-      });
+      onCapture({ ...payload, name: trimmed });
       setDraft("");
       focusInput();
     },
@@ -140,9 +149,25 @@ export function ComplaintCaptureBar({
         name: combo.complaintName,
         category,
         combo: comboCapture(combo),
+        typedBefore,
       });
     },
-    [comboCapture, emitCapture, extraOptions, matchingCombos]
+    [comboCapture, emitCapture, extraOptions, matchingCombos, typedBefore]
+  );
+
+  const pickExtraById = useCallback(
+    (id: string) => {
+      const picked = templates.find((template) => template.id === id);
+      if (!picked) {
+        commitComboById(id);
+        return;
+      }
+      onPickTemplate?.(picked.template);
+      // What was typed before the last comma is not the template's, so it stays.
+      setDraft(typedBefore ? `${typedBefore} ` : "");
+      focusInput();
+    },
+    [commitComboById, focusInput, onPickTemplate, templates, typedBefore],
   );
 
   const clearComboById = useCallback(
@@ -161,40 +186,45 @@ export function ComplaintCaptureBar({
         const category = isComplaintCategory(payload.complaint.category)
           ? payload.complaint.category
           : undefined;
-        emitCapture({ name: payload.complaint.name, category, rawText: payload.rawText });
+        emitCapture({
+          name: payload.complaint.name,
+          category,
+          rawText: payload.rawText,
+          typedBefore,
+        });
       } else {
-        emitCapture({ name: payload.name });
+        emitCapture({ name: payload.name, oneCard: payload.oneCard });
       }
     },
-    [emitCapture],
+    [emitCapture, typedBefore],
   );
 
   const handlePlainKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== "Enter" || disabled) return;
+    if (e.key !== "Enter" || e.nativeEvent.isComposing || disabled) return;
     const trimmed = draft.trim();
     if (!trimmed) return;
     e.preventDefault();
-    emitCapture({ name: trimmed });
+    emitCapture({ name: trimmed, oneCard: e.shiftKey });
   };
 
-  const preview = useMemo(() => {
-    const trimmed = draft.trim();
-    if (!trimmed) return { details: "", warning: null };
-    return capturePreviewLine(trimmed);
-  }, [draft]);
+  const preview = useMemo(() => readPreview(draft, isAssociated), [draft, isAssociated]);
 
-  const hint = preview.warning ? (
-    <p className="text-[11px] text-muted-foreground" aria-live="polite">
-      <kbd className="rounded border border-border bg-muted px-1">↵</kbd>{" "}
-      {preview.warning}
+  const hint = (
+    <p className="text-[11px] text-muted-foreground empty:hidden" aria-live="polite">
+      {preview && "cards" in preview ? (
+        <>
+          <EnterKey /> adds {preview.cards.length} cards: {preview.cards.join(" · ")}. Shift+
+          <EnterKey /> keeps one card
+        </>
+      ) : preview ? (
+        <>
+          <EnterKey /> fills {preview.details}
+        </>
+      ) : !draft.trim() && note ? (
+        note
+      ) : null}
     </p>
-  ) : preview.details ? (
-    <p className="text-[11px] text-muted-foreground" aria-live="polite">
-      <kbd className="rounded border border-border bg-muted px-1">↵</kbd>
-      {" · "}
-      {preview.details}
-    </p>
-  ) : null;
+  );
 
   if (token) {
     return (
@@ -205,9 +235,10 @@ export function ComplaintCaptureBar({
               inputId={inputId}
               value={draft}
               onChange={setDraft}
+              searchText={current}
               onCommit={handleCommit}
               extraOptions={extraOptions}
-              onSelectExtra={commitComboById}
+              onSelectExtra={pickExtraById}
               onClearExtra={clearComboById}
               token={token}
               disabled={disabled}
@@ -216,7 +247,6 @@ export function ComplaintCaptureBar({
               inputRef={(el) => {
                 inputRef.current = el;
               }}
-              className="min-h-11"
             />
           </div>
         </div>
@@ -237,7 +267,7 @@ export function ComplaintCaptureBar({
           onKeyDown={handlePlainKeyDown}
           placeholder="Type a complaint, press Enter"
           disabled={disabled}
-          className={`${RX_FIELD_INPUT_CLASS} min-h-11 flex-1`}
+          className={cn(RX_FIELD_INPUT_CLASS, "flex-1")}
           maxLength={200}
           autoComplete="off"
           aria-label={inputAriaLabel}

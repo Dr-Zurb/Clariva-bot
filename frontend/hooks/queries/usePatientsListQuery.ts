@@ -46,25 +46,29 @@ export function usePatientsListQuery(
     placeholderData: keepPreviousData,
   });
 
-  const rosterIncomplete =
-    Boolean(rosterQuery.data) &&
-    (rosterQuery.data?.total ?? 0) > (rosterQuery.data?.patients?.length ?? 0);
-
-  const serverFallbackQuery = useQuery({
-    ...patientsListQueryOptions(token, normalized, refreshKey),
-    enabled: Boolean(token) && !needsServer && rosterIncomplete,
-    placeholderData: keepPreviousData,
-  });
-
   const clientProjected = useMemo((): PatientsListPagedData | undefined => {
-    if (needsServer || !rosterQuery.data || rosterIncomplete) return undefined;
+    if (needsServer || !rosterQuery.data) return undefined;
     return (
       projectPatientsListClientSide(rosterQuery.data, {
         ...normalized,
         pageSize: normalized.pageSize ?? PATIENTS_LIST_PAGE_SIZE,
       }) ?? undefined
     );
-  }, [needsServer, normalized, rosterIncomplete, rosterQuery.data]);
+  }, [needsServer, normalized, rosterQuery.data]);
+
+  /** More patients than the roster holds, and this view needs the rest. */
+  const rosterTooSmall = !needsServer && Boolean(rosterQuery.data) && !clientProjected;
+
+  const serverFallbackQuery = useQuery({
+    ...patientsListQueryOptions(token, normalized, refreshKey),
+    enabled: Boolean(token) && rosterTooSmall,
+    // Coming from a roster page: keep rows on screen while this one loads.
+    placeholderData: (previous: PatientsListPagedData | undefined) =>
+      previous ??
+      (rosterQuery.data
+        ? (projectPatientsListClientSide(rosterQuery.data, {}) ?? undefined)
+        : undefined),
+  });
 
   const rosterPatients = rosterQuery.data?.patients;
 
@@ -80,14 +84,17 @@ export function usePatientsListQuery(
     };
   }
 
-  if (rosterIncomplete) {
+  if (rosterTooSmall) {
     return {
       data: serverFallbackQuery.data,
       isLoading: serverFallbackQuery.isLoading || rosterQuery.isLoading,
       isFetching: serverFallbackQuery.isFetching || rosterQuery.isFetching,
       isPlaceholderData: serverFallbackQuery.isPlaceholderData,
       error: serverFallbackQuery.error ?? rosterQuery.error,
-      refetch: serverFallbackQuery.refetch,
+      refetch: () => {
+        if (rosterQuery.error) void rosterQuery.refetch();
+        return serverFallbackQuery.refetch();
+      },
       rosterPatients,
     };
   }

@@ -17,6 +17,7 @@ import {
 } from "@/lib/cockpit/investigations-rx-layout";
 import {
   letterheadBuiltinBackgroundUrl,
+  letterheadDoctorLine,
   letterheadHeading,
   letterheadImageFitClass,
   letterheadTypePx,
@@ -115,6 +116,8 @@ export interface LetterheadPreviewRx {
   /** pad-10: printed after Examination, as on the PDF. */
   objectiveCustomSections?: LetterheadPreviewCustomSection[];
   medicines?: LetterheadPreviewMedicine[];
+  /** Library guides given at this visit. They print at the bottom left, beside one QR code. */
+  guideTitles?: string[];
 }
 
 export interface LetterheadPreviewCustomSection {
@@ -333,6 +336,7 @@ function Identity({
         ? "text-right"
         : "text-left";
   const title = letterheadHeading(model.doctorName, model.clinicName);
+  const doctorLine = letterheadDoctorLine(model.doctorName, model.clinicName);
   const chrome = resolveAccent(model.chromeColor ?? model.accentColor);
   const titlePx = letterheadTypePx("headerTitle", model.headerTextSize);
   const metaPx = letterheadTypePx("headerMeta", model.headerTextSize);
@@ -341,6 +345,17 @@ function Identity({
       <div className="font-bold leading-tight" style={{ color: chrome, fontSize: titlePx }}>
         {title}
       </div>
+      {doctorLine ? (
+        <div
+          className="font-bold leading-tight"
+          style={{
+            color: chrome,
+            fontSize: letterheadTypePx("headerDoctor", model.headerTextSize),
+          }}
+        >
+          {doctorLine}
+        </div>
+      ) : null}
       {model.qualifications.trim() ? (
         <div style={{ color: chrome, fontSize: metaPx }}>{model.qualifications}</div>
       ) : null}
@@ -501,6 +516,7 @@ function PatientIdentity({
   );
 }
 
+/** Section text keeps its line breaks here, as it does on the printed PDF. */
 function sectionBlock(
   label: string,
   body: string | null | undefined,
@@ -513,9 +529,41 @@ function sectionBlock(
       <h3 className="font-semibold uppercase tracking-wide" style={labelStyle}>
         {label}
       </h3>
-      <p className="mt-0.5 text-[#0F172A]" style={bodyStyle}>
+      <p className="mt-0.5 whitespace-pre-wrap text-[#0F172A]" style={bodyStyle}>
         {body.trim()}
       </p>
+    </section>
+  );
+}
+
+/** Same limit as the printed page. The rest are on the page the code opens. */
+const GUIDE_TITLES_SHOWN = 3;
+
+/**
+ * Holds the place of the printed QR code: bottom left of the last page, at its
+ * size. The code itself is made with the PDF, so the preview does not show one
+ * that cannot be scanned yet.
+ */
+function guidesBlock(
+  titles: string[] | undefined,
+  labelStyle: { color: string; fontSize: number },
+) {
+  if (!titles?.length) return null;
+  const more = titles.length - GUIDE_TITLES_SHOWN;
+  return (
+    <section key="guides" className="mt-auto flex w-2/3 items-center gap-3 pb-3">
+      <div className="flex h-20 w-20 shrink-0 items-center justify-center border border-dashed border-[#94A3B8] p-1 text-center text-xs text-[#64748B]">
+        QR code prints here
+      </div>
+      <div className="min-w-0 flex-1">
+        <h3 className="font-semibold uppercase tracking-wide" style={labelStyle}>
+          Scan for your guides
+        </h3>
+        <p className="mt-0.5 break-words text-xs text-[#0F172A]">
+          {titles.slice(0, GUIDE_TITLES_SHOWN).join(" · ")}
+          {more > 0 ? ` and ${more} more` : null}
+        </p>
+      </div>
     </section>
   );
 }
@@ -534,7 +582,7 @@ function customSectionBlocks(
         </h3>
       ) : null}
       {section.body ? (
-        <p className="mt-0.5 text-[#0F172A]" style={bodyStyle}>
+        <p className="mt-0.5 whitespace-pre-wrap text-[#0F172A]" style={bodyStyle}>
           {section.body}
         </p>
       ) : null}
@@ -544,7 +592,7 @@ function customSectionBlocks(
             {child.title}
           </h3>
           {child.body ? (
-            <p className="mt-0.5 text-[#0F172A]" style={bodyStyle}>
+            <p className="mt-0.5 whitespace-pre-wrap text-[#0F172A]" style={bodyStyle}>
               {child.body}
             </p>
           ) : null}
@@ -620,7 +668,7 @@ function investigationsBlocks(
         <h3 className="font-semibold uppercase tracking-wide" style={labelStyle}>
           Investigations
         </h3>
-        <p className="mt-0.5 text-[#0F172A]" style={bodyStyle}>
+        <p className="mt-0.5 whitespace-pre-wrap text-[#0F172A]" style={bodyStyle}>
           {layout.text}
         </p>
       </section>,
@@ -856,6 +904,8 @@ function buildPreviewBlocks(
   blocks.push(
     ...customSectionBlocks(live ? rx?.planCustomSections : undefined, labelStyle, bodyStyle),
   );
+  const guides = guidesBlock(live ? rx?.guideTitles : undefined, labelStyle);
+  if (guides) blocks.push(guides);
   return blocks;
 }
 
@@ -992,7 +1042,7 @@ function PreviewSheet({
               data-preview-body
               className="flex min-h-0 flex-1 flex-col overflow-hidden px-12 py-4"
             >
-              <div data-preview-content>
+              <div data-preview-content className="flex min-h-full flex-col">
                 {showHeader ? <PatientIdentity model={model} /> : null}
                 {body}
               </div>
@@ -1017,7 +1067,9 @@ function PreviewSheet({
               data-preview-body
               className="min-h-0 flex-1 overflow-hidden"
             >
-              <div data-preview-content>{body}</div>
+              <div data-preview-content className="flex min-h-full flex-col">
+                {body}
+              </div>
             </div>
             <Footer model={model} pageNumber={pageIndex + 1} pageCount={pageCount} />
           </>

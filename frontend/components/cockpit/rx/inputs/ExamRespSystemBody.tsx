@@ -248,7 +248,7 @@ export function ExamRespSystemBody({
       systemId: "resp",
       status: "abnormal",
       findings: entries,
-      notes: trimmed || null,
+      notes: trimmed ? notes : null,
     });
   }
 
@@ -319,7 +319,7 @@ export function ExamRespSystemBody({
       <ExamSystemStatusToolbar
         systemId="resp"
         status={status}
-        normalLine={normalLine}
+        normalLine={finding?.notes?.trim() ? null : normalLine}
         disabled={disabled}
         onMarkNormal={markNormal}
         onClear={clearSection}
@@ -402,7 +402,7 @@ export function ExamRespSystemBody({
                         onChange={(event) => setRespRate(event.target.value)}
                         disabled={disabled}
                         placeholder="—"
-                        className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-7 w-16 py-1 text-xs")}
+                        className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-8 w-16 py-1 text-xs")}
                         aria-label="Respiratory Rate (RR) in breaths per minute"
                         data-testid="resp-rr"
                       />
@@ -422,7 +422,7 @@ export function ExamRespSystemBody({
                         onChange={(event) => setSpo2(event.target.value)}
                         disabled={disabled}
                         placeholder="—"
-                        className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-7 w-16 py-1 text-xs")}
+                        className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-8 w-16 py-1 text-xs")}
                         aria-label="Oxygen Saturation (SpO₂) in percent"
                         data-testid="resp-spo2"
                       />

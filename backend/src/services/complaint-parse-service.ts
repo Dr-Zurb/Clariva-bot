@@ -10,6 +10,8 @@
  * Guarantees:
  *  - **PHI masked, then redacted** before the prompt (Halo Sense mask, then
  *    `redactPhiForAI`); audit is metadata-only, including mask counts.
+ *  - **The doctor's own words** — a complaint name is copied from the line, never
+ *    translated or reworded (`inDoctorsWords` puts back what the model tidied).
  *  - **Schema-bounded output** — patch keys not in `fieldSpec` are dropped; chip
  *    values not in a field's `chips` enum are dropped (case/space tolerant →
  *    canonical chip). "Schema-displayable or omitted."
@@ -30,6 +32,7 @@ import { logger } from '../config/logger';
 import { logAIClassification } from '../utils/audit-logger';
 import { redactPhiForAI } from './ai-service';
 import { assertChartParserAllowed } from './chart-ai/consent-gate';
+import { inDoctorsWords } from './chart-ai/doctor-words';
 import { maskChartModelInput, type ChartPatientNames } from './chart-ai/mask-input';
 import { ServiceUnavailableError } from '../utils/errors';
 import type {
@@ -173,11 +176,12 @@ function buildSystemPrompt(
     'Rules:',
     '- Output ONLY a JSON object, no markdown, of shape:',
     '  {"complaints":[{"name":string,"patch":{<fieldKey>:<value>},"associated":[string]}]}',
-    '- "name" is the clinical complaint in plain English (translate vernacular/Hinglish, e.g. "pet me jalan" -> "Burning in stomach", "sir dard" -> "Headache").',
+    '- "name" is the complaint in the doctor\'s own words, copied from the line. NEVER translate, reword or re-order it: "pain in left leg" stays "pain in left leg" (not "left leg pain"), "pet me jalan" stays "pet me jalan" (not "burning in stomach"). Keep the side (left, right, both), the severity and words such as "burning".',
+    '- Leave out of "name" only how long it has lasted and words around the complaint such as "patient has", "c/o" or "complains of". Write the duration in English ("3 din se" -> "3 days").',
     '- For chip fields, the value MUST be exactly one of the listed options; otherwise omit the field.',
     '- Split DISTINCT complaints into separate array items (e.g. "fever cough loose motions 3 days" -> 3 items); apply a shared duration to each only when it clearly applies to all.',
     '- NEGATION: if a symptom is explicitly denied ("no fever", "denies vomiting"), DO NOT include it as a complaint or a field.',
-    '- "associated" lists secondary symptoms tied to a complaint (e.g. "...with nausea"); never repeat the complaint name there.',
+    '- "associated" lists secondary symptoms tied to a complaint (e.g. "...with nausea"), also in the doctor\'s own words; never repeat the complaint name there.',
     '- Co-equal complaints are SEPARATE items, not each other\'s associated symptoms: if a symptom is its own item in "complaints", do NOT also list it in any other item\'s "associated" (e.g. for "fever cough body ache" each is its own item with an EMPTY "associated", never listing the others).',
     '- Omit anything not stated. Never invent values.',
   ]
@@ -368,5 +372,11 @@ export async function parseComplaintWithAI(
   const raw = safeParseJson(result.content, correlationId);
   if (raw === null) return { complaints: [] };
 
-  return { complaints: boundComplaintList(raw, request.fieldSpec) };
+  return {
+    complaints: boundComplaintList(raw, request.fieldSpec).map((complaint) => ({
+      ...complaint,
+      name: inDoctorsWords(complaint.name, request.text),
+      associated: complaint.associated.map((name) => inDoctorsWords(name, request.text)),
+    })),
+  };
 }

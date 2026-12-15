@@ -9,9 +9,10 @@
  * the row's generic name + dosage + route in a single state update.
  *
  * The first dropdown row is preselected so Enter commits it without
- * ArrowDown. Escape closes the list first if the doctor wants the typed
- * text instead. The parent stores `drugMasterId = null` for free text
- * (T2.7 / T2.9 acceptance).
+ * ArrowDown, except saved templates, which need an arrow key or a click.
+ * Escape closes the list first if the doctor wants the typed text instead.
+ * The parent stores `drugMasterId = null` for free text (T2.7 / T2.9
+ * acceptance).
  *
  * NOT using Headless UI — the codebase has no UI-primitive dependency
  * today and we don't want to introduce one for a single combobox. The
@@ -47,11 +48,19 @@ import {
 } from "@/lib/drug-master-catalog";
 import { trackCockpitV2RRxPolishRankingLanded } from "@/lib/patient-profile/telemetry";
 import { cn } from "@/lib/utils";
+import { RX_FIELD_INPUT_CLASS } from "@/components/cockpit/rx/sections/field-styles";
 
 export interface DrugAutocompleteExtraOption {
   id: string;
   label: string;
   badge?: string;
+  /** Muted text after the label. */
+  detail?: string;
+  /**
+   * A saved template: Enter skips this row until the doctor moves to it, and
+   * it has no × because it is not a habit that can be cleared.
+   */
+  pickOnly?: boolean;
 }
 
 interface DrugAutocompleteProps {
@@ -81,7 +90,7 @@ interface DrugAutocompleteProps {
   disabled?: boolean;
   /** Wrapper classes (positioning/sizing only — avoid borders here). */
   className?: string;
-  /** Input element classes. Defaults to legacy gray border styling. */
+  /** Input element classes. Defaults to the visit form's box style. */
   inputClassName?: string;
   /** Hard cap on result count (server caps at 25). */
   limit?: number;
@@ -109,8 +118,7 @@ const EMPTY_EXTRA_OPTIONS: readonly DrugAutocompleteExtraOption[] = [];
 /** Above sticky SOAP section headers (sticky-stack caps at ~40). */
 const LISTBOX_Z_INDEX = 50;
 
-const DEFAULT_INPUT_CLASS =
-  "w-full rounded-md border border-gray-300 px-2 py-1.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:bg-gray-50";
+const DEFAULT_INPUT_CLASS = cn(RX_FIELD_INPUT_CLASS, "mt-0");
 
 interface DropdownAnchor {
   top: number;
@@ -146,7 +154,8 @@ export default function DrugAutocomplete({
 }: DrugAutocompleteProps) {
   const pickerDisabled = selectionDisabled || !catalogEnabled;
   const [open, setOpen] = useState(false);
-  const [activeIdx, setActiveIdx] = useState(0);
+  /** Null until the doctor moves, so the highlight stays on the default row. */
+  const [movedTo, setActiveIdx] = useState<number | null>(null);
   const [catalog, setCatalog] = useState<DrugMasterRow[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -221,10 +230,24 @@ export default function DrugAutocomplete({
   }, [shouldFetch, pickerDisabled]);
 
   useEffect(() => {
-    setActiveIdx(0);
+    setActiveIdx(null);
     hoverLockedRef.current = false;
     lastPointerRef.current = null;
   }, [query]);
+
+  const extraItems = useMemo(
+    () => (pickerDisabled ? EMPTY_EXTRA_OPTIONS : extraOptions),
+    [pickerDisabled, extraOptions]
+  );
+  const itemCount = extraItems.length + rankedResults.length;
+  const firstTakeable = extraItems.findIndex((extra) => !extra.pickOnly);
+  const defaultIdx =
+    firstTakeable >= 0
+      ? firstTakeable
+      : rankedResults.length > 0
+        ? extraItems.length
+        : -1;
+  const activeIdx = movedTo ?? defaultIdx;
 
   useLayoutEffect(() => {
     const list = listboxRef.current;
@@ -242,11 +265,6 @@ export default function DrugAutocomplete({
     }
   }, [activeIdx]);
 
-  const extraItems = useMemo(
-    () => (pickerDisabled ? EMPTY_EXTRA_OPTIONS : extraOptions),
-    [pickerDisabled, extraOptions]
-  );
-  const itemCount = extraItems.length + rankedResults.length;
   const loading = catalogLoading && shouldFetch && itemCount === 0;
   const showDropdown =
     !pickerDisabled && open && shouldFetch && (itemCount > 0 || loading);
@@ -381,7 +399,7 @@ export default function DrugAutocomplete({
     if (!open && e.key === "ArrowDown" && itemCount > 0) {
       lockHoverFromKeyboard();
       setOpen(true);
-      setActiveIdx(0);
+      setActiveIdx(Math.max(defaultIdx, 0));
       e.preventDefault();
       e.stopPropagation();
       return;
@@ -398,21 +416,15 @@ export default function DrugAutocomplete({
     switch (e.key) {
       case "ArrowDown":
         lockHoverFromKeyboard();
-        setActiveIdx((i) => {
-          if (itemCount === 0) return -1;
-          if (i < 0) return 0;
-          return Math.min(i + 1, itemCount - 1);
-        });
+        setActiveIdx(Math.min(activeIdx + 1, itemCount - 1));
         e.preventDefault();
         e.stopPropagation();
         break;
       case "ArrowUp":
         lockHoverFromKeyboard();
-        setActiveIdx((i) => {
-          if (itemCount === 0) return -1;
-          if (i < 0) return itemCount - 1;
-          return Math.max(i - 1, 0);
-        });
+        setActiveIdx(
+          activeIdx < 0 ? itemCount - 1 : Math.max(activeIdx - 1, 0)
+        );
         e.preventDefault();
         e.stopPropagation();
         break;
@@ -464,8 +476,13 @@ export default function DrugAutocomplete({
               id={`${listboxId}-option-${idx}`}
               role="option"
               aria-selected={active}
-              data-testid="medicine-combo-option"
-              onMouseEnter={() => highlightFromPointer(idx)}
+              data-testid={
+                extra.pickOnly ? "medicine-template-option" : "medicine-combo-option"
+              }
+              onMouseEnter={() => {
+                // A resting pointer must not turn Enter into this template.
+                if (!extra.pickOnly) highlightFromPointer(idx);
+              }}
               onMouseDown={(e) => {
                 e.preventDefault();
                 commitExtra(extra.id);
@@ -475,16 +492,25 @@ export default function DrugAutocomplete({
                 active ? "bg-primary/10" : "hover:bg-muted/50"
               )}
             >
-              <span className="min-w-0 flex-1 truncate">{extra.label}</span>
+              <span className="min-w-0 flex-1 truncate">
+                {extra.label}
+                {extra.detail ? (
+                  <span className="text-muted-foreground"> · {extra.detail}</span>
+                ) : null}
+              </span>
               {extra.badge ? (
                 <span
-                  data-testid="medicine-combo-most-frequent"
+                  data-testid={
+                    extra.pickOnly
+                      ? "medicine-template-badge"
+                      : "medicine-combo-most-frequent"
+                  }
                   className="shrink-0 rounded-full border border-border px-1.5 py-0 text-[10px] text-muted-foreground"
                 >
                   {extra.badge}
                 </span>
               ) : null}
-              {onClearExtra ? (
+              {onClearExtra && !extra.pickOnly ? (
                 <button
                   type="button"
                   aria-label="Clear this suggestion"

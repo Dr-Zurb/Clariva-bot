@@ -226,7 +226,7 @@ export function ExamAbdSystemBody({
       systemId: "abd",
       status: "abnormal",
       findings: entries,
-      notes: trimmed || null,
+      notes: trimmed ? notes : null,
     });
   }
 
@@ -268,7 +268,7 @@ export function ExamAbdSystemBody({
       <ExamSystemStatusToolbar
         systemId="abd"
         status={status}
-        normalLine={normalLine}
+        normalLine={finding?.notes?.trim() ? null : normalLine}
         disabled={disabled}
         onMarkNormal={markNormal}
         onClear={clearSection}

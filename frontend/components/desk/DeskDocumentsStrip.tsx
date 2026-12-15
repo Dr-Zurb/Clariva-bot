@@ -37,6 +37,7 @@ import {
 import {
   LAB_NOT_DONE_REASONS,
   deskLabLoopProgress,
+  isScanOrder,
   labNotDoneReasonLabel,
 } from "@/lib/desk/lab-fulfillment";
 import { isInternalLabDocument } from "@/lib/desk/capabilities";
@@ -64,6 +65,8 @@ import {
 } from "@/types/visit-documents";
 
 const BUCKET = "prescription-attachments";
+/** The lab-orders save takes at most this many tests in one request. */
+const LAB_ORDERS_PER_SAVE = 40;
 
 type LabCommitAction = "extract" | "upload";
 
@@ -197,17 +200,32 @@ export function DeskLabOrdersList({
   error?: string | null;
   coverDocumentId?: string | null;
   busy?: boolean;
-  onCover?: (orderId: string) => void;
+  onCover?: (orderIds: string[]) => void;
   onNotDone?: (
     orderId: string,
     reasonCode: string,
     reasonNote?: string
   ) => void;
-  onClear?: (orderId: string) => void;
+  onClear?: (orderIds: string[]) => void;
 }) {
   const [reasonOrderId, setReasonOrderId] = useState<string | null>(null);
   const [otherNote, setOtherNote] = useState("");
+  const [coveredTogether, setCoveredTogether] = useState<string[]>([]);
   const interactive = Boolean(onCover && onNotDone && onClear);
+  // A scan has its own report, and a test whose reason is being picked is on
+  // none, so the close-all button leaves both out.
+  const labTests = orders.filter((order) => !isScanOrder(order));
+  const coverableIds = labTests
+    .filter(
+      (order) => order.status === "pending" && order.orderId !== reasonOrderId
+    )
+    .map((order) => order.orderId);
+  const undoIds = orders
+    .filter(
+      (order) =>
+        order.status === "uploaded" && coveredTogether.includes(order.orderId)
+    )
+    .map((order) => order.orderId);
 
   if (loading) {
     return (
@@ -237,143 +255,179 @@ export function DeskLabOrdersList({
     );
   }
   return (
-    <ul className="space-y-2" data-testid="desk-lab-orders">
-      {orders.map((order) => {
-        const picking = reasonOrderId === order.orderId;
-        return (
-          <li
-            key={order.orderId}
-            className="rounded-md border border-border/70 px-3 py-2"
-            data-testid={`desk-lab-order-${order.status}`}
-          >
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-sm text-foreground">
-                  <span>{order.label}</span>
-                  {order.kind ? (
-                    <span className="text-muted-foreground">
-                      {" "}
-                      · {order.kind}
-                    </span>
+    <div className="space-y-2">
+      <ul className="space-y-2" data-testid="desk-lab-orders">
+        {orders.map((order) => {
+          const picking = reasonOrderId === order.orderId;
+          return (
+            <li
+              key={order.orderId}
+              className="rounded-md border border-border/70 px-3 py-2"
+              data-testid={`desk-lab-order-${order.status}`}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm text-foreground">
+                    <span>{order.label}</span>
+                    {order.kind ? (
+                      <span className="text-muted-foreground">
+                        {" "}
+                        · {order.kind}
+                      </span>
+                    ) : null}
+                  </p>
+                  {order.status === "uploaded" ? (
+                    <p className="text-xs text-muted-foreground">
+                      On this report
+                    </p>
                   ) : null}
-                </p>
-                {order.status === "uploaded" ? (
-                  <p className="text-xs text-muted-foreground">
-                    On this report
-                  </p>
-                ) : null}
-                {order.status === "not_done" ? (
-                  <p className="text-xs text-muted-foreground">
-                    {labNotDoneReasonLabel(order.reasonCode)}
-                    {order.reasonNote ? ` · ${order.reasonNote}` : ""}
-                  </p>
-                ) : null}
-              </div>
-              {interactive ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {order.status === "pending" ? (
-                    <>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-7"
-                        disabled={busy || !coverDocumentId}
-                        onClick={() => onCover?.(order.orderId)}
-                      >
-                        On this report
-                      </Button>
+                  {order.status === "not_done" ? (
+                    <p className="text-xs text-muted-foreground">
+                      {labNotDoneReasonLabel(order.reasonCode)}
+                      {order.reasonNote ? ` · ${order.reasonNote}` : ""}
+                    </p>
+                  ) : null}
+                </div>
+                {interactive ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {order.status === "pending" ? (
+                      <>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7"
+                          disabled={busy || !coverDocumentId}
+                          onClick={() => onCover?.([order.orderId])}
+                        >
+                          On this report
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7"
+                          disabled={busy}
+                          onClick={() => {
+                            setReasonOrderId(order.orderId);
+                            setOtherNote("");
+                          }}
+                        >
+                          Not done
+                        </Button>
+                      </>
+                    ) : (
                       <Button
                         type="button"
                         variant="ghost"
                         size="sm"
                         className="h-7"
                         disabled={busy}
+                        onClick={() => onClear?.([order.orderId])}
+                      >
+                        Undo
+                      </Button>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+              {interactive && picking && order.status === "pending" ? (
+                <div className="mt-2 space-y-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {LAB_NOT_DONE_REASONS.map((reason) => (
+                      <Button
+                        key={reason.code}
+                        type="button"
+                        variant={
+                          reason.code === "other" ? "outline" : "secondary"
+                        }
+                        size="sm"
+                        className="h-7"
+                        disabled={busy}
                         onClick={() => {
-                          setReasonOrderId(order.orderId);
-                          setOtherNote("");
+                          if (reason.code === "other") return;
+                          onNotDone?.(order.orderId, reason.code);
+                          setReasonOrderId(null);
                         }}
                       >
-                        Not done
+                        {reason.label}
                       </Button>
-                    </>
-                  ) : (
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Input
+                      value={otherNote}
+                      onChange={(event) => setOtherNote(event.target.value)}
+                      placeholder="Other reason"
+                      maxLength={200}
+                      className="h-8 max-w-xs"
+                      aria-label="Other reason"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-8"
+                      disabled={busy || otherNote.trim().length === 0}
+                      onClick={() => {
+                        onNotDone?.(order.orderId, "other", otherNote.trim());
+                        setReasonOrderId(null);
+                        setOtherNote("");
+                      }}
+                    >
+                      Save
+                    </Button>
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="h-7"
+                      className="h-8"
                       disabled={busy}
-                      onClick={() => onClear?.(order.orderId)}
+                      onClick={() => setReasonOrderId(null)}
                     >
-                      Undo
+                      Cancel
                     </Button>
-                  )}
+                  </div>
                 </div>
               ) : null}
-            </div>
-            {interactive && picking && order.status === "pending" ? (
-              <div className="mt-2 space-y-2">
-                <div className="flex flex-wrap gap-1.5">
-                  {LAB_NOT_DONE_REASONS.map((reason) => (
-                    <Button
-                      key={reason.code}
-                      type="button"
-                      variant={
-                        reason.code === "other" ? "outline" : "secondary"
-                      }
-                      size="sm"
-                      className="h-7"
-                      disabled={busy}
-                      onClick={() => {
-                        if (reason.code === "other") return;
-                        onNotDone?.(order.orderId, reason.code);
-                        setReasonOrderId(null);
-                      }}
-                    >
-                      {reason.label}
-                    </Button>
-                  ))}
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Input
-                    value={otherNote}
-                    onChange={(event) => setOtherNote(event.target.value)}
-                    placeholder="Other reason"
-                    maxLength={200}
-                    className="h-8 max-w-xs"
-                    aria-label="Other reason"
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    className="h-8"
-                    disabled={busy || otherNote.trim().length === 0}
-                    onClick={() => {
-                      onNotDone?.(order.orderId, "other", otherNote.trim());
-                      setReasonOrderId(null);
-                      setOtherNote("");
-                    }}
-                  >
-                    Save
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8"
-                    disabled={busy}
-                    onClick={() => setReasonOrderId(null)}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-          </li>
-        );
-      })}
-    </ul>
+            </li>
+          );
+        })}
+      </ul>
+      {interactive && coverableIds.length > 1 ? (
+        <div className="flex justify-end">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy || !coverDocumentId}
+            onClick={() => {
+              setCoveredTogether(coverableIds);
+              onCover?.(coverableIds);
+            }}
+            data-testid="desk-lab-cover-all"
+          >
+            {coverableIds.length === labTests.length ? "All" : "Remaining"}{" "}
+            {coverableIds.length} lab tests on this report
+          </Button>
+        </div>
+      ) : interactive && undoIds.length > 1 ? (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <p role="status" className="text-xs text-muted-foreground">
+            {undoIds.length} tests marked on this report
+          </p>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={() => onClear?.(undoIds)}
+            data-testid="desk-lab-undo-all"
+          >
+            Undo all
+          </Button>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -746,12 +800,19 @@ export function DeskDocumentsStrip({
     setBusy(true);
     setError(null);
     try {
-      await upsertDeskLabOrders(token, appointmentId, updates);
-      await ordersQuery.refetch();
-      invalidateDeskLabResultLoop(queryClient, appointmentId);
+      for (let i = 0; i < updates.length; i += LAB_ORDERS_PER_SAVE) {
+        await upsertDeskLabOrders(
+          token,
+          appointmentId,
+          updates.slice(i, i + LAB_ORDERS_PER_SAVE)
+        );
+      }
     } catch (err) {
       setError(deskErrorMessage(err, "Could not update the test"));
     } finally {
+      // Also after a failure: an earlier batch may have saved.
+      await ordersQuery.refetch();
+      invalidateDeskLabResultLoop(queryClient, appointmentId);
       setBusy(false);
     }
   }
@@ -1005,22 +1066,28 @@ export function DeskDocumentsStrip({
           }
           coverDocumentId={coverDocumentId}
           busy={busy}
-          onCover={(orderId) => {
+          onCover={(orderIds) => {
             if (!coverDocumentId) {
               setError("Photograph the report first.");
               return;
             }
-            void writeLabOrders([
-              { orderId, status: "uploaded", documentId: coverDocumentId },
-            ]);
+            void writeLabOrders(
+              orderIds.map((orderId) => ({
+                orderId,
+                status: "uploaded",
+                documentId: coverDocumentId,
+              }))
+            );
           }}
           onNotDone={(orderId, reasonCode, reasonNote) => {
             void writeLabOrders([
               { orderId, status: "not_done", reasonCode, reasonNote },
             ]);
           }}
-          onClear={(orderId) => {
-            void writeLabOrders([{ orderId, status: "pending" }]);
+          onClear={(orderIds) => {
+            void writeLabOrders(
+              orderIds.map((orderId) => ({ orderId, status: "pending" }))
+            );
           }}
         />
       ) : null}

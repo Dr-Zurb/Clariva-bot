@@ -1,7 +1,6 @@
 "use client";
 
 import { RX_FIELD_INPUT_CLASS } from "@/components/cockpit/rx/sections/field-styles";
-import { cn } from "@/lib/utils";
 
 interface SocialHistorySectionNotesFieldProps {
   id: string;
@@ -34,7 +33,7 @@ export function SocialHistorySectionNotesField({
         placeholder={placeholder}
         data-testid={testId}
         onChange={(e) => onChange(e.target.value.trim() || undefined)}
-        className={cn(RX_FIELD_INPUT_CLASS, "h-8 text-xs")}
+        className={RX_FIELD_INPUT_CLASS}
       />
     </div>
   );

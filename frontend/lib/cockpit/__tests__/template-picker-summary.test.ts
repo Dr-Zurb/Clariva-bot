@@ -206,3 +206,27 @@ describe("visit_full (prescribe-pad, Rx pad whole-visit templates)", () => {
     expect(templateMatchesSearch(t, "visit_full", "zzz")).toBe(false);
   });
 });
+
+describe("examination templates in the drawer's search", () => {
+  it("finds one by what was found, and does not fail on structured findings", () => {
+    const template = baseTemplate({
+      scope: "objective_full",
+      objective_json: {
+        vitalsHr: 88,
+        examinationJson: [
+          {
+            systemId: "general",
+            status: "abnormal",
+            findings: [{ findingId: "pallor", attributes: {} }],
+            notes: null,
+          },
+        ],
+      },
+    });
+    for (const scope of ["exam_systemic", "objective_full"] as const) {
+      expect(templateMatchesSearch(template, scope, "pallor")).toBe(true);
+      expect(templateMatchesSearch(template, scope, "wheeze")).toBe(false);
+    }
+    expect(formatTemplateSummary(template, "objective_full")).toBe("1 exam system");
+  });
+});

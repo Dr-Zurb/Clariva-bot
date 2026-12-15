@@ -248,7 +248,7 @@ function BpMethodInlineSelect({
         }
         className={cn(
           RX_FIELD_INPUT_CLASS,
-          "mt-0 h-7 min-w-0 max-w-full flex-1 py-1 text-xs"
+          "mt-0 h-8 min-w-0 max-w-full flex-1 py-1 text-xs"
         )}
         style={{ maxWidth: "100%", width: `min(100%, ${methodMinCh}ch)` }}
         aria-label="BP measurement method"
@@ -296,7 +296,7 @@ function BpReadingInlineSelect<T extends string>({
         onChange={(e) => onChange((e.target.value || null) as T | null)}
         className={cn(
           RX_FIELD_INPUT_CLASS,
-          "mt-0 h-7 min-w-0 max-w-full flex-1 py-1 text-xs"
+          "mt-0 h-8 min-w-0 max-w-full flex-1 py-1 text-xs"
         )}
         style={{ maxWidth: "100%", width: `min(100%, ${minWidthCh}ch)` }}
         aria-label={ariaLabel}
@@ -634,7 +634,7 @@ function BpReadingRow({
                 maxLength={24}
                 className={cn(
                   RX_FIELD_INPUT_CLASS,
-                  "mt-0 h-7 w-24 max-w-full py-1 text-xs placeholder:text-muted-foreground"
+                  "mt-0 h-8 w-24 max-w-full py-1 text-xs placeholder:text-muted-foreground"
                 )}
                 aria-label={
                   isPrimary

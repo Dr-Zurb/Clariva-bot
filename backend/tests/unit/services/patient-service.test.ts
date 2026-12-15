@@ -34,6 +34,7 @@ function createSequentialSupabase(
       select: jest.fn().mockReturnThis(),
       eq: jest.fn().mockReturnThis(),
       not: jest.fn().mockReturnThis(),
+      is: jest.fn().mockReturnThis(),
       in: jest.fn().mockReturnThis(),
       order: jest.fn().mockReturnThis(),
       range: jest.fn().mockReturnThis(),

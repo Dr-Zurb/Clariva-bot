@@ -639,6 +639,16 @@ Private bucket. Path `{doctor_id}/logo.{png|jpg}`. Doctors get SELECT-own on the
 
 **Writes:** No insert, update, or delete policy. The service role writes the notice version, the purpose (`chart` or `teleconsult`), the capture (`join`, `link`, `qr`, or `verbal`), and the times. No name and no note text. Another doctor’s id matches no row. Deleting the account or the patient deletes the row. Withdrawal sets `withdrawn_at`. It does not delete the visit note.
 
+## Handout library (migrations 302 to 304)
+
+- `doctor_handouts`, `doctor_handout_versions` and `doctor_handout_folders`: `SELECT` where `doctor_id = auth.uid()`.
+- `prescription_handouts`: `SELECT` where the prescription is the doctor's own.
+- `handout_share_links`: no policy. Only the server can read the codes.
+- No write policy on any of them. The service role writes.
+- Storage bucket `doctor-handouts`: private, no storage policy. The server makes every upload and download link.
+
+---
+
 ## `consult_voice_captures` (migration 296)
 
 **RLS Enabled:** ✅ Yes. Applied by the owner on 6 Dec 2026. A read-only check that day: the anon key reads 0 rows and lists 0 objects. A doctor-token check waits for the first real row.

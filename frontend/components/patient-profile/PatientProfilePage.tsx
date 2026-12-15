@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   deriveCockpitState,
   shouldShowChartRail,
   mapStateToTemplate,
+  isBookAgain,
   shouldAutoStartInClinicVisit,
   IN_CLINIC_APPOINTMENT_UPDATED_EVENT,
   type CockpitTemplateOverride,
@@ -17,12 +19,22 @@ import {
 import { getDoctorSettingsShared } from "@/lib/api/doctor-settings-shared";
 import type { Appointment, ConsultationModality } from "@/types/appointment";
 import CockpitHeader from "@/components/patient-profile/PatientProfileHeader";
+import { CancelVisitDialog } from "@/components/patient-profile/CancelVisitDialog";
 import { CockpitLeaveGuard } from "@/components/patient-profile/CockpitLeaveGuard";
+import {
+  RescheduleVisitDialog,
+  type MovedVisit,
+} from "@/components/patient-profile/RescheduleVisitDialog";
 import {
   CockpitContextRow,
   CockpitContextSurface,
 } from "@/components/patient-profile/CockpitContextRow";
+import {
+  readVisitAction,
+  VISIT_ACTION_PARAM,
+} from "@/lib/cockpit/back-target";
 import { clearConsultSteppedAway } from "@/lib/cockpit/consult-stepped-away";
+import { canDeskCancelVisit, canDeskMoveVisit } from "@/lib/desk/queue";
 import type { ConsultationLauncherHandle } from "@/components/consultation/ConsultationLauncher";
 import { useDashboardLiveFocus } from "@/components/layout/DashboardLiveFocusContext";
 import { RxCommandBar } from "@/components/cockpit/rx/command-bar/RxCommandBar";
@@ -134,7 +146,13 @@ export default function PatientProfilePage({
   const [appt, setAppt] = useState<Appointment>(appointmentProp);
 
   const launcherRef = useRef<ConsultationLauncherHandle>(null);
-  const autoStartedIdRef = useRef<string | null>(null);
+  // Came from "Reschedule" or "Cancel" in the OPD list: the patient is not here,
+  // so this opening must not check them in.
+  const searchParams = useSearchParams();
+  const [visitAction] = useState(() => readVisitAction(searchParams));
+  const autoStartedIdRef = useRef<string | null>(
+    visitAction ? appointmentProp.id : null
+  );
   const [rxMedicineCount, setRxMedicineCount] = useState(0);
 
   // ── Finish-visit / start-visit state ──────────────────────────────────────
@@ -348,12 +366,39 @@ export default function PatientProfilePage({
     };
   }, [appt.id]);
 
-  const handleReschedule = useCallback(() => {
-    // TODO: wire to the reschedule / book-again flow.
+  const [rescheduleOpen, setRescheduleOpen] = useState(false);
+  const handleReschedule = useCallback(() => setRescheduleOpen(true), []);
+  const handleVisitMoved = useCallback((visit: MovedVisit) => {
+    // Moving a visit to today must not check the patient in.
+    autoStartedIdRef.current = visit.id;
+    setAppt((curr) => (curr.id === visit.id ? { ...curr, ...visit } : curr));
   }, []);
 
-  const handleCancelAppointment = useCallback(() => {
-    // TODO: wire to the cancel appointment flow.
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const handleCancelAppointment = useCallback(() => setCancelOpen(true), []);
+  const handleVisitCancelled = useCallback((appointmentId: string) => {
+    setAppt((curr) =>
+      curr.id === appointmentId
+        ? { ...curr, status: "cancelled" as const }
+        : curr
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!visitAction) return;
+    if (visitAction === "cancel") {
+      if (canDeskCancelVisit(appointmentProp)) setCancelOpen(true);
+    } else if (
+      canDeskMoveVisit(appointmentProp) ||
+      isBookAgain(appointmentProp)
+    ) {
+      setRescheduleOpen(true);
+    }
+    // Once only: a reload is a normal opening again.
+    const url = new URL(window.location.href);
+    url.searchParams.delete(VISIT_ACTION_PARAM);
+    window.history.replaceState(window.history.state, "", url);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on arrival only
   }, []);
 
   const handleFinishVisit = useCallback(async (): Promise<boolean> => {
@@ -557,6 +602,20 @@ export default function PatientProfilePage({
             finishBusy={finishBusy}
             startBusy={startBusy}
           />
+          <CancelVisitDialog
+            open={cancelOpen}
+            onOpenChange={setCancelOpen}
+            appointment={appt}
+            token={token}
+            onCancelled={handleVisitCancelled}
+          />
+          <RescheduleVisitDialog
+            open={rescheduleOpen}
+            onOpenChange={setRescheduleOpen}
+            appointment={appt}
+            token={token}
+            onMoved={handleVisitMoved}
+          />
           <DeskVitalsSectionNoteSeed />
           <CockpitContextRow appointment={appt} token={token} state={state} />
         </CockpitContextSurface>
@@ -610,7 +669,14 @@ export default function PatientProfilePage({
                 </>
               }
               describeSlot={
-                <VisitDescribeFormBar token={token} variant="embedded" />
+                // Closed until the saved visit is in: loading it resets the
+                // form, so anything added before that would be lost. Closed on a
+                // cancelled or no-show visit too, which shows no note.
+                <VisitDescribeFormBar
+                  token={token}
+                  variant="embedded"
+                  disabled={rxFormSetup.loading || state === "terminal"}
+                />
               }
               actionDock={
                 <CockpitRxActionDock

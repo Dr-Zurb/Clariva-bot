@@ -27,7 +27,7 @@
 - [ ] **Structured physical examination** — system cards (CVS, Resp, Abd, CNS, MSK, ENT, Skin…); Normal/Abnormal toggle; “mark whole exam normal”; chip palettes. → [`exam-catalog.md`](exam-catalog.md) §A
 - [ ] **Vitals 2.0** — RR, pain score, GCS, BSL, BP posture, peds HC/MUAC; °C/°F kg/lb cm/in; out-of-range flags; BSA, MAP, growth percentiles. → §B
 - [ ] **Layout engines (reuse)** — section order, collapse, hidden set, custom sections — same `doctor_settings` pattern as subjective P8–P12. → §D
-- [ ] **Exam templates + specialty packs** — “Normal cardiac exam”, gynae P/V/P/S/P/A, ortho ROM, derm lesion, ophthal, ENT. → §E
+- [ ] **Exam templates + specialty packs** — “Normal cardiac exam”, gynae P/V/P/S/P/A, ortho ROM, derm lesion, ophthal, ENT. → §E. Speciality part planned 13 Dec 2026 in [`speciality-pad/v1.md`](../../../Product%20plans/speciality-pad/v1.md); packs as templates are dropped there.
 - [ ] **Point-of-care / bedside results** — structured rows for dipstick, glucometer, rapid tests vs patient-brought reports. → §F
 - [ ] **Media attachments** — exam photos, wounds, ECG, report scans (telemed-native; ties to cockpit history-pane photo strip follow-up). → §G
 - [ ] **Quick entry** — chip normals, carry-forward last visit exam, free-text parse of dictated exam notes. → §H

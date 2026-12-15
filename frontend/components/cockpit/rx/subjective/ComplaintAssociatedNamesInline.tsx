@@ -42,7 +42,8 @@ export function ComplaintAssociatedNamesInline({ names }: ComplaintAssociatedNam
   return (
     <span
       ref={containerRef}
-      className="min-w-0 flex-1 truncate font-normal text-muted-foreground"
+      // Beside a short title; on a line of its own when the title leaves no room.
+      className="min-w-[min(6rem,100%)] flex-1 truncate font-normal text-muted-foreground"
       title={title}
     >
       {" · "}

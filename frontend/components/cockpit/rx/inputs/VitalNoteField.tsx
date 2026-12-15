@@ -12,7 +12,7 @@ export const VITAL_NOTE_WRAPPER_CLASS =
 export function vitalNoteInputClassName(className?: string): string {
   return cn(
     RX_FIELD_INPUT_CLASS,
-    "mt-0 h-7 min-w-0 flex-1 py-1 text-xs placeholder:text-muted-foreground",
+    "mt-0 h-8 min-w-0 flex-1 py-1 text-xs placeholder:text-muted-foreground",
     className,
   );
 }

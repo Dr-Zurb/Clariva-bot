@@ -40,6 +40,8 @@ export type OpdQueueEvent =
       event: "opd_queue.action";
       action:
         | "mark_called_silently"
+        | "reschedule_nav"
+        | "cancel_nav"
         | "requeue_after_current"
         | "send_to_end"
         | "mark_no_show"

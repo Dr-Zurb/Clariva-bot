@@ -38,6 +38,7 @@ import { logger } from '../config/logger';
 import { InternalError, ValidationError } from '../utils/errors';
 import { handleSupabaseError } from '../utils/db-helpers';
 import { logDataAccess } from '../utils/audit-logger';
+import { investigationTestLines } from '../utils/investigation-test-lines';
 
 // ============================================================================
 // Public types (Tier-1 practice-health DTO)
@@ -311,18 +312,14 @@ function extractDiagnosesFromJson(raw: unknown): Array<{ label: string; code?: s
 }
 
 /**
- * Extract investigation labels from `investigations_orders_json`.
- * Reads ONLY top-level `label` — never requisition.indication or notes.
+ * Extract investigation labels from `investigations_orders_json`. A package
+ * counts as its tests, never as its own name (INV-D12).
+ * Reads ONLY order and test names — never requisition.indication or notes.
  */
 function extractInvestigationLabels(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return [];
-  const out: string[] = [];
-  for (const row of raw) {
-    if (!row || typeof row !== 'object') continue;
-    const label = normalizeLabel((row as Record<string, unknown>).label);
-    if (label) out.push(label);
-  }
-  return out;
+  return investigationTestLines(raw)
+    .map((line) => normalizeLabel(line.label))
+    .filter((label): label is string => Boolean(label));
 }
 
 /**

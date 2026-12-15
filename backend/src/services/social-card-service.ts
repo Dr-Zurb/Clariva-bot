@@ -73,7 +73,8 @@ const CARD_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstu
 const CARD_CODE_LENGTH = 10;
 const BUCKET = 'social-card-files';
 const PHOTO_BYTES = 10 * 1024 * 1024;
-const VIDEO_BYTES = 100 * 1024 * 1024;
+/** The Supabase project's own file size limit must be at least this, or it refuses the upload. */
+const VIDEO_BYTES = 50 * 1024 * 1024;
 const DOCUMENT_BYTES = 10 * 1024 * 1024;
 const AUDIO_BYTES = 15 * 1024 * 1024;
 /** Playback links stay valid for an hour so a browser can reuse a file it already has. */
@@ -618,7 +619,7 @@ async function assertObjectExists(filePath: string): Promise<void> {
           : PHOTO_BYTES;
   const tooBig =
     kind === 'video'
-      ? 'Video is over 100 MB'
+      ? 'Video is over 50 MB'
       : kind === 'audio'
         ? 'Audio is over 15 MB'
         : kind === 'document'

@@ -41,19 +41,15 @@ describe("resolveDepthToneSurface", () => {
     expect(resolveDepthToneSurface(0, { railMinDepth: 0 }).rail).toBe(DEPTH_TONE_RAIL);
   });
 
-  it("uses the same primary rail for every SOAP family", () => {
-    expect(resolveDepthToneRail("subjective")).toBe(DEPTH_TONE_RAIL_BY_FAMILY.objective);
-    expect(resolveDepthToneRail("objective")).toBe(DEPTH_TONE_RAIL_BY_FAMILY.objective);
-    expect(resolveDepthToneRail("assessment")).toBe(DEPTH_TONE_RAIL_BY_FAMILY.objective);
-    expect(resolveDepthToneRail("plan")).toBe(DEPTH_TONE_RAIL_BY_FAMILY.objective);
-    expect(resolveDepthToneRail(null)).toBe(DEPTH_TONE_RAIL_BY_FAMILY.objective);
-
-    expect(resolveDepthToneSurface(1, { tabFamily: "subjective" }).rail).toBe(
-      DEPTH_TONE_RAIL_BY_FAMILY.objective,
-    );
-    expect(resolveDepthToneSurface(1, { tabFamily: "objective" }).rail).toBe(
-      DEPTH_TONE_RAIL_BY_FAMILY.objective,
-    );
+  it("uses each SOAP family's own rail, and the neutral rail outside them", () => {
+    for (const family of ["subjective", "objective", "assessment", "plan"] as const) {
+      expect(DEPTH_TONE_RAIL_BY_FAMILY[family]).toContain(`border-l-soap-${family}`);
+      expect(resolveDepthToneRail(family)).toBe(DEPTH_TONE_RAIL_BY_FAMILY[family]);
+      expect(resolveDepthToneSurface(1, { tabFamily: family }).rail).toBe(
+        DEPTH_TONE_RAIL_BY_FAMILY[family],
+      );
+    }
+    expect(resolveDepthToneRail(null)).toBe(DEPTH_TONE_RAIL);
   });
 });
 
@@ -62,14 +58,14 @@ describe("resolveSoapNestedStatusDotClass", () => {
     expect(resolveSoapNestedStatusDotClass("subjective", false, "cluster")).toContain(
       "rounded-full",
     );
-    expect(resolveSoapNestedStatusDotClass("objective", true, "cluster")).toContain("bg-primary");
-    expect(resolveSubjectiveSubsectionStatusDotClass(true, "cluster")).toContain("bg-primary");
+    expect(resolveSoapNestedStatusDotClass("objective", true, "cluster")).toContain("bg-soap-objective");
+    expect(resolveSubjectiveSubsectionStatusDotClass(true, "cluster")).toContain("bg-soap-subjective");
   });
 
   it("uses rounded squares for L3+ leaf cards", () => {
     expect(resolveSoapNestedStatusDotClass("objective", false, "leaf")).toContain("rounded-sm");
-    expect(resolveSoapNestedStatusDotClass("objective", true, "leaf")).toContain("bg-primary");
-    expect(resolveSubjectiveSubsectionStatusDotClass(true, "leaf")).toContain("bg-primary");
+    expect(resolveSoapNestedStatusDotClass("objective", true, "leaf")).toContain("bg-soap-objective");
+    expect(resolveSubjectiveSubsectionStatusDotClass(true, "leaf")).toContain("bg-soap-subjective");
   });
 });
 

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildMedicinesFromTemplate,
   buildMedicinesTemplateSavePayload,
   defaultMedicinesSaveName,
   MEDICINES_TEMPLATE_SCOPE,
   medicinesScopeHasContent,
+  medicinesToAddFromTemplate,
   rxMedicinesFromPackSuggestion,
   templateMedicineToRxMedicine,
   templateMedicinesHasContent,
@@ -96,20 +96,37 @@ describe("apply-medicines-template", () => {
     ]);
   });
 
-  it("applies by replacing medicines sorted by sortOrder", () => {
-    const meds = buildMedicinesFromTemplate(
+  it("adds what is missing, in the template's order, and skips the rest (TPL-D1)", () => {
+    const listed = { ...EMPTY_RX_MEDICINE, medicineName: "paracetamol ", dosage: "650 mg" };
+    const { medicines, skipped } = medicinesToAddFromTemplate(
       makeTemplate([
         { medicineName: "Second", sortOrder: 2 },
         { medicineName: "First", sortOrder: 1 },
+        { medicineName: "Paracetamol", dosage: "500 mg", sortOrder: 0 },
       ]),
+      [listed, { ...EMPTY_RX_MEDICINE }],
     );
-    expect(meds.map((m) => m.medicineName)).toEqual(["First", "Second"]);
+    expect(medicines.map((m) => m.medicineName)).toEqual(["First", "Second"]);
+    expect(skipped).toBe(1);
   });
 
-  it("seeds an empty editor row when the template has no medicines", () => {
-    expect(buildMedicinesFromTemplate(makeTemplate([]))).toEqual([
-      { ...EMPTY_RX_MEDICINE },
+  it("keeps a taper's two rows, and a gel beside the tablet", () => {
+    const taper = makeTemplate([
+      { medicineName: "Prednisolone", dosage: "20 mg", sortOrder: 0 },
+      { medicineName: "Prednisolone", dosage: "10 mg", sortOrder: 1 },
     ]);
+    expect(medicinesToAddFromTemplate(taper, []).medicines).toHaveLength(2);
+
+    const gel = makeTemplate([{ medicineName: "Diclofenac", routeCode: "topical" }]);
+    const tablet = { ...EMPTY_RX_MEDICINE, medicineName: "Diclofenac", routeCode: "oral" };
+    expect(medicinesToAddFromTemplate(gel, [tablet]).medicines).toHaveLength(1);
+  });
+
+  it("adds nothing from a template without medicines", () => {
+    expect(medicinesToAddFromTemplate(makeTemplate([]), [])).toEqual({
+      medicines: [],
+      skipped: 0,
+    });
   });
 
   it("maps template medicine fields onto RxMedicine defaults", () => {

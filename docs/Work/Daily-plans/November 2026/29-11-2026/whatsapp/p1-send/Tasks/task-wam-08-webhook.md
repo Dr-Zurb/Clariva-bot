@@ -100,3 +100,12 @@ A webhook route for Halo Aid's WhatsApp number. It applies Meta's delivery statu
 
 **Last Updated:** 2026-11-29
 **Pattern:** the Instagram webhook route, controller, and signature check
+
+---
+
+## Found on 14 Dec 2026
+
+- **Replies are not connected.** Meta lists no app subscribed to the WhatsApp account, and the owner's "Hi" that day showed one tick. STOP would be missed.
+- The live server answers at `https://backend-77rs.onrender.com/webhooks/whatsapp`. It refused a wrong verify token with 401, as it should. The real handshake has not been tried.
+- Still to do in Meta: set that callback address with the verify token from Render, subscribe to `messages`, then turn on "Subscribe webhooks" beside the Axolem number.
+- **WhatsApp usernames.** When a patient uses a username, Meta can leave the phone number out of a reply if there was no contact in the last 30 days ([Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids)). `whatsapp-inbound-service.ts` skips a message with no number, so that STOP would be lost. Fix this before launch by also storing Meta's `user_id`.

@@ -97,11 +97,11 @@ describe("subj-10 close-gate · cc/hopi pipeline byte-parity", () => {
 
     // Byte-for-byte identical on every column the PDF/SMS/snapshot consume.
     expect(structuredPipeline).toEqual(equivalentPipeline);
-    expect(structuredPipeline.cc).toBe("Headache, Leg pain");
+    expect(structuredPipeline.cc).toBe("Headache × 2 days, Leg pain");
     expect(structuredPipeline.hopi).toBe(
       [
-        "Headache — Onset: 2 days ago; Duration: 2d; How it feels: Throbbing; Severity: severe",
-        "Leg pain — Site: both calves; Severity: moderate",
+        "Headache — Onset: 2 days ago; How it feels: Throbbing; Severity: Severe",
+        "Leg pain — Site: both calves; Severity: Moderate",
       ].join("\n\n"),
     );
   });

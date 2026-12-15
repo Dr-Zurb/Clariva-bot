@@ -5,9 +5,22 @@ import {
   type ComplaintAttributeKey,
 } from "@/lib/cockpit/complaint-schema";
 import {
+  formatComplaintSeverityLabel,
+  painScoreToSeverityBand,
+} from "@/lib/cockpit/complaint-severity";
+import { isNamedInTitle, isSaidInTitle } from "@/lib/cockpit/complaint-title-details";
+import {
   formatFeverDisplaySummary,
   type FeverGrade,
 } from "@/lib/cockpit/fever-temperature";
+
+export {
+  formatComplaintSeverityLabel,
+  isScoreInSeverityBand,
+  painScoreToSeverityBand,
+  severityBandToScore,
+  type SeverityBand,
+} from "@/lib/cockpit/complaint-severity";
 
 /** Whether a complaint card is complete enough to collapse to summary mode. */
 export function isComplaintComplete(value: Complaint): boolean {
@@ -21,33 +34,18 @@ export function listAssociatedComplaintNames(value: Complaint): string[] {
     .filter(Boolean);
 }
 
+/** Those the title does not already name ("Headache associated with nausea"). */
+export function listAssociatedNamesToShow(value: Complaint): string[] {
+  return listAssociatedComplaintNames(value).filter((name) => !isNamedInTitle(value, name));
+}
+
 /** Full associated list for tooltips / aria (UI truncates by width). */
 export function buildComplaintAssociatedSuffix(
   value: Complaint
 ): string | null {
-  const names = listAssociatedComplaintNames(value);
+  const names = listAssociatedNamesToShow(value);
   if (names.length === 0) return null;
   return names.map(formatComplaintDisplayName).join(", ");
-}
-
-/** Display labels for the categorical severity bands (multi-word safe). */
-const SEVERITY_LABELS: Record<string, string> = {
-  minimal: "Minimal",
-  mild: "Mild",
-  moderate: "Moderate",
-  severe: "Severe",
-  very_severe: "Very severe",
-};
-
-export function formatComplaintSeverityLabel(
-  severity: ComplaintSeverity | null | undefined
-): string | null {
-  if (severity === null || severity === undefined) return null;
-  if (typeof severity === "number") return `${severity}/10`;
-  return (
-    SEVERITY_LABELS[severity] ??
-    severity.charAt(0).toUpperCase() + severity.slice(1)
-  );
 }
 
 /** Tailwind tone for severity on the collapsed card summary row. */
@@ -62,73 +60,6 @@ export function severitySummaryToneClass(
   if (typeof severity === "number")
     return severitySummaryToneClass(painScoreToSeverityBand(severity));
   return "text-muted-foreground";
-}
-
-// ---------------------------------------------------------------------------
-// Severity ⇄ 0–10 pain score (NRS) binding (subj-14 refine).
-// The categorical chip and the numeric slider are one linked control on pain
-// cards: dragging the slider derives the band; tapping a chip sets a
-// representative score (unless the score is already in that band).
-// ---------------------------------------------------------------------------
-
-/** Categorical severity bands offered in the UI (excludes legacy `minimal`). */
-export type SeverityBand = "mild" | "moderate" | "severe" | "very_severe";
-
-/** Inclusive 0–10 range each band covers. */
-const SEVERITY_BAND_RANGE: Record<SeverityBand, [number, number]> = {
-  mild: [1, 3],
-  moderate: [4, 6],
-  severe: [7, 8],
-  very_severe: [9, 10],
-};
-
-/** Representative score a chip tap sets when the score isn't already in-band. */
-const SEVERITY_BAND_SCORE: Record<SeverityBand, number> = {
-  mild: 2,
-  moderate: 5,
-  severe: 8,
-  very_severe: 10,
-};
-
-/** Map a 0–10 score onto its band (0 → null = no pain). */
-export function painScoreToSeverityBand(score: number): SeverityBand | null {
-  if (score <= 0) return null;
-  if (score <= 3) return "mild";
-  if (score <= 6) return "moderate";
-  if (score <= 8) return "severe";
-  return "very_severe";
-}
-
-/** Representative score for a band (legacy `minimal` treated as mild). */
-export function severityBandToScore(
-  severity: ComplaintSeverity | null | undefined
-): number | null {
-  if (
-    severity === null ||
-    severity === undefined ||
-    typeof severity === "number"
-  )
-    return null;
-  if (severity === "minimal") return SEVERITY_BAND_SCORE.mild;
-  return SEVERITY_BAND_SCORE[severity] ?? null;
-}
-
-/** Whether a numeric score already falls inside a band's range. */
-export function isScoreInSeverityBand(
-  score: number | null | undefined,
-  severity: ComplaintSeverity | null | undefined
-): boolean {
-  if (typeof score !== "number") return false;
-  if (
-    severity === null ||
-    severity === undefined ||
-    typeof severity === "number"
-  )
-    return false;
-  const band = severity === "minimal" ? "mild" : (severity as SeverityBand);
-  const range = SEVERITY_BAND_RANGE[band];
-  if (!range) return false;
-  return score >= range[0] && score <= range[1];
 }
 
 /** Tailwind tone for fever grade on the collapsed card summary row. */
@@ -153,10 +84,11 @@ const SUMMARY_EXCLUDED_KEYS = new Set<ComplaintAttributeKey>([
   "reportedBy",
 ]);
 
-function buildComplaintDetailParts(value: Complaint): string[] {
+function buildComplaintDetailParts(value: Complaint, full: boolean): string[] {
   const fields = resolveComplaintAttributeFields({
     complaintName: value.name,
-    category: value.category ?? null,
+    category: value.category,
+    laterality: value.laterality,
   });
   const parts: string[] = [];
   for (const field of fields) {
@@ -164,14 +96,18 @@ function buildComplaintDetailParts(value: Complaint): string[] {
     if (field.type === "temperature" || field.type === "painscale") continue;
     const raw = value[field.key];
     const text = typeof raw === "string" ? raw.trim() : "";
-    if (!text) continue;
+    if (!text || (!full && isSaidInTitle(value, field.key, field.label))) continue;
 
     if (field.key === "radiation") {
       parts.push(/^radiat/i.test(text) ? text : `→ ${text}`);
-    } else if (field.key === "aggravating") {
-      parts.push(`↑ ${text}`);
-    } else if (field.key === "relieving") {
-      parts.push(`↓ ${text}`);
+    } else if (field.key === "aggravating" || field.key === "relieving") {
+      // Some cards use these boxes for something else: "Chills: yes".
+      const arrow = /worse|trigger/i.test(field.label)
+        ? "↑"
+        : /relieved/i.test(field.label)
+          ? "↓"
+          : `${field.label}:`;
+      parts.push(`${arrow} ${text}`);
     } else {
       parts.push(text);
     }
@@ -186,23 +122,36 @@ export interface ComplaintDetailSummary {
   hasRow: boolean;
 }
 
-/**
- * Row 2 on the collapsed card — severity first, then SOCRATES detail.
- * Duration stays on row 1 (inline).
- */
-export function buildComplaintDetailSummary(
-  value: Complaint
-): ComplaintDetailSummary {
-  const painSeverityLabel = formatComplaintSeverityLabel(value.severity);
-  const feverLabel = formatFeverDisplaySummary(
+/** Temperature and grade, or null when the title already says all of it ("Fever 102"). */
+export function feverDetailText(value: Complaint, full = false): string | null {
+  const summary = formatFeverDisplaySummary(
     value.temperature,
     value.temperatureUnit ?? "F",
     value.feverGrade,
     value.measuredBy,
     value.reportedBy
   );
-  const severityLabel = painSeverityLabel ?? feverLabel;
-  const detailText = buildComplaintDetailParts(value).join(" · ");
+  const reading = value.temperature != null ? "temperature" : "feverGrade";
+  const repeats =
+    !value.measuredBy && !value.reportedBy && isSaidInTitle(value, reading);
+  return repeats && !full ? null : summary;
+}
+
+/**
+ * Row 2 on the collapsed card — severity first, then SOCRATES detail.
+ * Duration stays on row 1 (inline). What the title already says is left out,
+ * unless `full` is set.
+ */
+export function buildComplaintDetailSummary(
+  value: Complaint,
+  { full = false }: { full?: boolean } = {}
+): ComplaintDetailSummary {
+  const painSeverityLabel =
+    !full && isSaidInTitle(value, "severity")
+      ? null
+      : formatComplaintSeverityLabel(value.severity);
+  const severityLabel = painSeverityLabel ?? feverDetailText(value, full);
+  const detailText = buildComplaintDetailParts(value, full).join(" · ");
   const fullText = [severityLabel, detailText].filter(Boolean).join(" · ");
   return {
     severityLabel,

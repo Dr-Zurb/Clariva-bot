@@ -39,6 +39,31 @@ export const SOAP_PANE_DISPLAY = {
 } as const satisfies Record<SoapPaneId, { title: string; glyph: string }>;
 
 /**
+ * One colour per part of the visit (`--soap-*`), shared by the section cards,
+ * the tab chips and the S · O · A · P buttons. Always beside an icon, letter or
+ * title: colour is never the only marker. Full class names so Tailwind sees them.
+ */
+export const SOAP_PANE_TEXT_CLASS: Record<SoapPaneId, string> = {
+  subjective: 'text-soap-subjective',
+  objective: 'text-soap-objective',
+  assessment: 'text-soap-assessment',
+  plan: 'text-soap-plan',
+};
+
+/** A pressed S · O · A · P button on the palette row. */
+export const SOAP_PANE_ON_CLASS: Record<SoapPaneId, string> = {
+  subjective: 'bg-soap-subjective/15 text-soap-subjective hover:bg-soap-subjective/25',
+  objective: 'bg-soap-objective/15 text-soap-objective hover:bg-soap-objective/25',
+  assessment: 'bg-soap-assessment/15 text-soap-assessment hover:bg-soap-assessment/25',
+  plan: 'bg-soap-plan/15 text-soap-plan hover:bg-soap-plan/25',
+};
+
+/** Icon colour for a pane; `undefined` for panes outside the four parts. */
+export function soapPaneTextClass(paneId: string): string | undefined {
+  return isSoapPaneId(paneId) ? SOAP_PANE_TEXT_CLASS[paneId] : undefined;
+}
+
+/**
  * Fallback SVG glyph (menus / swap chips). Palette chips render the same
  * letters as real text so they stay readable at chip size.
  */

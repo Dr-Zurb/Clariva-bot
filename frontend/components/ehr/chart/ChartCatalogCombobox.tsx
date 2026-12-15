@@ -11,15 +11,35 @@ export interface ChartCatalogOption {
   hint?: string;
 }
 
+/** A row above the catalog: something this doctor uses often, or saved. */
+export interface ChartCatalogExtraOption {
+  id: string;
+  label: string;
+  /** Muted text after the label, cut short when it does not fit. */
+  detail?: string;
+  /** Small pill on the right. */
+  badge?: string;
+  /** The catalog row this stands for. That row is then left out below. */
+  catalogValue?: string;
+  /** Shows a × that removes the suggestion. */
+  clearable?: boolean;
+  /** Enter skips this row until the doctor moves to it, so typing never picks it. */
+  pickOnly?: boolean;
+}
+
+const NO_EXTRA_OPTIONS: readonly ChartCatalogExtraOption[] = [];
+
 export type ChartCatalogCommit =
   | { kind: "catalog"; value: string; label: string }
   | { kind: "custom"; text: string };
 
 type ComboboxRow =
+  | { kind: "extra"; option: ChartCatalogExtraOption }
   | { kind: "catalog"; value: string; label: string; hint?: string }
   | { kind: "custom"; text: string };
 
 function buildRows(
+  extras: readonly ChartCatalogExtraOption[],
   filtered: ChartCatalogOption[],
   query: string,
   resolveCatalog: (query: string) => string | undefined,
@@ -27,16 +47,52 @@ function buildRows(
 ): ComboboxRow[] {
   const trimmed = query.trim();
   const catalogMatch = trimmed ? resolveCatalog(trimmed) : undefined;
-  const rows: ComboboxRow[] = filtered.map((opt) => ({
-    kind: "catalog",
-    value: opt.value,
-    label: opt.label,
-    ...(opt.hint ? { hint: opt.hint } : {}),
-  }));
+  const rows: ComboboxRow[] = extras.map((option) => ({ kind: "extra", option }));
+  const offered = new Set(extras.map((option) => option.catalogValue));
+  for (const opt of filtered) {
+    if (offered.has(opt.value)) continue;
+    rows.push({
+      kind: "catalog",
+      value: opt.value,
+      label: opt.label,
+      ...(opt.hint ? { hint: opt.hint } : {}),
+    });
+  }
   if (trimmed && !catalogMatch) {
     rows.push({ kind: "custom", text: trimmed });
   }
   return rows;
+}
+
+/**
+ * Enter takes the row the doctor typed in full, so "cbc" is never pre-empted by
+ * a template that only starts with "CBC". A short name is weaker than that: "anc"
+ * takes the doctor's own "ANC Package" over Absolute neutrophil count. Otherwise
+ * it takes the first row. Rows marked `pickOnly` are never the default.
+ */
+function defaultRowIndex(
+  rows: readonly ComboboxRow[],
+  typed: string,
+  exactValue: string | undefined,
+  exactOnly: boolean,
+): number {
+  const first = rows.findIndex((row) => row.kind !== "extra" || !row.option.pickOnly);
+  if (!exactValue || (!exactOnly && rows[first]?.kind !== "extra")) return first;
+  const idx = rows.findIndex((row) =>
+    row.kind === "extra"
+      ? row.option.catalogValue === exactValue
+      : row.kind === "catalog" && row.value === exactValue,
+  );
+  if (idx < 0) return exactOnly ? idx : first;
+  const query = typed.toLowerCase();
+  const labelAt = (i: number) => {
+    const row = rows[i];
+    if (row?.kind === "extra") return row.option.label.toLowerCase();
+    return row?.kind === "catalog" ? row.label.toLowerCase() : "";
+  };
+  const onlyShortName = labelAt(idx) !== query;
+  const ownRowFits = rows[first]?.kind === "extra" && labelAt(first).startsWith(query);
+  return onlyShortName && ownRowFits ? first : idx;
 }
 
 export interface ChartCatalogComboboxProps {
@@ -52,6 +108,15 @@ export interface ChartCatalogComboboxProps {
   resolveCatalog: (query: string) => string | undefined;
   customLabel?: (text: string) => string;
   onCommit: (payload: ChartCatalogCommit) => void;
+  /** Rows shown above the catalog for the current text. The caller does the matching. */
+  extraOptions?: readonly ChartCatalogExtraOption[];
+  onSelectExtra?: (id: string) => void;
+  onClearExtra?: (id: string) => void;
+  /**
+   * When the typed name is a catalog row the caller has left out because it is
+   * already picked, Enter reports that row instead of taking a similar one.
+   */
+  exactMatchOnEnter?: boolean;
   /** Fired as the patient types, so a remote catalog can replace `catalogOptions`. */
   onQueryChange?: (query: string) => void;
   /**
@@ -77,6 +142,10 @@ export function ChartCatalogCombobox({
   resolveCatalog,
   customLabel = (text) => `Add "${text}"`,
   onCommit,
+  extraOptions = NO_EXTRA_OPTIONS,
+  onSelectExtra,
+  onClearExtra,
+  exactMatchOnEnter = false,
   onQueryChange,
   suggestOverlayActive = false,
   onSuggestEnter,
@@ -89,7 +158,8 @@ export function ChartCatalogCombobox({
   const inputRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [highlighted, setHighlighted] = useState(0);
+  /** Null until the doctor moves the highlight, so the default row can follow the text. */
+  const [movedTo, setHighlighted] = useState<number | null>(null);
 
   const trimmedQuery = query.trim();
   const filteredOptions = useMemo(
@@ -97,13 +167,20 @@ export function ChartCatalogCombobox({
     [catalogOptions, filterCatalog, query],
   );
   const rows = useMemo(
-    () => buildRows(filteredOptions, query, resolveCatalog, customLabel),
-    [customLabel, filteredOptions, query, resolveCatalog],
+    () => buildRows(extraOptions, filteredOptions, query, resolveCatalog, customLabel),
+    [customLabel, extraOptions, filteredOptions, query, resolveCatalog],
   );
-
-  useEffect(() => {
-    if (highlighted >= rows.length) setHighlighted(Math.max(0, rows.length - 1));
-  }, [rows.length, highlighted]);
+  const defaultIndex = useMemo(
+    () =>
+      defaultRowIndex(
+        rows,
+        trimmedQuery,
+        trimmedQuery ? resolveCatalog(trimmedQuery) : undefined,
+        exactMatchOnEnter,
+      ),
+    [exactMatchOnEnter, resolveCatalog, rows, trimmedQuery],
+  );
+  const highlighted = Math.min(movedTo ?? defaultIndex, Math.max(0, rows.length - 1));
 
   useEffect(() => {
     if (!focusRequest) return;
@@ -116,26 +193,28 @@ export function ChartCatalogCombobox({
     if (!suggestOverlayActive) return;
     setOpen(false);
     setQuery("");
-    setHighlighted(0);
+    setHighlighted(null);
   }, [suggestOverlayActive]);
 
   const finishCommit = useCallback(() => {
     setQuery("");
-    setHighlighted(0);
+    setHighlighted(null);
     setOpen(false);
     onQueryChange?.("");
   }, [onQueryChange]);
 
   const commitRow = useCallback(
     (row: ComboboxRow) => {
-      if (row.kind === "catalog") {
+      if (row.kind === "extra") {
+        onSelectExtra?.(row.option.id);
+      } else if (row.kind === "catalog") {
         onCommit({ kind: "catalog", value: row.value, label: row.label });
       } else {
         onCommit({ kind: "custom", text: row.text });
       }
       finishCommit();
     },
-    [finishCommit, onCommit],
+    [finishCommit, onCommit, onSelectExtra],
   );
 
   const tryCommitOnEnter = useCallback(
@@ -172,7 +251,7 @@ export function ChartCatalogCombobox({
       if (el && !el.contains(e.target as Node)) {
         setOpen(false);
         setQuery("");
-        setHighlighted(0);
+        setHighlighted(null);
         onQueryChange?.("");
       }
     };
@@ -199,7 +278,7 @@ export function ChartCatalogCombobox({
       e.preventDefault();
       setOpen(false);
       setQuery("");
-      setHighlighted(0);
+      setHighlighted(null);
       onQueryChange?.("");
       return;
     }
@@ -212,15 +291,15 @@ export function ChartCatalogCombobox({
       e.preventDefault();
       if (!open) {
         setOpen(true);
-        setHighlighted(rows.length > 0 ? 0 : -1);
+        setHighlighted(null);
         return;
       }
-      if (rows.length > 0) setHighlighted((i) => Math.min(i + 1, rows.length - 1));
+      if (rows.length > 0) setHighlighted(Math.min(highlighted + 1, rows.length - 1));
       return;
     }
     if (e.key === "ArrowUp") {
       e.preventDefault();
-      if (rows.length > 0) setHighlighted((i) => Math.max(i - 1, 0));
+      if (rows.length > 0) setHighlighted(Math.max(highlighted - 1, 0));
     }
   };
 
@@ -248,7 +327,7 @@ export function ChartCatalogCombobox({
           setQuery(e.target.value);
           onQueryChange?.(e.target.value);
           setOpen(true);
-          setHighlighted(0);
+          setHighlighted(null);
         }}
         onFocus={() => {
           if (!disabled && !suggestOverlayActive) setOpen(true);
@@ -283,6 +362,58 @@ export function ChartCatalogCombobox({
         >
           {rows.map((row, index) => {
             const active = index === highlighted;
+            if (row.kind === "extra") {
+              const { id, label, detail, badge, clearable, pickOnly } = row.option;
+              const last = rows[index + 1]?.kind === "catalog";
+              return (
+                <li
+                  key={`extra-${id}`}
+                  role="option"
+                  aria-selected={active}
+                  data-testid="chart-catalog-extra-option"
+                  className={cn(
+                    "flex cursor-pointer items-center gap-2 px-3 py-2",
+                    last && "border-b border-border/60",
+                    active ? "bg-primary/10" : pickOnly && "hover:bg-muted/50",
+                  )}
+                  onMouseEnter={() => {
+                    // A resting pointer must not turn Enter into this template.
+                    if (!pickOnly) setHighlighted(index);
+                  }}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => commitRow(row)}
+                >
+                  <span className="min-w-0 flex-1 truncate text-foreground">
+                    {label}
+                    {detail ? (
+                      <span className="text-muted-foreground"> · {detail}</span>
+                    ) : null}
+                  </span>
+                  {badge ? (
+                    <span className="shrink-0 rounded-full border border-border px-1.5 text-[10px] text-muted-foreground">
+                      {badge}
+                    </span>
+                  ) : null}
+                  {clearable && onClearExtra ? (
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      aria-label={`Clear ${label} from suggestions`}
+                      title="Stop suggesting this"
+                      data-testid="chart-catalog-extra-clear"
+                      className="-my-1.5 -mr-1.5 flex h-7 w-7 shrink-0 items-center justify-center rounded text-sm leading-none text-muted-foreground hover:bg-muted hover:text-foreground"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onClearExtra(id);
+                      }}
+                    >
+                      ×
+                    </button>
+                  ) : null}
+                </li>
+              );
+            }
             const label = row.kind === "catalog" ? row.label : customLabel(row.text);
             const hint = row.kind === "catalog" ? row.hint : undefined;
             return (

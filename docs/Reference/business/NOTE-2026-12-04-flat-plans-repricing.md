@@ -1,4 +1,6 @@
-# Flat plans — the working price sheet, not applied
+# Flat plans — the 4 Dec price sheet, prices replaced
+
+> **14 Dec 2026: do not use the prices, the AI add-on or the margins below.** The current sheet is Clinic ₹1,999 and Creator ₹3,499: [`NOTE-2026-12-14-price-sheet.md`](./NOTE-2026-12-14-price-sheet.md). The reasons for flat plans, the plan contents, the competitor prices and the list of files to edit still stand.
 
 **Date:** 4 Dec 2026.
 **Status:** Chosen by the owner on 4 Dec 2026 as the working sheet. Not applied. The levels are untested. Nothing on the site, in the billing code, or in the decision log has changed.
@@ -36,7 +38,7 @@ The sentence, for a doctor on social:
 - The booking page. Booked patients and walk-ins on one list. Desk check-in. Desk logins are free.
 - The record, prescription templates on letterhead, the PDF to the patient, the follow-up date, visit history.
 - Chart shorthand turned into complaints, medicines, diagnoses, and tests. Lab reports read from a PDF or a photo.
-- WhatsApp visit messages, up to about 3,000 a month (WA-8). Only from go-live (`wam-16`).
+- WhatsApp visit messages, 2,000 a month from 14 Dec 2026, was about 3,000 (WA-8). Only from go-live (`wam-16`).
 - The numbers: visits, no-shows, revenue, common diagnoses.
 - 20 teleconsults a month. Text, voice, and video count the same.
 - AxoAid help with the app.

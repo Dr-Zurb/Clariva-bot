@@ -11,8 +11,8 @@
  *
  * Whole-visit templates (`visit_full`, owner's choice of 6 Dec 2026): each
  * part gives its share of the template with its own whole-tab save builder,
- * and applies its share with its own whole-tab apply. One template row holds
- * all four parts in the columns the part templates already use.
+ * and adds its share by its own whole-tab rule, which never replaces what is
+ * written (TPL-D1). One template row holds all four parts in the columns the part templates already use.
  */
 
 import {
@@ -26,6 +26,7 @@ import {
   type ReactNode,
 } from "react";
 import type { PlacementTab } from "@/components/cockpit/rx/placement/SectionPlacement";
+import { joinTemplateAdds, type TemplateAdd } from "@/lib/cockpit/template-add";
 import { templateHasScopedContent } from "@/lib/cockpit/template-picker-summary";
 import type {
   CreateRxTemplatePayload,
@@ -47,8 +48,8 @@ export interface PrescribePagePartActions {
 export interface PrescribePagePartTemplate {
   /** The part's whole-tab save payload, or `null` when it holds nothing. */
   savePayload: () => Omit<CreateRxTemplatePayload, "name"> | null;
-  /** Fill the part from a template (only called when it carries this part). */
-  apply: (template: DoctorRxTemplate) => void | Promise<void>;
+  /** Add the template to the part (only called when it carries this part). */
+  apply: (template: DoctorRxTemplate) => TemplateAdd | Promise<TemplateAdd>;
 }
 
 const PART_FULL_SCOPE: Record<PlacementTab, RxTemplateScope> = {
@@ -88,8 +89,8 @@ export interface PrescribePageBulk {
   clearAll: () => Promise<void>;
   /** One `visit_full` payload from every part that holds something, or `null`. */
   visitTemplatePayload: () => Omit<CreateRxTemplatePayload, "name"> | null;
-  /** Apply a `visit_full` template, part by part. */
-  applyVisitTemplate: (template: DoctorRxTemplate) => Promise<void>;
+  /** Add a `visit_full` template, part by part. */
+  applyVisitTemplate: (template: DoctorRxTemplate) => Promise<TemplateAdd>;
 }
 
 export function usePrescribePageBulkRegistry(): {
@@ -181,12 +182,14 @@ export function usePrescribePageBulkRegistry(): {
         return merged;
       },
       applyVisitTemplate: async (template) => {
+        const results: TemplateAdd[] = [];
         for (const part of PRESCRIBE_PAGE_PART_ORDER) {
           const share = templatesRef.current[part];
           if (share && templateHasScopedContent(template, PART_FULL_SCOPE[part])) {
-            await share.apply(template);
+            results.push(await share.apply(template));
           }
         }
+        return joinTemplateAdds(results);
       },
     }),
     [clearParts, each],

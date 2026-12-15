@@ -26,9 +26,6 @@ export const PATIENT_LIST_SORT_IDS = [
   'name-asc',
 ] as const satisfies readonly PatientListSortId[];
 
-/** Whether structured follow-up columns exist (cv2-04 / migration 103+). */
-export const PRESCRIPTION_FOLLOW_UP_VALUE_SUPPORTED = false;
-
 export function segmentWherePredicate(
   segment: PatientSegmentId,
   doctorIdParam = '$1'
@@ -43,7 +40,8 @@ export function segmentWherePredicate(
       // PKD-D4: completed in 30d + prior completed — runtime in patient-service.
       return `AND /* visit-based revisit-30d */ TRUE`;
     case 'at-risk-followup':
-      return `AND id IN (SELECT p.patient_id FROM prescriptions p WHERE p.doctor_id = ${doctorIdParam} AND p.follow_up_value IS NOT NULL AND (p.created_at + (p.follow_up_value || ' ' || COALESCE(p.follow_up_unit, 'days'))::INTERVAL) < now() AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.patient_id AND a.doctor_id = ${doctorIdParam} AND a.appointment_date > (p.created_at + (p.follow_up_value || ' ' || COALESCE(p.follow_up_unit, 'days'))::INTERVAL) AND a.status IN ('completed', 'confirmed')))`;
+      // A cancelled or missed appointment does not clear it — runtime in utils/follow-up-overdue.
+      return `AND id IN (SELECT p.patient_id FROM prescriptions p WHERE p.doctor_id = ${doctorIdParam} AND p.follow_up_value IS NOT NULL AND (p.created_at + (p.follow_up_value || ' ' || COALESCE(p.follow_up_unit, 'days'))::INTERVAL) < now() AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = p.patient_id AND a.doctor_id = ${doctorIdParam} AND a.appointment_date >= (p.created_at + (p.follow_up_value || ' ' || COALESCE(p.follow_up_unit, 'days'))::INTERVAL) AND a.status NOT IN ('cancelled', 'no_show')))`;
     case 'no-show-prone':
       return `AND (SELECT COUNT(*) FILTER (WHERE status = 'no_show') FROM (SELECT status FROM appointments WHERE patient_id = patients.id AND doctor_id = ${doctorIdParam} ORDER BY appointment_date DESC LIMIT 4) AS recent) >= 2`;
     case 'has-allergies':

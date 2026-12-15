@@ -173,12 +173,12 @@ describe("parseVisitDescription (vnb-03)", () => {
     expect(complaintParse).not.toHaveBeenCalled();
   });
 
-  it("catalog complaint is deterministic with zero AI calls", async () => {
+  it("catalog complaint is deterministic with zero AI calls, in the typed words", async () => {
     catalogSearch.mockResolvedValue(catalogFever());
     const result = await parseVisitDescription({ token: "tok", text: "fever" });
     expectNoAi();
     expect(result.subjective).toEqual([
-      { name: "Fever", patch: {}, associated: [] },
+      { name: "fever", patch: {}, associated: [] },
     ]);
     expect(result.subjectiveSource).toEqual(["deterministic"]);
   });

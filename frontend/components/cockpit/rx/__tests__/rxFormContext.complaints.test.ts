@@ -41,22 +41,90 @@ function baseState(fields = createEmptyRxFormFields()): RxFormState {
 }
 
 describe("complaint derivation", () => {
-  it("derives cc as comma-joined names in card order", () => {
-    expect(deriveCcFromComplaints([COMPLAINT_A, COMPLAINT_B])).toBe("Headache, Leg pain");
+  const card = (name: string, details: Partial<Complaint> = {}): Complaint => ({
+    ...createEmptyComplaint(),
+    name,
+    ...details,
   });
 
-  it("formats one complaint as an OLDCARTS line", () => {
+  it("derives cc as titles with their duration, in card order", () => {
+    expect(deriveCcFromComplaints([COMPLAINT_A, COMPLAINT_B])).toBe(
+      "Headache × 2 days, Leg pain",
+    );
+  });
+
+  it("formats one complaint as an OLDCARTS line, without the duration", () => {
     expect(formatComplaintHopiLine(COMPLAINT_A)).toBe(
-      "Headache — Onset: 2 days ago; Duration: 2d; How it feels: Throbbing; Severity: severe",
+      "Headache — Onset: 2 days ago; How it feels: Throbbing; Severity: Severe",
     );
   });
 
   it("derives hopi as double-newline separated complaint blocks", () => {
     expect(deriveHopiFromComplaints([COMPLAINT_A, COMPLAINT_B])).toBe(
       [
-        "Headache — Onset: 2 days ago; Duration: 2d; How it feels: Throbbing; Severity: severe",
-        "Leg pain — Site: both calves; Severity: moderate",
+        "Headache — Onset: 2 days ago; How it feels: Throbbing; Severity: Severe",
+        "Leg pain — Site: both calves; Severity: Moderate",
       ].join("\n\n"),
+    );
+  });
+
+  it("writes nothing in the history for a card the complaint line already covers", () => {
+    const fever = card("Fever", { duration: "3 days" });
+    const payload = buildRxPayload({ ...createEmptyRxFormFields(), complaints: [fever] });
+    expect(payload.cc).toBe("Fever × 3 days");
+    expect(payload.hopi).toBeNull();
+    expect(deriveHopiFromComplaints([fever, COMPLAINT_B])).toBe(
+      "Leg pain — Site: both calves; Severity: Moderate",
+    );
+  });
+
+  it("does not repeat the side, severity or temperature that the title says", () => {
+    const pain = card("Severe pain in left leg", {
+      severity: "severe",
+      laterality: "Left",
+      character: "Burning",
+    });
+    expect(deriveCcFromComplaints([pain])).toBe("Severe pain in left leg");
+    expect(deriveHopiFromComplaints([pain])).toBe(
+      "Severe pain in left leg — How it feels: Burning",
+    );
+    // Hindi words are explained for whoever reads the prescription.
+    expect(
+      deriveHopiFromComplaints([card("Baye pair me dard", { laterality: "Left" })]),
+    ).toBe("Baye pair me dard — Side / position: Left");
+  });
+
+  it("prints both when the title and the side box disagree", () => {
+    expect(
+      deriveHopiFromComplaints([card("Pain in left leg", { laterality: "Right" })]),
+    ).toBe("Pain in left leg — Side / position: Right");
+  });
+
+  it("writes severity in words", () => {
+    expect(formatComplaintHopiLine(card("Headache", { severity: "very_severe" }))).toBe(
+      "Headache — Severity: Very severe",
+    );
+  });
+
+  it("gives an associated complaint its own duration", () => {
+    const parent = card("Headache", {
+      duration: "2 days",
+      associatedComplaints: [card("Nausea", { duration: "1 day" }), card("Vomiting")],
+    });
+    expect(deriveCcFromComplaints([parent])).toBe("Headache × 2 days");
+    expect(deriveHopiFromComplaints([parent])).toBe(
+      ["Headache", "  • Associated: Nausea × 1 day", "  • Associated: Vomiting"].join("\n"),
+    );
+  });
+
+  it("leaves out an associated complaint that the title already names", () => {
+    const parent = card("Headache associated with nausea", {
+      associatedComplaints: [card("Nausea")],
+    });
+    expect(deriveHopiFromComplaints([parent])).toBe("");
+    parent.associatedComplaints![0]!.duration = "1 day";
+    expect(deriveHopiFromComplaints([parent])).toBe(
+      ["Headache associated with nausea", "  • Associated: Nausea × 1 day"].join("\n"),
     );
   });
 });
@@ -123,7 +191,7 @@ describe("rxFormReducer complaint actions", () => {
     expect(state.fields.complaints[1].name).toBe("Breathlessness");
     expect(state.fields.complaints[1].severity).toBe("moderate");
     expect(deriveCcFromComplaints(state.fields.complaints)).toBe(
-      "Headache, Breathlessness",
+      "Headache × 2 days, Breathlessness",
     );
   });
 
@@ -157,7 +225,7 @@ describe("buildRxPayload", () => {
     fields.complaints = [COMPLAINT_A, COMPLAINT_B];
     const payload = buildRxPayload(fields);
 
-    expect(payload.cc).toBe("Headache, Leg pain");
+    expect(payload.cc).toBe("Headache × 2 days, Leg pain");
     expect(payload.hopi).toBe(deriveHopiFromComplaints([COMPLAINT_A, COMPLAINT_B]));
     expect(payload.complaints).toHaveLength(2);
     expect(payload.familyHistory).toBeNull();
@@ -248,10 +316,75 @@ describe("rxFormFieldsFromPrescription round-trip", () => {
     expect(fields.hopiManualOverride).toBe(false);
 
     const payload = buildRxPayload(fields);
-    expect(payload.cc).toBe("Headache, Leg pain");
+    expect(payload.cc).toBe("Headache × 2 days, Leg pain");
     expect(payload.hopi).toBe(deriveHopiFromComplaints([COMPLAINT_A, COMPLAINT_B]));
     expect(payload.complaints).toHaveLength(2);
     expect(payload.familyHistory).toBe("Mother: Diabetes mellitus");
     expect(payload.familyHistoryStructured?.relatives?.mother?.[0]?.condition).toBe("dm");
+  });
+
+  const reopen = (saved: {
+    cc?: string | null;
+    hopi?: string | null;
+    complaints?: Complaint[];
+  }) => rxFormFieldsFromPrescription(saved as PrescriptionWithRelations);
+
+  it("keeps the doctor's own history note when a visit is reopened and saved again", () => {
+    let state = baseState({
+      ...createEmptyRxFormFields(),
+      complaints: [COMPLAINT_A, COMPLAINT_B],
+    });
+    state = rxFormReducer(state, {
+      type: "SET_FIELD",
+      key: "hopi",
+      value: "Was at a wedding last week.\n\nSister has the same.",
+    });
+    const first = buildRxPayload(state.fields);
+    const fields = reopen({ cc: first.cc, hopi: first.hopi, complaints: state.fields.complaints });
+
+    expect(fields.hopi).toBe("Was at a wedding last week.\n\nSister has the same.");
+    expect(buildRxPayload(fields).hopi).toBe(first.hopi);
+    expect(buildRxPayload(fields).cc).toBe(first.cc);
+  });
+
+  it("keeps the note when the cards add nothing to the history", () => {
+    const fever = { ...createEmptyComplaint(), name: "Fever", duration: "3 days" };
+    const fields = reopen({
+      cc: "Fever × 3 days",
+      hopi: "Fever started after the rain.",
+      complaints: [fever],
+    });
+    expect(fields.hopi).toBe("Fever started after the rain.");
+    expect(buildRxPayload(fields).hopi).toBe("Fever started after the rain.");
+  });
+
+  it("finds the note in a visit saved with the older wording", () => {
+    const older = [
+      "Headache — Onset: 2 days ago; Duration: 2d; How it feels: Throbbing; Severity: severe\n  • Associated: Nausea",
+      "Leg pain",
+    ].join("\n\n");
+    const complaints = [COMPLAINT_A, { ...COMPLAINT_B, location: "", severity: undefined }];
+    expect(reopen({ hopi: older, complaints }).hopi).toBe("");
+    expect(reopen({ hopi: older, complaints }).hopiManualOverride).toBe(false);
+
+    const fields = reopen({ hopi: `${older}\n\nLeg pain is worse on stairs.`, complaints });
+    expect(fields.hopi).toBe("Leg pain is worse on stairs.");
+    expect(buildRxPayload(fields).hopi).toBe(
+      "Headache — Onset: 2 days ago; How it feels: Throbbing; Severity: Severe\n\nLeg pain is worse on stairs.",
+    );
+  });
+
+  it("does not print a complaint after its card is deleted", () => {
+    const fields = reopen({ cc: "Headache × 2 days", complaints: [COMPLAINT_A] });
+    const state = rxFormReducer(baseState(fields), { type: "REMOVE_COMPLAINT", index: 0 });
+    expect(buildRxPayload(state.fields).cc).toBeNull();
+  });
+
+  it("keeps the typed line and history of a visit without cards", () => {
+    const fields = reopen({ cc: "Legacy CC", hopi: "Legacy HOPI narrative." });
+    expect(buildRxPayload(fields)).toMatchObject({
+      cc: "Legacy CC",
+      hopi: "Legacy HOPI narrative.",
+    });
   });
 });

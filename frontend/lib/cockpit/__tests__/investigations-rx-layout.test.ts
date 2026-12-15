@@ -116,6 +116,41 @@ describe("layoutInvestigationsForRx", () => {
     });
   });
 
+  it("keeps the picks of a panel on its own line inside a package", () => {
+    expect(
+      layoutInvestigationsForRx(
+        "Investigations (4): KFT / RFT, CBC (Hemoglobin, SGOT (AST)), (USG abdomen, urgent)",
+      ),
+    ).toEqual({
+      kind: "list",
+      items: [
+        {
+          kind: "package",
+          label: "Investigations (4)",
+          members: ["KFT / RFT", "CBC (Hemoglobin, SGOT (AST))", "USG abdomen, urgent"],
+        },
+      ],
+      note: null,
+    });
+  });
+
+  it("prints a long package as ticks wherever it sits, never as a note", () => {
+    const tests = ["CBC", "ESR", "Sr. creatinine", "Uric acid", "Blood urea", "TSH", "HbA1c", "HIV"];
+    const pack = { kind: "package", label: "ANC Package", members: tests };
+    const text = `ANC Package: ${tests.join(", ")}`;
+    expect(layoutInvestigationsForRx(text)).toEqual({ kind: "list", items: [pack], note: null });
+    expect(layoutInvestigationsForRx(`ECG; ${text}`)).toEqual({
+      kind: "list",
+      items: [{ kind: "package", label: "ECG", members: [] }, pack],
+      note: null,
+    });
+    // A real instruction still prints as one.
+    expect(layoutInvestigationsForRx(`${text}; Bring old reports, and come fasting`)).toMatchObject({
+      items: [pack],
+      note: "Bring old reports, and come fasting",
+    });
+  });
+
   it("leaves a single sentence as a paragraph", () => {
     expect(
       layoutInvestigationsForRx("CBC if headache persists beyond 2 weeks."),

@@ -22,6 +22,7 @@ import {
   rxFormFieldsFromPrescription,
   rxFormReducer,
   useRxForm,
+  type RxFormAction,
   type RxFormFields,
   type RxFormState,
   type TestResultRow,
@@ -41,7 +42,7 @@ vi.mock("@/components/cockpit/rx/objective/DeskVisitDocumentsStrip", () => ({
   DeskVisitDocumentsStrip: () => null,
 }));
 import {
-  buildObjectiveTemplateApplyActions,
+  addObjectiveTemplate,
   buildObjectiveTemplateSavePayload,
 } from "@/lib/cockpit/apply-objective-template";
 import { resolveDefaultLayout } from "@/lib/cockpit/objective-default-layout";
@@ -130,7 +131,7 @@ function baseState(fields: RxFormFields): RxFormState {
 
 function applyActions(
   start: RxFormFields,
-  actions: ReturnType<typeof buildObjectiveTemplateApplyActions>,
+  actions: RxFormAction[],
 ): RxFormFields {
   let state = baseState(start);
   for (const action of actions) {
@@ -336,22 +337,24 @@ describe("obj-24 · §1 output byte-parity (structured results are content-only)
     expect(structured.testResultsJson).toEqual([HBA1C, RBS]);
   });
 
-  it("1.1b a test_results-scope template apply matches hand-entry of the same report rows (rpt-01)", () => {
+  it("1.1b a test_results-scope template adds every report row to fill in (rpt-01, TPL-D1)", () => {
     // rpt-01: Reports templates capture all structured rows (any source).
     const handAllRows = createEmptyRxFormFields();
-    handAllRows.testResultsStructured = [HBA1C, RBS];
+    handAllRows.testResultsStructured = [
+      { ...HBA1C, value: null, interpretation: null, date: null, notes: null },
+      { ...RBS, value: null },
+    ];
 
     const template = makeTemplate(
       "test_results",
       buildObjectiveTemplateSavePayload("test_results", richStructuredFields()).objective ?? {},
     );
-    const applied = applyActions(createEmptyRxFormFields(), [
-      ...buildObjectiveTemplateApplyActions("test_results", template, createEmptyRxFormFields()),
-    ]);
-
-    expect(buildRxPayload(applied).testResults).toEqual(
-      buildRxPayload(handAllRows).testResults,
+    const applied = applyActions(
+      createEmptyRxFormFields(),
+      addObjectiveTemplate("test_results", template, createEmptyRxFormFields()).actions,
     );
+
+    expect(buildRxPayload(applied).testResults).toBeNull();
     expect(buildRxPayload(applied).testResultsJson).toEqual(
       buildRxPayload(handAllRows).testResultsJson,
     );
@@ -411,7 +414,7 @@ describe("obj-24 · §2 round-trip fixed points", () => {
     );
     const applied = applyActions(
       createEmptyRxFormFields(),
-      buildObjectiveTemplateApplyActions("point_of_care", template, createEmptyRxFormFields()),
+      addObjectiveTemplate("point_of_care", template, createEmptyRxFormFields()).actions,
     );
     const payload = buildRxPayload(applied);
     const reloaded = rxFormFieldsFromPrescription(prescriptionFromPayload(payload));

@@ -106,6 +106,7 @@ export function CockpitRxActionDock({
         onFinish={commit.finishVisit}
         onPrint={commit.printPrescription}
         onDownload={commit.downloadPrescription}
+        guidesOnPaper={commit.guidesOnPaper}
       />
       <PrescriptionPreSendCheck
         open={commit.preSendWarnings !== null}

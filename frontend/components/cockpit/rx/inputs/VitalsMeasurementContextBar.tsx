@@ -26,7 +26,7 @@ function ContextSelect<T extends string>({
       value={value ?? ""}
       onChange={(e) => onChange(e.target.value as T)}
       className={cn(
-        "mt-0 h-8 min-w-0 max-w-full rounded-md border border-border px-3 py-2 text-xs",
+        "mt-0 h-8 min-w-0 max-w-full rounded-md border border-border bg-background px-2 py-1 text-xs",
         "focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary",
         className,
       )}

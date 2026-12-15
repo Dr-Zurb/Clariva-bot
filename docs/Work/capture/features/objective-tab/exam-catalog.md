@@ -1,6 +1,6 @@
 # Objective tab catalog — exam, vitals, specialty packs (planning only)
 
-> **Status:** Parked for later. No implementation in this note — catalog + design fork only.  
+> **Status:** Idea list only. The plan is now [`speciality-pad/v1.md`](../../../Product%20plans/speciality-pad/v1.md) (13 Dec 2026), and it wins where the two differ.  
 > **Captured:** 2026-06-18  
 > **Backlog:** [`backlog.md`](backlog.md)  
 > **Related code:** `frontend/components/cockpit/rx/sections/ObjectiveSection.tsx`, `inputs/VitalsGrid.tsx`, `lib/cockpit/exam-findings.ts`, migration 103 vitals CHECK constraints

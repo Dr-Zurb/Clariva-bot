@@ -173,7 +173,7 @@ export function HeightVitalField({
 
         <div className="flex flex-wrap items-center gap-2">
           {unitSymbol === "cm" ? (
-            <div className="flex min-w-[5.5rem] flex-1 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1.5">
               <input
                 ref={cmInputRef}
                 type="text"
@@ -191,7 +191,7 @@ export function HeightVitalField({
                 placeholder={ghostCm != null ? String(ghostCm) : "—"}
                 className={cn(
                   RX_FIELD_INPUT_CLASS,
-                  "mt-0 w-full max-w-[8rem] tabular-nums"
+                  "mt-0 w-[5.5rem] shrink-0 tabular-nums"
                 )}
                 aria-label="Height in cm"
                 data-testid="height-cm-input"
@@ -201,7 +201,7 @@ export function HeightVitalField({
               </span>
             </div>
           ) : (
-            <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5">
+            <div className="flex min-w-0 flex-nowrap items-center gap-1.5">
               <input
                 type="number"
                 inputMode="numeric"

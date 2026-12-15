@@ -67,12 +67,10 @@ describe('validatePatientListQuery', () => {
     }
   });
 
-  it('throws segment_unsupported_on_current_schema for at-risk-followup', () => {
-    try {
-      validatePatientListQuery({ segment: 'at-risk-followup' });
-    } catch (e) {
-      expect((e as PatientListQueryError).name).toBe('segment_unsupported_on_current_schema');
-    }
+  it('accepts the at-risk-followup segment', () => {
+    expect(validatePatientListQuery({ segment: 'at-risk-followup' }).segment).toBe(
+      'at-risk-followup'
+    );
   });
 
   it('throws page_size_too_large when pageSize > 200', () => {

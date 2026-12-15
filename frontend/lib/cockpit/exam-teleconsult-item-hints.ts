@@ -100,6 +100,8 @@ export const GENERAL_STRUCTURED_TELECONSULT_HINTS: Readonly<Record<string, strin
     "Pitting edema grading needs direct palpation — not feasible remotely; skip unless examined in clinic.",
   lymphadenopathy:
     "Lymph node size and consistency need palpation — not feasible remotely; skip unless examined in clinic.",
+  thyroid_swelling:
+    "A large swelling may be visible on teleconsult; nodules and feel need palpation in clinic.",
 };
 
 export const GENERAL_VOLUME_TELECONSULT_SECTION_NOTE =

@@ -5,6 +5,11 @@ export function formatComplaintDisplayName(name: string): string {
   return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
 }
 
+/** Words and numbers, in any script: "Fever 102.4F" → fever, 102.4, f. */
+export function wordsIn(text: string): string[] {
+  return text.toLowerCase().match(/\d+(?:\.\d+)?|[^\s\d!-/:-@[-`{-~–—·×।]+/g) ?? [];
+}
+
 export function measureTextWidth(text: string, font: string): number {
   if (typeof document === "undefined") return text.length * 7;
   const canvas = document.createElement("canvas");

@@ -1,64 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-
-type PdfPage = {
-  getViewport(opts: { scale: number }): { width: number; height: number };
-  render(opts: {
-    canvasContext: CanvasRenderingContext2D;
-    viewport: { width: number; height: number };
-  }): { cancel: () => void; promise: Promise<void> };
-};
-
-type PdfDoc = {
-  numPages: number;
-  getPage(n: number): Promise<PdfPage>;
-  destroy(): Promise<void>;
-};
-
-type PdfjsApi = {
-  GlobalWorkerOptions: { workerSrc: string };
-  getDocument: (src: Record<string, unknown>) => { promise: Promise<PdfDoc> };
-};
-
-let openUrl: string | null = null;
-let openDoc: Promise<PdfDoc> | null = null;
-
-async function loadPdfjs(): Promise<PdfjsApi> {
-  const mod = (await import("pdfjs-dist/build/pdf")) as PdfjsApi & {
-    default?: PdfjsApi;
-  };
-  return typeof mod.getDocument === "function"
-    ? mod
-    : (mod.default as PdfjsApi);
-}
-
-function loadDocument(url: string): Promise<PdfDoc> {
-  if (openUrl === url && openDoc) return openDoc;
-  const previous = openDoc;
-  openUrl = url;
-  openDoc = (async () => {
-    const pdfjs = await loadPdfjs();
-    pdfjs.GlobalWorkerOptions.workerSrc = "/pdfjs/pdf.worker.min.js";
-    const response = await fetch(url);
-    if (!response.ok) throw new Error("fetch");
-    const data = new Uint8Array(await response.arrayBuffer());
-    return pdfjs.getDocument({
-      data,
-      standardFontDataUrl: "/pdfjs/standard_fonts/",
-    }).promise;
-  })();
-  openDoc.catch(() => {
-    if (openUrl === url) {
-      openUrl = null;
-      openDoc = null;
-    }
-  });
-  if (previous) {
-    void previous.then((doc) => doc.destroy()).catch(() => undefined);
-  }
-  return openDoc;
-}
+import { loadReportPdf } from "@/lib/cockpit/report-pdf";
 
 function isImageFile(fileType: string | null, fileUrl: string): boolean {
   const mime = (fileType ?? "").toLowerCase();
@@ -93,7 +36,7 @@ export function LabExtractPagePreview({
     setStatus("loading");
     void (async () => {
       try {
-        const doc = await loadDocument(fileUrl);
+        const doc = await loadReportPdf(fileUrl);
         if (cancelled) return;
         if (pageIndex < 0 || pageIndex >= doc.numPages) {
           setStatus("error");

@@ -26,7 +26,6 @@ import {
   updatePatientAllergy,
   updatePatientAllergySectionNotes,
 } from "@/lib/api";
-import { cn } from "@/lib/utils";
 import {
   COMMON_ALLERGEN_CATALOG,
   COMMON_ALLERGEN_QUICK_ADD,
@@ -551,7 +550,7 @@ export default function AllergiesSection({
               key={`allergies-section-notes-${sectionNotes ?? ""}`}
               placeholder="Additional allergy context not captured above"
               aria-label="Allergies section notes"
-              className={cn(RX_FIELD_INPUT_CLASS, "h-8 text-xs")}
+              className={RX_FIELD_INPUT_CLASS}
               maxLength={ALLERGIES_SECTION_NOTES_MAX}
               data-testid="allergies-section-notes"
               onChange={(e) => scheduleSectionNotesPatch(e.target.value)}

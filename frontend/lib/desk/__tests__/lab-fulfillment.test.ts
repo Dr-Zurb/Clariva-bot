@@ -4,6 +4,7 @@ import {
   deskLabLoopProgress,
   formatDeskLabLoopBadge,
   formatDeskLabOrderLabels,
+  isScanOrder,
 } from "@/lib/desk/lab-fulfillment";
 
 describe("deskLabLoopProgress", () => {
@@ -18,6 +19,47 @@ describe("deskLabLoopProgress", () => {
     expect(
       deskLabLoopProgress([{ status: "uploaded" }, { status: "not_done" }])
     ).toEqual({ total: 2, closed: 2, complete: true });
+  });
+});
+
+describe("isScanOrder", () => {
+  it("goes by the kind for catalog orders", () => {
+    expect(isScanOrder({ label: "2D Echo", kind: "imaging" })).toBe(true);
+    expect(isScanOrder({ label: "My scan panel", kind: "panel" })).toBe(false);
+    expect(isScanOrder({ label: "Ferritin", kind: "analyte" })).toBe(false);
+  });
+
+  it.each([
+    "X-ray left foot",
+    "Xray hand",
+    "X ray both wrists",
+    "USG whole abdomen",
+    "Ultrasound neck",
+    "CT",
+    "CT angio legs",
+    "HRCT thorax",
+    "MRI ankle",
+    "Anomaly scan",
+    "NT scan",
+    "Penile Doppler",
+    "Echocardiography",
+    "Mammography",
+  ])("reads typed %s as a scan", (label) => {
+    expect(isScanOrder({ label, kind: "custom" })).toBe(true);
+  });
+
+  it.each([
+    "BT CT",
+    "BT/CT",
+    "Clotting time (CT)",
+    "NT-proBNP",
+    "Urine microscopy",
+    "ICT",
+    "Direct Coombs",
+    "Blood group and Rh typing",
+    "Echinococcus IgG",
+  ])("reads typed %s as a lab test", (label) => {
+    expect(isScanOrder({ label, kind: "custom" })).toBe(false);
   });
 });
 

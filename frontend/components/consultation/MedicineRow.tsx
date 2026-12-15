@@ -78,6 +78,7 @@ import {
   resolveRouteSiteInput,
   routeCodeSupportsSite,
 } from "@/lib/medicineCodes";
+import { RX_FIELD_INPUT_CLASS } from "@/components/cockpit/rx/sections/field-styles";
 
 export interface MedicineRowValue {
   medicineName: string;
@@ -1260,7 +1261,7 @@ export default function MedicineRow({
             value={value.instructions}
             onChange={(e) => onChange(index, "instructions", e.target.value)}
             placeholder="Notes (e.g. avoid face, with plenty of water)"
-            className={`${EDITOR_INPUT_CLASS} min-w-0 flex-1`}
+            className={cn(RX_FIELD_INPUT_CLASS, "mt-0 min-w-0 flex-1")}
             maxLength={100}
             disabled={rowDisabled}
           />

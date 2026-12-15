@@ -168,6 +168,15 @@ describe("applySubjectiveCarrySeed", () => {
     expect(seeded.investigationsOrders).toBe("");
     expect(seeded.clinicalNotes).toBe("");
   });
+
+  it("carries the doctor's own history note so it is saved again", () => {
+    const seeded = applySubjectiveCarrySeed(
+      emptyContinuationFields(),
+      rx({ complaints: [{ id: "c1", name: "Fever" }], hopi: "Was at a wedding last week." }),
+    );
+    expect(seeded.hopi).toBe("Was at a wedding last week.");
+    expect(seeded.hopiManualOverride).toBe(true);
+  });
 });
 
 describe("resolveRxLock · continuation (rxl-07)", () => {

@@ -15,6 +15,19 @@ export const COCKPIT_PATIENT_ID_PARAM = "pid";
 export const COCKPIT_DATE_PARAM = "date";
 /** Opens the visit-narrative amendment context on this consult (vnt-04). */
 export const AMEND_TRANSCRIPT_PARAM = "amendTranscript";
+/**
+ * Opens Reschedule or Cancel on arrival. Such a visit must not check the
+ * patient in by itself, as opening an in-clinic visit normally does.
+ */
+export const VISIT_ACTION_PARAM = "do";
+export type VisitAction = "reschedule" | "cancel";
+
+export function readVisitAction(
+  searchParams: SearchParamsLike
+): VisitAction | null {
+  const value = searchParams?.get(VISIT_ACTION_PARAM);
+  return value === "reschedule" || value === "cancel" ? value : null;
+}
 
 export interface BackTarget {
   label: string;
@@ -98,6 +111,7 @@ export function buildCockpitAppointmentPath(
     patientId?: string | null;
     opdDate?: string | null;
     amendTranscriptSessionId?: string | null;
+    visitAction?: VisitAction | null;
   },
 ): string {
   const params = new URLSearchParams();
@@ -105,6 +119,9 @@ export function buildCockpitAppointmentPath(
   appendOriginParams(params, options);
   if (options?.amendTranscriptSessionId) {
     params.set(AMEND_TRANSCRIPT_PARAM, options.amendTranscriptSessionId);
+  }
+  if (options?.visitAction) {
+    params.set(VISIT_ACTION_PARAM, options.visitAction);
   }
   return `/dashboard/appointments/${appointmentId}?${params.toString()}`;
 }

@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildInlineDurationOptions,
-  formatDurationOptionLabel,
+  durationChoices,
+  formatDurationLabel,
   parseDuration,
   serializeDuration,
+  splitDuration,
 } from "@/lib/cockpit/complaint-duration";
 
 describe("serializeDuration", () => {
@@ -41,19 +42,71 @@ describe("parseDuration", () => {
   });
 });
 
-describe("inline duration combobox helpers", () => {
-  it("builds unit options with hours last", () => {
-    const options = buildInlineDurationOptions(4);
-    expect(options.map((o) => o.label)).toEqual([
-      "4 Days",
-      "4 Weeks",
-      "4 Months",
-      "4 Years",
-      "4 Hours",
+describe("durationChoices", () => {
+  it("offers a bare number in every unit, days first", () => {
+    expect(durationChoices("4")).toEqual([
+      "4 days",
+      "4 weeks",
+      "4 months",
+      "4 years",
+      "4 hours",
     ]);
   });
 
-  it("capitalises option labels", () => {
-    expect(formatDurationOptionLabel(10, "week")).toBe("10 Weeks");
+  it("starts with the unit that was already there", () => {
+    expect(durationChoices("4", "week").slice(0, 2)).toEqual(["4 weeks", "4 days"]);
+  });
+
+  it.each([
+    ["1", "1 day"],
+    ["2-3", "2-3 days"],
+    ["2 - 3", "2-3 days"],
+    ["1.5", "1.5 days"],
+    ["10+", "10+ days"],
+  ])("%s → %s", (typed, first) => {
+    expect(durationChoices(typed)[0]).toBe(first);
+  });
+
+  it.each([
+    ["3 w", "3 weeks"],
+    ["3w", "3 weeks"],
+    ["2 months", "2 months"],
+    ["3 din", "3 days"],
+    ["since morning", "Since morning"],
+    ["subah se", "Since morning"],
+    ["today", "Today"],
+  ])("%s is clear: %s", (typed, expected) => {
+    expect(durationChoices(typed)).toEqual([expected]);
+  });
+
+  it.each(["", "  ", "since marriage", "abc", "-"])("has nothing to offer for %j", (typed) => {
+    expect(durationChoices(typed)).toEqual([]);
+  });
+});
+
+describe("splitDuration", () => {
+  it.each([
+    ["3 days", { amount: "3", unit: "day" }],
+    ["1 week", { amount: "1", unit: "week" }],
+    ["2d", { amount: "2", unit: "day" }],
+    ["2-3 days", { amount: "2-3", unit: "day" }],
+    ["10+ years", { amount: "10+", unit: "year" }],
+    ["Since morning", null],
+    [null, null],
+  ] as const)("%j", (saved, expected) => {
+    expect(splitDuration(saved)).toEqual(expected);
+  });
+});
+
+describe("formatDurationLabel", () => {
+  it.each([
+    ["3 days", "3 Days"],
+    ["2d", "2 Days"],
+    ["2-3 weeks", "2-3 Weeks"],
+    ["Since morning", "Since morning"],
+    ["since marriage", "since marriage"],
+    ["", ""],
+  ])("%j → %j", (saved, expected) => {
+    expect(formatDurationLabel(saved)).toBe(expected);
   });
 });

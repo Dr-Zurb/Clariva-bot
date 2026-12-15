@@ -1,12 +1,16 @@
 /**
  * Apply / save objective-only Rx templates (obj-17).
  *
- * Pure form-state engine — apply dispatches reducer actions only (no server
- * chart writes, no doctor_settings layout writes). Mirrors
- * `apply-subjective-template.ts` discipline.
+ * Pure form-state engine — adding returns reducer actions only (no server
+ * chart writes, no doctor_settings layout writes). A template adds and never
+ * replaces (TPL-D1). Mirrors `apply-subjective-template.ts` discipline.
  */
 
-import type { RxFormAction, RxFormFields } from "@/components/cockpit/rx/RxFormContext";
+import {
+  examFindingsWithPlainText,
+  type RxFormAction,
+  type RxFormFields,
+} from "@/components/cockpit/rx/RxFormContext";
 import {
   hasCustomSubsectionsContent,
   sanitizeCustomSubsectionForStorage,
@@ -16,7 +20,15 @@ import {
 import { resolveExamSystem } from "@/lib/cockpit/exam-schema";
 import { normalizeExamFindingEntries } from "@/lib/cockpit/exam-finding-utils";
 import { resolvePrimaryBpForPayload } from "@/lib/cockpit/bp-readings";
-import { normalizeTestResults } from "@/lib/cockpit/test-results";
+import { createEmptyGlucoseReading, glucoseClusterHasData } from "@/lib/cockpit/glucose-readings";
+import {
+  addTemplateCustomSections,
+  addTemplateText,
+  joinTemplateAdds,
+  NOTHING_TO_ADD,
+  type TemplateAdd,
+} from "@/lib/cockpit/template-add";
+import { normalizeTestResults, testResultsToFillIn } from "@/lib/cockpit/test-results";
 import type {
   CreateRxTemplatePayload,
   DoctorRxTemplate,
@@ -72,30 +84,6 @@ function resultRowsForSource(rows: TestResultRow[], source: TestResultSource): T
 /** All structured result rows (Reports scope — rpt-01). */
 function allResultRows(rows: TestResultRow[] | undefined): TestResultRow[] {
   return normalizeTestResults(rows);
-}
-
-/**
- * Normalize a preset's result rows for apply. Ids are preserved (not re-minted)
- * so apply-vs-hand stays byte-identical through `buildRxPayload` (OBJ-D2).
- */
-function applyTemplateResultRows(rows: TestResultRow[] | undefined): TestResultRow[] {
-  return normalizeTestResults(rows);
-}
-
-/**
- * Merge applied result rows onto the form for a legacy source-scoped preset
- * (e.g. remapped `point_of_care` templates): drop that source's rows, keep the
- * other source, then append the preset rows.
- */
-function mergeResultRowsForSource(
-  fields: RxFormFields | undefined,
-  source: TestResultSource,
-  appliedRows: TestResultRow[],
-): TestResultRow[] {
-  const existingOtherSource = fields
-    ? normalizeTestResults(fields.testResultsStructured).filter((row) => row.source !== source)
-    : [];
-  return [...existingOtherSource, ...appliedRows];
 }
 
 export type PerSystemExamScope = Extract<
@@ -216,20 +204,18 @@ export function objectiveCustomBlockSectionHasContent(section: CustomSubsection)
   return (section.children ?? []).some((child) => child.title.trim() || child.body?.trim());
 }
 
+/** What an Objective or whole-visit template can add. Vitals are never part of it. */
 export function templateHasObjectiveContent(template: DoctorRxTemplate): boolean {
   const objective = templateObjective(template);
-  if (vitalsObjectiveHasContent(objective)) return true;
   if ((objective.examinationJson ?? []).length > 0) return true;
-  if (objective.testResults?.trim()) return true;
   if (normalizeTestResults(objective.testResultsJson).length > 0) return true;
   if (hasCustomSubsectionsContent(objective.customSections ?? [])) return true;
   return false;
 }
 
-export function rxFormHasObjectiveContent(fields: RxFormFields): boolean {
-  if (vitalsHasContent(fields)) return true;
+/** What an Objective or whole-visit template keeps from this visit. */
+function rxFormHasObjectiveTemplateContent(fields: RxFormFields): boolean {
   if (examFindingsHaveContent(fields.examFindings)) return true;
-  if (fields.testResults.trim()) return true;
   if (normalizeTestResults(fields.testResultsStructured).length > 0) return true;
   if (hasCustomSubsectionsContent(fields.objectiveCustomSections)) return true;
   return false;
@@ -280,7 +266,7 @@ export function objectiveScopeHasContent(
       return section != null && objectiveCustomBlockSectionHasContent(section);
     }
     case "objective_full":
-      return rxFormHasObjectiveContent(fields);
+      return rxFormHasObjectiveTemplateContent(fields);
   }
 }
 
@@ -353,11 +339,11 @@ export function buildObjectiveTemplateSavePayload(
   }
 }
 
+/** Vitals belong to this patient, so only a Vitals template keeps them. */
 export function buildFullObjectiveTemplateSavePayload(
   fields: RxFormFields,
 ): Pick<CreateRxTemplatePayload, "objective" | "medicines" | "scope"> {
   const objective: RxTemplateObjective = {
-    ...pickVitalsFromFields(fields),
     examinationJson: fields.examFindings.map(normalizeExamFindingForPayload),
     testResults: fields.testResults.trim() || null,
     testResultsJson: normalizeTestResults(fields.testResultsStructured),
@@ -375,112 +361,249 @@ export function buildFullObjectiveTemplateSavePayload(
   };
 }
 
-function buildVitalsApplyActions(objective: RxTemplateObjective): RxFormAction[] {
-  const actions: RxFormAction[] = [];
-  for (const key of VITALS_FORM_KEYS) {
-    actions.push({ type: "SET_FIELD", key, value: objective[key] ?? null });
+/** Blood pressure is one reading: never half the doctor's and half the template's. */
+const BP_FORM_KEYS: ReadonlySet<VitalsFormKey> = new Set<VitalsFormKey>([
+  "vitalsBpSystolic",
+  "vitalsBpDiastolic",
+  "vitalsBpPosture",
+  "vitalsBpLimb",
+]);
+
+/** Fills the vitals that are blank. */
+function addVitals(objective: RxTemplateObjective, fields: RxFormFields): TemplateAdd {
+  const parts: TemplateAdd[] = [];
+
+  if (objective.vitalsBpSystolic != null || objective.vitalsBpDiastolic != null) {
+    const current = resolvePrimaryBpForPayload(fields);
+    const isBlank = current.systolic == null && current.diastolic == null;
+    parts.push({
+      actions: isBlank
+        ? [
+            {
+              type: "SET_FIELD",
+              key: "vitalsBpReadings",
+              value: [
+                {
+                  systolic: objective.vitalsBpSystolic ?? null,
+                  diastolic: objective.vitalsBpDiastolic ?? null,
+                  posture: objective.vitalsBpPosture ?? null,
+                  limb: objective.vitalsBpLimb ?? null,
+                  sequenceLabel: null,
+                },
+                ...fields.vitalsBpReadings.slice(1),
+              ],
+            },
+          ]
+        : [],
+      added: isBlank ? 1 : 0,
+      skipped: isBlank ? 0 : 1,
+    });
   }
-  actions.push({
-    type: "SET_FIELD",
-    key: "vitalsBpReadings",
-    value: [
-      {
-        systolic: objective.vitalsBpSystolic ?? null,
-        diastolic: objective.vitalsBpDiastolic ?? null,
-        posture: objective.vitalsBpPosture ?? null,
-        limb: objective.vitalsBpLimb ?? null,
-        sequenceLabel: null,
-      },
-    ],
-  });
-  return actions;
+
+  for (const key of VITALS_FORM_KEYS) {
+    const value = objective[key];
+    if (BP_FORM_KEYS.has(key) || value == null) continue;
+    if (key === "vitalsGlucoseMgDl") {
+      const isBlank = !glucoseClusterHasData(fields);
+      parts.push({
+        actions: isBlank
+          ? [
+              {
+                type: "SET_FIELD",
+                key: "vitalsGlucoseReadings",
+                value: [
+                  { ...createEmptyGlucoseReading(), valueMgDl: Number(value) },
+                  ...fields.vitalsGlucoseReadings.slice(1),
+                ],
+              },
+            ]
+          : [],
+        added: isBlank ? 1 : 0,
+        skipped: isBlank ? 0 : 1,
+      });
+      continue;
+    }
+    const isBlank = fields[key] == null;
+    parts.push({
+      actions: isBlank ? [{ type: "SET_FIELD", key, value }] : [],
+      added: isBlank ? 1 : 0,
+      skipped: isBlank ? 0 : 1,
+    });
+  }
+  return joinTemplateAdds(parts);
 }
 
-function buildExamSystemApplyAction(finding: ExamSystemFinding): RxFormAction {
+/** "Abnormal" with nothing under it is a card that was only opened. */
+function isExamSystemWritten(finding: ExamSystemFinding): boolean {
+  return (
+    finding.status === "normal" ||
+    (finding.findings ?? []).length > 0 ||
+    Boolean(finding.notes?.trim())
+  );
+}
+
+/** Fills the systems that have nothing written yet. */
+function addExamFindings(
+  offered: readonly ExamSystemFinding[] | undefined,
+  fields: RxFormFields,
+): TemplateAdd {
+  const rows = (offered ?? []).map(normalizeExamFindingForPayload).filter(isExamSystemWritten);
+  const next = [...examFindingsWithPlainText(fields)];
+  let added = 0;
+  for (const row of rows) {
+    const index = next.findIndex((finding) => finding.systemId === row.systemId);
+    if (index >= 0 && isExamSystemWritten(next[index]!)) continue;
+    if (index >= 0) next[index] = row;
+    else next.push(row);
+    added += 1;
+  }
   return {
-    type: "SET_EXAM_SYSTEM",
-    systemId: finding.systemId,
-    status: finding.status,
-    findings: finding.findings ?? [],
-    notes: finding.notes ?? null,
+    actions: added > 0 ? [{ type: "SET_EXAM_FINDINGS", examFindings: next }] : [],
+    added,
+    skipped: rows.length - added,
   };
 }
 
-export function buildObjectiveTemplateApplyActions(
+/** A notes card on its own: adds the missing lines under what is written. */
+function addExamNotes(
+  offered: ExamSystemFinding | undefined,
+  systemId: string,
+  fields: RxFormFields,
+): TemplateAdd {
+  const findings = examFindingsWithPlainText(fields);
+  const current = findExamFinding(findings, systemId);
+  const { value, added, skipped } = addTemplateText(current?.notes, offered?.notes);
+  if (added === 0) return { actions: [], added, skipped };
+  const row: ExamSystemFinding = {
+    systemId,
+    status: current?.status ?? offered?.status ?? "abnormal",
+    findings: current?.findings ?? [],
+    notes: value,
+  };
+  return {
+    actions: [
+      {
+        type: "SET_EXAM_FINDINGS",
+        examFindings: [...findings.filter((finding) => finding.systemId !== systemId), row],
+      },
+    ],
+    added,
+    skipped,
+  };
+}
+
+/**
+ * Adds the tests to fill in. The same test is listed once per date. Without a
+ * date on either side there is no way to tell two apart, so the one already
+ * written stays.
+ */
+function addResults(
+  saved: TestResultRow[],
+  fields: RxFormFields,
+  date?: string | null,
+): TemplateAdd {
+  const offered = testResultsToFillIn(saved, date);
+  const current = normalizeTestResults(fields.testResultsStructured);
+  const usedIds = new Set(current.map((row) => row.id));
+  const missing = offered
+    .filter(
+      (row) =>
+        !current.some(
+          (listed) =>
+            listed.source === row.source &&
+            listed.name.toLowerCase() === row.name.toLowerCase() &&
+            (!listed.date || !row.date || listed.date === row.date),
+        ),
+    )
+    .map((row) => (usedIds.has(row.id) ? { ...row, id: crypto.randomUUID() } : row));
+  return {
+    actions:
+      missing.length > 0
+        ? [{ type: "SET_TEST_RESULTS", testResults: [...current, ...missing] }]
+        : [],
+    added: missing.length,
+    skipped: offered.length - missing.length,
+  };
+}
+
+function addCustomSections(
+  offered: CustomSubsection[] | undefined,
+  fields: RxFormFields,
+  targetId?: string,
+): TemplateAdd {
+  const { sections, added, skipped } = addTemplateCustomSections(
+    fields.objectiveCustomSections,
+    offered?.filter((section) => section?.id?.trim()).map(sanitizeCustomSubsectionForStorage),
+    targetId,
+  );
+  return {
+    actions: added > 0 ? [{ type: "SET_OBJECTIVE_CUSTOM_SECTIONS", sections }] : [],
+    added,
+    skipped,
+  };
+}
+
+/**
+ * Add an objective template to what is written (TPL-D1). `resultDate` is the day
+ * the doctor is adding results for; without it new tests have no date.
+ */
+export function addObjectiveTemplate(
   scope: FormStateObjectiveTemplateScope,
   template: DoctorRxTemplate,
-  fields?: RxFormFields,
-  options?: { sectionId?: string },
-): RxFormAction[] {
+  fields: RxFormFields,
+  options?: { sectionId?: string; resultDate?: string },
+): TemplateAdd {
   const objective = templateObjective(template);
 
   switch (scope) {
     case "vitals":
-      return buildVitalsApplyActions(objective);
+      return addVitals(objective, fields);
     case "exam_systemic":
-      return [
-        {
-          type: "SET_EXAM_FINDINGS",
-          examFindings: (objective.examinationJson ?? []).map(normalizeExamFindingForPayload),
-        },
-      ];
+      return addExamFindings(objective.examinationJson, fields);
     case "exam_general":
     case "exam_cvs":
     case "exam_resp":
     case "exam_abd":
-    case "exam_cns":
+    case "exam_cns": {
+      const systemId = PER_SYSTEM_EXAM_SCOPE_TO_SYSTEM_ID[scope];
+      return addExamFindings(
+        (objective.examinationJson ?? []).filter((row) => row.systemId === systemId),
+        fields,
+      );
+    }
     case "exam_additional_notes":
     case "objective_notes": {
       const systemId = PER_SYSTEM_EXAM_SCOPE_TO_SYSTEM_ID[scope];
-      const finding = findExamFinding(objective.examinationJson ?? [], systemId);
-      return finding ? [buildExamSystemApplyAction(finding)] : [];
-    }
-    case "test_results": {
-      // rpt-01: replace the whole structured set (Reports owns all sources).
-      return [
-        {
-          type: "SET_TEST_RESULTS",
-          testResults: applyTemplateResultRows(objective.testResultsJson),
-        },
-      ];
-    }
-    case "point_of_care": {
-      // Remap-on-read: legacy POC presets still merge only in_clinic_poc rows.
-      const source = RESULT_SCOPE_TO_SOURCE.point_of_care;
-      const applied = applyTemplateResultRows(objective.testResultsJson).filter(
-        (row) => row.source === source,
+      return addExamNotes(
+        findExamFinding(objective.examinationJson ?? [], systemId),
+        systemId,
+        fields,
       );
-      return [
-        {
-          type: "SET_TEST_RESULTS",
-          testResults: mergeResultRowsForSource(fields, source, applied),
-        },
-      ];
     }
+    case "test_results":
+      return addResults(
+        allResultRows(objective.testResultsJson),
+        fields,
+        options?.resultDate,
+      );
+    case "point_of_care":
+      return addResults(
+        resultRowsForSource(objective.testResultsJson ?? [], RESULT_SCOPE_TO_SOURCE.point_of_care),
+        fields,
+      );
     case "objective_custom_block": {
-      const sectionId = options?.sectionId;
-      if (!sectionId || !fields) return [];
-      return buildObjectiveCustomBlockTemplateApplyActions(sectionId, template, fields);
+      const section = templateObjectiveCustomBlockSection(template);
+      if (!section || !objectiveCustomBlockSectionHasContent(section)) return NOTHING_TO_ADD;
+      return addCustomSections([section], fields, options?.sectionId);
     }
-    case "objective_full": {
-      const actions: RxFormAction[] = [
-        ...buildVitalsApplyActions(objective),
-        {
-          type: "SET_EXAM_FINDINGS",
-          examFindings: (objective.examinationJson ?? []).map(normalizeExamFindingForPayload),
-        },
-        { type: "SET_FIELD", key: "testResults", value: objective.testResults?.trim() ?? "" },
-        // obj-23: whole-objective bundle replaces the structured result set too
-        // (mirrors SET_EXAM_FINDINGS' full replace). Empty preset clears the rows.
-        { type: "SET_TEST_RESULTS", testResults: applyTemplateResultRows(objective.testResultsJson) },
-      ];
-      if (fields) {
-        actions.push(
-          ...buildFullObjectiveCustomSectionsApplyActions(objective.customSections, fields),
-        );
-      }
-      return actions;
-    }
+    case "objective_full":
+      // Older templates also hold the old patient's vitals and, in
+      // `objective.testResults`, the results as text. Both stay out.
+      return joinTemplateAdds([
+        addExamFindings(objective.examinationJson, fields),
+        addResults(allResultRows(objective.testResultsJson), fields),
+        addCustomSections(objective.customSections, fields),
+      ]);
   }
 }
 
@@ -516,90 +639,6 @@ export function buildObjectiveCustomBlockTemplateSavePayload(
     medicines: [],
     objective: { customSections: [snapshot] },
   };
-}
-
-export function buildObjectiveCustomBlockTemplateApplyActions(
-  targetSectionId: string,
-  template: DoctorRxTemplate,
-  fields: RxFormFields,
-): RxFormAction[] {
-  const source = templateObjectiveCustomBlockSection(template);
-  if (!source || !objectiveCustomBlockSectionHasContent(source)) return [];
-
-  const body = source.body ?? null;
-  const children = (source.children ?? []).map((child) => ({
-    id: child.id,
-    title: child.title,
-    body: child.body ?? null,
-  }));
-
-  const targetIndex = fields.objectiveCustomSections.findIndex(
-    (section) => section.id === targetSectionId,
-  );
-  if (targetIndex >= 0) {
-    const patch: Partial<CustomSubsection> = { body, children };
-    if (source.id === targetSectionId) {
-      patch.title = source.title;
-    }
-    return [{ type: "UPDATE_OBJECTIVE_CUSTOM_SECTION", index: targetIndex, patch }];
-  }
-
-  return [
-    {
-      type: "ADD_OBJECTIVE_CUSTOM_SECTION",
-      section: {
-        id: source.id,
-        title: source.title,
-        body,
-        children,
-      },
-    },
-  ];
-}
-
-export function buildFullObjectiveCustomSectionsApplyActions(
-  templateSections: CustomSubsection[] | undefined,
-  fields: RxFormFields,
-): RxFormAction[] {
-  if (!templateSections?.length) return [];
-
-  const actions: RxFormAction[] = [];
-  let working = [...fields.objectiveCustomSections];
-
-  for (const raw of templateSections) {
-    if (!raw || typeof raw.id !== "string" || !raw.id.trim()) continue;
-    if (typeof raw.title !== "string" || !raw.title.trim()) continue;
-
-    const section = sanitizeCustomSubsectionForStorage({
-      id: raw.id,
-      title: raw.title,
-      body: raw.body ?? null,
-      children: (raw.children ?? []).map((child) => ({
-        id: child.id,
-        title: child.title ?? "",
-        body: child.body ?? null,
-      })),
-    });
-
-    const index = working.findIndex((existing) => existing.id === section.id);
-    if (index >= 0) {
-      actions.push({
-        type: "UPDATE_OBJECTIVE_CUSTOM_SECTION",
-        index,
-        patch: {
-          title: section.title,
-          body: section.body,
-          children: section.children,
-        },
-      });
-      working[index] = { ...working[index]!, ...section };
-    } else {
-      actions.push({ type: "ADD_OBJECTIVE_CUSTOM_SECTION", section });
-      working.push(section);
-    }
-  }
-
-  return actions;
 }
 
 export function templateObjectiveScopeHasContent(
@@ -702,7 +741,11 @@ function clearObjectiveCustomSectionVisitBodies(
 
 /** True when Clear all on the Objective tab should be enabled. */
 export function rxFormHasClearableObjectiveContent(fields: RxFormFields): boolean {
-  return rxFormHasObjectiveContent(fields);
+  return (
+    vitalsHasContent(fields) ||
+    Boolean(fields.testResults.trim()) ||
+    rxFormHasObjectiveTemplateContent(fields)
+  );
 }
 
 /**

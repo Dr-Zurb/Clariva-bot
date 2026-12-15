@@ -450,17 +450,18 @@ export type FollowUpQuickPick =
       value: number;
       unit: Exclude<FollowUpQuickPickUnit, "as_needed">;
     }
-  | { label: string; action: "as_needed" }
   | { label: string; action: "clear" };
 
-/** Common OPD follow-up intervals (sets structured value/unit). */
+/**
+ * Common OPD follow-up intervals (sets structured value/unit).
+ * "As needed" is not here: it is a unit chip in FollowUpPicker, just below.
+ */
 export const PLAN_FOLLOW_UP_QUICK_PICKS: readonly FollowUpQuickPick[] = [
   { label: "3 days", action: "interval", value: 3, unit: "days" },
   { label: "1 week", action: "interval", value: 1, unit: "weeks" },
   { label: "2 weeks", action: "interval", value: 2, unit: "weeks" },
   { label: "1 month", action: "interval", value: 1, unit: "months" },
   { label: "3 months", action: "interval", value: 3, unit: "months" },
-  { label: "As needed", action: "as_needed" },
   { label: "No follow-up", action: "clear" },
 ] as const;
 
@@ -470,7 +471,6 @@ export function isFollowUpQuickPickSelected(
   unit: FollowUpQuickPickUnit | null,
 ): boolean {
   if (pick.action === "clear") return value == null && unit == null;
-  if (pick.action === "as_needed") return unit === "as_needed";
   return value === pick.value && unit === pick.unit;
 }
 
@@ -481,9 +481,6 @@ export function applyFollowUpQuickPick(pick: FollowUpQuickPick): {
 } {
   if (pick.action === "clear") {
     return { followUpValue: null, followUpUnit: null, clearNotes: true };
-  }
-  if (pick.action === "as_needed") {
-    return { followUpValue: null, followUpUnit: "as_needed", clearNotes: false };
   }
   return {
     followUpValue: pick.value,

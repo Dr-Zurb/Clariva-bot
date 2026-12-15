@@ -177,7 +177,7 @@ function GlucoseInlineSelect<T extends string>({
         onChange={(e) => onChange((e.target.value || null) as T | null)}
         className={cn(
           RX_FIELD_INPUT_CLASS,
-          "mt-0 h-7 min-w-0 max-w-full flex-1 py-1 text-xs"
+          "mt-0 h-8 min-w-0 max-w-full flex-1 py-1 text-xs"
         )}
         style={{ maxWidth: "100%", width: `min(100%, ${minWidthCh}ch)` }}
         aria-label={ariaLabel}
@@ -224,7 +224,7 @@ function GlucoseOverrideSelect<T extends string>({
         }
         onChange(raw as T);
       }}
-      className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-8 w-full min-w-0 text-xs")}
+      className={cn(RX_FIELD_INPUT_CLASS, "mt-0 min-w-0")}
       aria-label={ariaLabel}
     >
       <option value="">{defaultLabel}</option>
@@ -646,7 +646,7 @@ function GlucoseReadingRow({
                 maxLength={24}
                 className={cn(
                   RX_FIELD_INPUT_CLASS,
-                  "mt-0 h-7 w-24 max-w-full py-1 text-xs placeholder:text-muted-foreground"
+                  "mt-0 h-8 w-24 max-w-full py-1 text-xs placeholder:text-muted-foreground"
                 )}
                 aria-label={
                   isPrimary

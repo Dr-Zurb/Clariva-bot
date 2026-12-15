@@ -1,30 +1,28 @@
 /**
- * Lightweight, deterministic parser for free-typed chief complaints.
+ * Reads a typed complaint into a title, a duration and the details.
  *
- * Doctors often type the whole phrase in one go — "pain in stomach in upper
- * region for 5 days burning also associated with nausea". This splits known
- * detail tokens into their fields (duration, severity, onset, character,
- * radiation, laterality) plus an associated-symptom list, and leaves the residue
- * as the complaint name. It is intentionally rule-based (no network / model) so
- * capture stays instant and predictable; anything it can't classify stays in the
- * name and the doctor can edit fields manually.
+ * The title is the doctor's own words. Only the time leaves it ("fever 3 days"
+ * → "Fever" + 3 days), because the time has its own box on the card. Everything
+ * else stays in the title AND fills the matching box: "severe pain in left
+ * knee" stays as typed, with Severity: Severe and Side: Left already chosen.
  *
- * Laterality is schema-aware: the position word ("upper", "right") is mapped onto
- * the resolved complaint's own laterality chips (Upper/Mid/Lower for axial sites,
- * Left/Right/Both for paired ones), so a value is only set when the card can show
- * it. Leading side words ("Right leg pain") stay in the name and merely pre-select
- * the chip. Connector-introduced side words before a body part ("pain in left
- * leg") and connector/region phrases ("in upper region") are stripped.
+ * No network and no model, so adding a complaint is instant. A word that does
+ * not fit a box simply stays in the title.
+ *
+ * Which boxes exist depends on what the title means (`complaint-meaning.ts` →
+ * `complaint-schema.ts`), so "upper" fills "Upper middle" on a stomach card and
+ * "Upper" on a back card, and nothing on a card without such a box.
  */
 
 import type { Complaint, ComplaintSeverity } from "@/types/prescription";
-import { serializeDuration, type DurationUnit } from "@/lib/cockpit/complaint-duration";
-import { formatComplaintDisplayName } from "@/lib/cockpit/complaint-display";
+import { ownWordsOf, readDetailWords, understandComplaint } from "@/lib/cockpit/complaint-meaning";
 import {
   CHEST_LOCATION_PARSE_ALIASES,
   CHEST_WHEN_PARSE_ALIASES,
+  chipForSide,
   FEVER_TIMING_PARSE_ALIASES,
   HEADACHE_LOCATION_PARSE_ALIASES,
+  isAbdomenLateralityChips,
   isChestPainSchema,
   isChestPainWhenField,
   isFeverComplaintTimingField,
@@ -33,11 +31,17 @@ import {
   normalizeParsedComplaintPatch,
   ONSET_PARSE_ALIASES,
   PAIN_TIMING_PARSE_ALIASES,
+  plainSide,
   resolveComplaintAttributeFields,
+  resolveComplaintNameFieldDefaults,
+  type ComplaintAttributeFieldDef,
 } from "@/lib/cockpit/complaint-schema";
-import { painScoreToSeverityBand } from "@/lib/cockpit/complaint-card-state";
+import type { NamedChoice } from "@/lib/cockpit/complaint-own-words";
+import { painScoreToSeverityBand } from "@/lib/cockpit/complaint-severity";
+import { takeComplaintDuration } from "@/lib/cockpit/complaint-time-text";
 import {
   temperatureToFeverGrade,
+  type FeverGrade,
   type TemperatureUnit,
 } from "@/lib/cockpit/fever-temperature";
 
@@ -64,38 +68,23 @@ export type ParsedComplaintPatch = Partial<
 >;
 
 export interface ParsedComplaint {
-  /** Residual complaint name after tokens are stripped. */
+  /** The typed words without the time. Never reworded. */
   name: string;
-  /** Structured fields detected in the text (only non-empty keys present). */
+  /** Boxes the typed words fill (only non-empty keys present). */
   patch: ParsedComplaintPatch;
-  /** Associated-symptom names detected ("associated with nausea, vomiting"). */
+  /** Associated symptoms typed in the line ("associated with nausea, vomiting"). */
   associated: string[];
 }
 
-const UNIT_TOKEN_TO_UNIT: Record<string, DurationUnit> = {
-  h: "hour",
-  hr: "hour",
-  hrs: "hour",
-  hour: "hour",
-  hours: "hour",
-  d: "day",
-  day: "day",
-  days: "day",
-  w: "week",
-  wk: "week",
-  wks: "week",
-  week: "week",
-  weeks: "week",
-  mo: "month",
-  mos: "month",
-  month: "month",
-  months: "month",
-  y: "year",
-  yr: "year",
-  yrs: "year",
-  year: "year",
-  years: "year",
-};
+/** What a title by itself says: the boxes it fills and the symptoms it names. */
+export interface TitleDetails {
+  patch: Readonly<ParsedComplaintPatch>;
+  associated: readonly string[];
+}
+
+// ---------------------------------------------------------------------------
+// Words → values
+// ---------------------------------------------------------------------------
 
 const SEVERITY_TOKEN_TO_VALUE: Record<string, ComplaintSeverity> = {
   // `minimal` is no longer offered in the UI — map the word to the nearest band.
@@ -111,12 +100,12 @@ const SEVERITY_TOKEN_TO_VALUE: Record<string, ComplaintSeverity> = {
   unbearable: "very_severe",
 };
 
-const ONSET_TOKEN_TO_VALUE: Record<string, string> = {
-  sudden: "Sudden",
-  abrupt: "Sudden",
-  acute: "Sudden",
-  gradual: "Gradual",
-  insidious: "Gradual",
+/** A fever card has no severity box; its grade chips say the same thing. */
+export const SEVERITY_TO_FEVER_GRADE: Record<string, FeverGrade> = {
+  mild: "mild",
+  moderate: "moderate",
+  severe: "high",
+  very_severe: "very_high",
 };
 
 const CHARACTER_TOKENS = [
@@ -136,174 +125,49 @@ const CHARACTER_TOKENS = [
   "tight",
 ] as const;
 
-/** Connector words trimmed from the residual name edges (e.g. "fever x 3 days"). */
-const EDGE_CONNECTORS = new Set([
-  "x",
-  "for",
-  "since",
-  "of",
-  "with",
-  "and",
-  "the",
-  "a",
-  "from",
-  "also",
-  "in",
-  "on",
+/** Position words other than left / right, matched onto a form's own choices. */
+const BAND_WORDS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\bupper\b/, "upper"],
+  [/\blower\b/, "lower"],
+  [/\b(?:mid|middle)\b/, "mid"],
+  [/\b(?:central|centre|center)\b/, "central"],
+];
+
+/**
+ * Where on the abdomen, as the 3×3 grid names it. Two-word places first; a
+ * single "upper" or "left" picks the most likely box.
+ */
+const ABDOMEN_PLACES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\b(?:upper|top)[\s-]+left\b/, "Upper left"],
+  [/\bleft[\s-]+(?:upper|top|hypochondri\w*)\b/, "Upper left"],
+  [/\b(?:upper|top)[\s-]+right\b/, "Upper right"],
+  [/\bright[\s-]+(?:upper|top|hypochondri\w*)\b/, "Upper right"],
+  [/\b(?:lower|bottom)[\s-]+left\b/, "Lower left"],
+  [/\bleft[\s-]+(?:lower|bottom|iliac)\b/, "Lower left"],
+  [/\b(?:lower|bottom)[\s-]+right\b/, "Lower right"],
+  [/\bright[\s-]+(?:lower|bottom|iliac)\b/, "Lower right"],
+  [/\b(?:epigastr\w*|pit of (?:the )?stomach)\b/, "Upper middle"],
+  [/\b(?:hypogastr\w*|supra\s?-?\s?pubic)\b/, "Lower middle"],
+  [/\b(?:navel|nabhi|belly[\s-]?button|(?:peri[\s-]?)?umbilic\w*)\b/, "Around navel"],
+  [/\bupper\b/, "Upper middle"],
+  [/\blower\b/, "Lower middle"],
+  [/\b(?:mid|middle|central)\b/, "Around navel"],
+  [/\bleft\b/, "Left side"],
+  [/\bright\b/, "Right side"],
+];
+
+/** Boxes filled from their own list of choices, when the title uses the same words. */
+const CHIP_AUTOFILL_KEYS = new Set<string>([
+  "timing",
+  "color",
+  "frequency",
+  "location",
+  "character",
 ]);
 
-/** Position words we map onto a complaint's laterality chips. */
-const LATERALITY_WORDS = [
-  "left",
-  "right",
-  "both",
-  "bilateral",
-  "central",
-  "centre",
-  "center",
-  "upper",
-  "lower",
-  "mid",
-  "middle",
-] as const;
-
-/** Spoken/typed variants → the canonical token used to match a chip. */
-const LATERALITY_WORD_SYNONYM: Record<string, string> = {
-  bilateral: "both",
-  centre: "central",
-  center: "central",
-  middle: "mid",
-};
-
-/** Nouns that mark a position *phrase* (and therefore detail to strip). */
-const POSITION_NOUN = "(?:regions?|parts?|areas?|sides?|aspects?|zones?|quadrants?)";
-
 /**
- * Abdomen 9-region grid (Part 2). Two tiers:
- *  - STRONG: an unambiguous quadrant phrase ("upper left", "epigastric", "around
- *    the navel", "in upper region") — set the chip AND strip it from the name.
- *  - WEAK: a bare single position word ("upper", "left") — pre-select the most
- *    likely chip but LEAVE it in the name (mirrors the leading-side-word rule).
- * Only used when the resolved schema is the abdomen grid (detected by "Around navel").
- */
-const ABDOMEN_GRID_MARKER = "around navel";
-
-const ABDOMEN_STRONG: ReadonlyArray<{ re: RegExp; chip: string }> = [
-  { re: /\b(?:upper|top)[\s-]+left\b/, chip: "Upper left" },
-  { re: /\bleft[\s-]+(?:upper|top)\b/, chip: "Upper left" },
-  { re: /\b(?:upper|top)[\s-]+right\b/, chip: "Upper right" },
-  { re: /\bright[\s-]+(?:upper|top)\b/, chip: "Upper right" },
-  { re: /\b(?:lower|bottom)[\s-]+left\b/, chip: "Lower left" },
-  { re: /\bleft[\s-]+(?:lower|bottom)\b/, chip: "Lower left" },
-  { re: /\b(?:lower|bottom)[\s-]+right\b/, chip: "Lower right" },
-  { re: /\bright[\s-]+(?:lower|bottom)\b/, chip: "Lower right" },
-  { re: /\bepigastr\w*\b/, chip: "Upper middle" },
-  { re: /\bpit of (?:the )?stomach\b/, chip: "Upper middle" },
-  { re: /\bupper\s+(?:mid|middle|central|centre|center)\b/, chip: "Upper middle" },
-  { re: /\bupper\s+(?:region|area|part|quadrant|third)\b/, chip: "Upper middle" },
-  { re: /\b(?:hypogastr\w*|suprapubic)\b/, chip: "Lower middle" },
-  { re: /\blower\s+(?:mid|middle|central|centre|center)\b/, chip: "Lower middle" },
-  { re: /\blower\s+(?:region|area|part|quadrant|third)\b/, chip: "Lower middle" },
-  {
-    re: /\b(?:around|near)\s+(?:the\s+)?(?:navel|belly[\s-]?button|umbilic\w*)\b/,
-    chip: "Around navel",
-  },
-  { re: /\bperi[\s-]?umbilical\b/, chip: "Around navel" },
-  { re: /\b(?:mid|middle)\s+(?:region|area|part|quadrant)\b/, chip: "Around navel" },
-  { re: /\bleft\s+(?:side|flank|lumbar|iliac)\b/, chip: "Left side" },
-  { re: /\bright\s+(?:side|flank|lumbar|iliac)\b/, chip: "Right side" },
-];
-
-const ABDOMEN_WEAK: ReadonlyArray<{ re: RegExp; chip: string }> = [
-  { re: /\bupper\b/, chip: "Upper middle" },
-  { re: /\blower\b/, chip: "Lower middle" },
-  { re: /\b(?:mid|middle|navel|umbilic\w*)\b/, chip: "Around navel" },
-  { re: /\bleft\b/, chip: "Left side" },
-  { re: /\bright\b/, chip: "Right side" },
-];
-
-function matchAbdomenQuadrant(
-  lower: string,
-  removed: boolean[],
-): { chip: string; start: number; end: number; strip: boolean } | null {
-  for (const { re, chip } of ABDOMEN_STRONG) {
-    const m = re.exec(lower);
-    if (m && m.index !== undefined && !removed[m.index]) {
-      let start = m.index;
-      let end = m.index + m[0].length;
-      // Absorb a leading connector ("in (the)") so "in upper region" goes whole.
-      const pre = lower.slice(0, start).match(/(?:\b(?:in|on|at|over)\b\s*)?(?:\bthe\b\s*)?$/);
-      if (pre && pre[0]) start -= pre[0].length;
-      // Absorb a trailing region noun not already inside the match.
-      const post = lower.slice(end).match(/^\s*(?:regions?|areas?|parts?|quadrants?)\b/);
-      if (post) end += post[0].length;
-      return { chip, start, end, strip: true };
-    }
-  }
-  for (const { re, chip } of ABDOMEN_WEAK) {
-    const m = re.exec(lower);
-    if (m && m.index !== undefined && !removed[m.index]) {
-      return { chip, start: m.index, end: m.index + m[0].length, strip: false };
-    }
-  }
-  return null;
-}
-
-/**
- * Map a detected position word onto one of the complaint's laterality chips.
- * Token-aware so "both" → "Both sides" (headache) and "right" → "Right".
- */
-function mapWordToLateralityChip(word: string, chips: string[]): string | null {
-  const target = LATERALITY_WORD_SYNONYM[word] ?? word;
-  for (const chip of chips) {
-    const lower = chip.toLowerCase();
-    if (lower === target) return chip;
-    if (lower.split(/\s+/).includes(target)) return chip;
-  }
-  return null;
-}
-
-/** Laterality chips for a complaint, or [] when laterality is not modelled. */
-function lateralityChipsFor(
-  name: string,
-  category?: Complaint["category"],
-): string[] {
-  const fields = resolveComplaintAttributeFields({
-    complaintName: name,
-    category: category ?? null,
-  });
-  const field = fields.find((f) => f.key === "laterality");
-  return field?.chips ?? [];
-}
-
-/**
- * Whether a parsed laterality value is valid for (i.e. shown by) a complaint's
- * schema. Used when a catalog match renames the card: laterality was derived
- * from the typed text's residue name, so re-validate against the final name +
- * category before keeping it (the catalog schema may model laterality
- * differently, or not at all).
- */
-export function isLateralityValidForComplaint(
-  name: string,
-  category: Complaint["category"] | undefined,
-  value: string | undefined,
-): boolean {
-  if (!value) return true;
-  return lateralityChipsFor(name, category).includes(value);
-}
-
-// ---------------------------------------------------------------------------
-// Schema-driven chip-field extraction (timing / colour / frequency / location).
-// Each of these fields is filled from its OWN chip vocabulary on the resolved
-// schema, so adding a new category schema automatically gets parsing for free.
-// ---------------------------------------------------------------------------
-
-/** Field keys we auto-fill from the schema's chip palette. */
-const CHIP_AUTOFILL_KEYS = new Set<string>(["timing", "color", "frequency", "location"]);
-
-/**
- * Chip values too generic / answer-style to safely auto-match from free text
- * ("no fever" must not set a "no" chip; "normal urine" must not be claimed).
+ * Choices too generic to take from free text ("no fever" must not choose "no",
+ * "normal urine" must not choose "normal").
  */
 const UNMATCHABLE_CHIP_VALUES = new Set([
   "none",
@@ -315,561 +179,467 @@ const UNMATCHABLE_CHIP_VALUES = new Set([
   "varies",
 ]);
 
-/** Clause connectors that introduce a detail phrase ("at night", "with blood"). */
-const CHIP_CLAUSE_CONNECTOR_RE = /(?:\b(?:with|at|after|before|having|of|and)\b\s*|[,;&]\s*)$/;
+/** Labels that mean the `aggravating` / `relieving` box really is that factor. */
+const AGGRAVATING_LABEL_RE = /aggravat|exacerbat|trigger|worse/i;
+const RELIEVING_LABEL_RE = /reliev/i;
 
-function chipIsMatchable(chip: string): boolean {
-  const c = chip.trim().toLowerCase();
-  if (!c) return false;
-  if (UNMATCHABLE_CHIP_VALUES.has(c)) return false;
-  // Skip pure numeric / range chips ("1–2", "3–5", ">5", "3+") — doctors don't
-  // type those literally.
-  return /[a-z]/.test(c);
+const AGGRAVATING_CUE_RE =
+  /\b(?:worse(?:ns|ned)?\s+(?:on|with|after|when|by)|aggravated\s+(?:by|on|with)|exacerbated\s+by|triggered\s+by|brought\s+on\s+by)\s+(.+?)(?=$|[,;.]|\s+(?:and|but|also|not|relieved|reliever|better|eases|eased|improves|improved|relief|settles|subsides|associated)\b)/i;
+
+/** "less on left side" says where, not what helps. */
+const RELIEVING_CUE_RE =
+  /\b(?:relieved|relief|better|eases|eased|improves|improved|settles|subsides|resolves|decreases|reduces|reduced|less)\s+(?:by|with|on|after|at(?=\s+rest\b))\s+(?!(?:left|right|both)\b)(.+?)(?=$|[,;.]|\s+(?:and|but|also|not|worse|worsens|worsened|aggravated|exacerbated|triggered|brought|associated)\b)/i;
+
+/** Said first in Hindi ("chalne par ghutne me dard"), so it must not run on to the end. */
+const ACTIVITY_CUE_RE =
+  /\bworse\s+on\s+(walking|climbing\s+(?:the\s+)?stairs|bending|sitting|standing|lying\s+down|eating|swallowing)\b/;
+
+const AFTER_FOOD_RE = /\bafter\s+(?:food|meals?|eating)\b/;
+const BEFORE_FOOD_RE = /\bbefore\s+(?:food|meals?|eating)\b/;
+
+const SEVERITY_RE =
+  /\b(?:(very|really)\s+)?(minimal|slight|mild|moderate|severe|intense|worst|excruciating|unbearable)\b/;
+
+const ASSOCIATED_RE =
+  /\b(?:also\s+)?(?:associated\s+(?:with|by)|along\s*with|a\/w)(?![a-z])\s*/i;
+/** Where a list of associated symptoms ends and other details start again. */
+const END_OF_ASSOCIATED_RE =
+  /\b(?:radiat\w*|worse\w*|aggravat\w*|reliev\w*|better|severe|moderate|mild|sudden\w*|gradual\w*)\b/i;
+
+const FEVER_TEMPERATURES: ReadonlyArray<{
+  re: RegExp;
+  unit: TemperatureUnit;
+  min: number;
+  max: number;
+}> = [
+  { re: /\b(\d{2}(?:\.\d)?)\s*(?:°\s*)?(?:c|celsius)\b/, unit: "C", min: 35, max: 43 },
+  { re: /\b(\d{2,3}(?:\.\d)?)\s*(?:°\s*)?(?:f|fahrenheit)\b/, unit: "F", min: 95, max: 110 },
+  {
+    re: /\b(?:temp(?:erature)?|fever)[\s,:]*(?:of\s+|at\s+|is\s+|max(?:imum)?\s+|upto\s+|up\s+to\s+)?(\d{2,3}(?:\.\d)?)\b/,
+    unit: "F",
+    min: 99,
+    max: 110,
+  },
+];
+
+// ---------------------------------------------------------------------------
+// Reading helpers
+// ---------------------------------------------------------------------------
+
+/**
+ * The text being read, with each used phrase blanked out so it cannot fill a
+ * second box ("radiating to left arm" must not also set Side: Left).
+ *
+ * `said` is the same text with only the words that may fill a box. Phrases are
+ * looked for there, and the words themselves are taken from `text`.
+ */
+class DetailText {
+  private readonly used: boolean[];
+  private readonly lower: string;
+
+  constructor(
+    readonly text: string,
+    said: string,
+  ) {
+    this.lower = said.toLowerCase();
+    this.used = new Array<boolean>(text.length).fill(false);
+  }
+
+  find(re: RegExp): RegExpExecArray | null {
+    const all = new RegExp(re.source, "gi");
+    for (let match = all.exec(this.lower); match; match = all.exec(this.lower)) {
+      if (!this.used[match.index]) return match;
+      all.lastIndex = match.index + 1;
+    }
+    return null;
+  }
+
+  /** Find a phrase and use it up. */
+  take(re: RegExp): RegExpExecArray | null {
+    const match = this.find(re);
+    if (match) this.use(match.index, match.index + match[0].length);
+    return match;
+  }
+
+  use(start: number, end = this.text.length): void {
+    this.used.fill(true, start, end);
+  }
+
+  /** Unused words from `start` on, tidied. */
+  restFrom(start: number): string {
+    let rest = "";
+    for (let i = start; i < this.text.length; i += 1) {
+      if (!this.used[i]) rest += this.text[i];
+    }
+    return tidyPhrase(rest);
+  }
+}
+
+function tidyPhrase(text: string): string {
+  return text
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^[,;:.\-]+|[,;:.\-]+$/g, "")
+    .trim();
 }
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Hyphen/space-tolerant, word-boundary regex for a (possibly multiword) chip. */
-function chipToRegex(chip: string): RegExp {
-  const words = chip
+/**
+ * "foul / fishy" matches either word; "pus (yellow)" matches "pus". "On
+ * swallowing" has been read as "worse on swallowing" by then, so "pain on
+ * swallowing" matches with the "worse" too.
+ */
+function chipToRegex(chip: string): RegExp | null {
+  const ways = chip
     .toLowerCase()
-    .replace(/[-–]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .split(" ")
-    .map(escapeRegExp);
-  return new RegExp(`\\b${words.join("[\\s-–]+")}\\b`);
+    .replace(/\([^)]*\)/g, " ")
+    .split("/")
+    .map((way) => way.replace(/[-–]/g, " ").trim().replace(/\s+/g, " "))
+    // Doctors don't type "1–2" or "3+" literally.
+    .filter((way) => /[a-z]/.test(way) && !UNMATCHABLE_CHIP_VALUES.has(way));
+  if (ways.length === 0) return null;
+  const body = ways
+    .map((way) =>
+      way
+        .split(" ")
+        .map((word, i) => (word === "on" && i > 0 ? "(?:worse\\s+)?on" : escapeRegExp(word)))
+        .join("[\\s-–]+"),
+    )
+    .join("|");
+  return new RegExp(`\\b(?:${body})\\b`);
 }
 
-/** Earliest non-removed match of any matchable chip (longest phrase preferred). */
-function findChipMatch(
-  lower: string,
-  removed: boolean[],
-  chips: string[],
-): { chip: string; start: number; end: number } | null {
-  const candidates = chips
-    .filter(chipIsMatchable)
-    .sort((a, b) => b.length - a.length);
-  for (const chip of candidates) {
-    const m = chipToRegex(chip).exec(lower);
-    if (m && m.index !== undefined && !removed[m.index]) {
-      return { chip, start: m.index, end: m.index + m[0].length };
-    }
+function takeChip(text: DetailText, chips: readonly string[]): string | null {
+  for (const chip of [...chips].sort((a, b) => b.length - a.length)) {
+    const re = chipToRegex(chip);
+    if (re && text.take(re)) return chip;
   }
   return null;
 }
 
-/**
- * Length of a clause connector immediately before `start` (so it can be stripped
- * with the chip), or -1 when there is no connector. Callers strip a leading
- * descriptor themselves ("night cough" → "Cough") and leave mid-name chips.
- */
-function chipConnectorPrefixLength(lower: string, start: number): number {
-  const m = CHIP_CLAUSE_CONNECTOR_RE.exec(lower.slice(0, start));
-  return m ? m[0].length : -1;
+function takeAlias<V>(
+  text: DetailText,
+  aliases: ReadonlyArray<{ re: RegExp; value: V }>,
+): V | undefined {
+  return aliases.find(({ re }) => text.take(re))?.value;
 }
 
-// ---------------------------------------------------------------------------
-// Aggravating / relieving factors — cue-gated free-text capture.
-// Only fired when the resolved schema exposes a *semantically* aggravating /
-// relieving text field (label allow-list), so the generic `aggravating` /
-// `relieving` keys aren't mis-filled on fields that merely reuse them (e.g.
-// trauma's "Tetanus / rabies cover", fever's "Chills"). Each captures the factor
-// phrase up to the next clause boundary (the other cue, "and"/"but", punctuation).
-// ---------------------------------------------------------------------------
-
-/** Labels that mean the `aggravating` key is actually an aggravating-factor field. */
-const AGGRAVATING_LABEL_RE = /aggravat|exacerbat|trigger|worse/i;
-/** Labels that mean the `relieving` key is actually a relieving-factor field. */
-const RELIEVING_LABEL_RE = /reliev/i;
-
-const AGGRAVATING_CUE_RE =
-  /\b(?:worse(?:ns|ned)?\s+(?:on|with|after|when|by)|aggravated\s+(?:by|on|with)|exacerbated\s+by|triggered\s+by|brought\s+on\s+by)\s+(.+?)(?=$|[,;.]|\s+(?:and|but|also|relieved|reliever|better|eases|eased|improves|improved|relief|settles|associated)\b)/i;
-
-const RELIEVING_CUE_RE =
-  /\b(?:relieved\s+(?:by|with|on)|better\s+(?:with|on|after)|eases\s+with|eased\s+(?:by|with)|improves\s+with|improved\s+with|relief\s+(?:with|on)|settles\s+with)\s+(.+?)(?=$|[,;.]|\s+(?:and|but|also|worse|worsens|worsened|aggravated|exacerbated|triggered|brought|associated)\b)/i;
-
-/**
- * Capture a cue-introduced factor phrase. Returns the original-case factor plus
- * the [start,end) span (cue + factor) to mask, or null when nothing usable.
- */
-function extractCuePhrase(
-  original: string,
-  lower: string,
-  removed: boolean[],
-  re: RegExp,
-): { text: string; start: number; end: number } | null {
-  const m = re.exec(lower);
-  if (!m || m.index === undefined || removed[m.index]) return null;
-  const group = m[1] ?? "";
-  if (!group.trim()) return null;
-  const groupStart = m.index + m[0].length - group.length;
-  const text = original
-    .slice(groupStart, groupStart + group.length)
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/^[,;:.\-]+|[,;:.\-]+$/g, "")
-    .trim();
-  if (!text) return null;
-  return { text, start: m.index, end: m.index + m[0].length };
+/** "standing" is the choice "standing up" on this card. */
+function asChoice(
+  factor: string | undefined,
+  { chips = [] }: ComplaintAttributeFieldDef,
+): string | undefined {
+  if (!factor) return undefined;
+  return chips.find((chip) => chip.toLowerCase().startsWith(`${factor.toLowerCase()} `)) ?? factor;
 }
 
-function buildFromMask(source: string, removed: boolean[]): string {
-  let out = "";
-  for (let i = 0; i < source.length; i += 1) {
-    out += removed[i] ? " " : source[i];
+function takeFactor(text: DetailText, cue: RegExp): string | undefined {
+  const match = text.find(cue);
+  const factor = match?.[1] ?? "";
+  if (!match || !factor.trim()) return undefined;
+  const end = match.index + match[0].length;
+  const phrase = tidyPhrase(text.text.slice(end - factor.length, end));
+  text.use(match.index, end);
+  return phrase || undefined;
+}
+
+/** The choices on this card that a phrase names. */
+function choicesOn(
+  fields: readonly ComplaintAttributeFieldDef[],
+  phrase: string,
+): NamedChoice[] {
+  const lower = phrase.toLowerCase();
+  const found: NamedChoice[] = [];
+  const look = (re: RegExp | null, box = "") => {
+    const match = re?.exec(lower);
+    if (match) found.push({ choice: match[0], box });
+  };
+  for (const { key, type, label, chips = [] } of fields) {
+    if (type !== "chips") continue;
+    if (CHIP_AUTOFILL_KEYS.has(key)) chips.forEach((chip) => look(chipToRegex(chip), label));
+    if (key !== "laterality") continue;
+    chips.forEach((chip) => look(chipToRegex(chip)));
+    if (isAbdomenLateralityChips(chips)) ABDOMEN_PLACES.forEach(([re]) => look(re));
   }
-  return out;
+  if (isChestPainSchema(fields)) CHEST_LOCATION_PARSE_ALIASES.forEach(({ re }) => look(re));
+  if (isHeadacheSchema(fields)) HEADACHE_LOCATION_PARSE_ALIASES.forEach(({ re }) => look(re));
+  return found;
 }
 
-function cleanName(masked: string): string {
-  const collapsed = masked.replace(/\s+/g, " ").trim();
-  if (!collapsed) return "";
-  const tokens = collapsed.split(" ");
-  while (tokens.length > 0 && isStrippableEdge(tokens[0]!)) tokens.shift();
-  while (tokens.length > 0 && isStrippableEdge(tokens[tokens.length - 1]!)) tokens.pop();
-  return tokens.join(" ").replace(/\s+([,;:.-])/g, "$1").trim();
+/** The choice that stands for a band word: "lower" → "Lower". */
+function chipForWord(word: string, chips: readonly string[]): string | undefined {
+  return chips.find((chip) => chip.toLowerCase().split(/\s+/).includes(word));
 }
 
-function isStrippableEdge(token: string): boolean {
-  const bare = token.replace(/[,;:.~=-]/g, "").toLowerCase();
-  if (bare === "") return true;
-  return EDGE_CONNECTORS.has(bare);
+// ---------------------------------------------------------------------------
+// One box at a time
+// ---------------------------------------------------------------------------
+
+/** "very severe" is one step above "severe". "Mild to moderate" names two, so neither is taken. */
+function readSeverity(text: DetailText): ComplaintSeverity | undefined {
+  const bands: ComplaintSeverity[] = [];
+  for (let match = text.take(SEVERITY_RE); match; match = text.take(SEVERITY_RE)) {
+    const [, very, word] = match;
+    bands.push(
+      very && /^(?:severe|intense)$/.test(word!) ? "very_severe" : SEVERITY_TOKEN_TO_VALUE[word!]!,
+    );
+  }
+  return bands.every((band) => band === bands[0]) ? bands[0] : undefined;
+}
+
+function readWhere(
+  text: DetailText,
+  title: string,
+  fields: readonly ComplaintAttributeFieldDef[],
+): string | undefined {
+  const chips = fields.find((field) => field.key === "laterality")?.chips ?? [];
+  if (chips.length === 0) return undefined;
+  if (isAbdomenLateralityChips(chips)) {
+    return ABDOMEN_PLACES.find(([re]) => text.find(re))?.[1];
+  }
+  const { side } = understandComplaint(title);
+  if (side) return chipForSide(side, chips) ?? undefined;
+  if (isChestPainSchema(fields)) {
+    const place = takeAlias(text, CHEST_LOCATION_PARSE_ALIASES);
+    if (place) return place;
+  }
+  for (const [re, word] of BAND_WORDS) {
+    const chip = text.find(re) ? chipForWord(word, chips) : undefined;
+    if (chip) return chip;
+  }
+  // "whole head" — a choice typed word for word.
+  return chips.find((chip) => chip.includes(" ") && text.find(chipToRegex(chip)!));
+}
+
+function readTiming(
+  text: DetailText,
+  fields: readonly ComplaintAttributeFieldDef[],
+): string | undefined {
+  if (isPainPatternTimingField(fields)) return takeAlias(text, PAIN_TIMING_PARSE_ALIASES);
+  if (isChestPainWhenField(fields)) return takeAlias(text, CHEST_WHEN_PARSE_ALIASES);
+  if (isFeverComplaintTimingField(fields)) return takeAlias(text, FEVER_TIMING_PARSE_ALIASES);
+  // "after food" says when, so it must not choose "food" as what was vomited.
+  const chips = fields.find((field) => field.key === "timing")?.chips ?? [];
+  if (chips.includes("after meals") && text.take(AFTER_FOOD_RE)) return "after meals";
+  if (chips.includes("before meals") && text.take(BEFORE_FOOD_RE)) return "before meals";
+  return undefined;
 }
 
 /**
- * Parse a raw complaint string into a name + structured patch. Pure + synchronous.
+ * "fever 102", "102°F", "38.5C" — only on a card with a temperature box. A
+ * temperature is never about another complaint, so the whole text is read.
  */
-export function parseComplaintText(raw: string): ParsedComplaint {
-  const original = raw.trim();
-  if (!original) return { name: "", patch: {}, associated: [] };
+function readTemperature(title: string): ParsedComplaintPatch {
+  for (const { re, unit, min, max } of FEVER_TEMPERATURES) {
+    const value = Number.parseFloat(re.exec(title.toLowerCase())?.[1] ?? "");
+    if (!Number.isFinite(value) || value < min || value > max) continue;
+    const temperature = Math.round(value * 10) / 10;
+    return {
+      temperature,
+      temperatureUnit: unit,
+      feverGrade: temperatureToFeverGrade(temperature, unit) ?? undefined,
+    };
+  }
+  return {};
+}
 
-  const lower = original.toLowerCase();
-  const removed = new Array<boolean>(original.length).fill(false);
+function readAssociated(title: string): { main: string; associated: string[] } {
+  const match = ASSOCIATED_RE.exec(title);
+  if (!match) return { main: title, associated: [] };
+  const list = title.slice(match.index + match[0].length);
+  const end = END_OF_ASSOCIATED_RE.exec(list)?.index ?? list.length;
+  const seen = new Set<string>();
+  const associated = list
+    .slice(0, end)
+    .split(/,|;|&|\+|\s(?:and|aur|और)\s/i)
+    .map(tidyPhrase)
+    .filter((name) => {
+      const key = name.toLowerCase();
+      if (!name || name.split(/\s+/).length > 5 || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  // The other symptoms are read on their own cards, not into this one's boxes.
+  return { main: `${title.slice(0, match.index)} ${list.slice(end)}`, associated };
+}
+
+function readTitle(title: string, category: Complaint["category"]): TitleDetails {
+  const fields = resolveComplaintAttributeFields({ complaintName: title, category });
+  const has = (key: string) => fields.some((field) => field.key === key);
+  const isFever = fields.some((field) => field.type === "temperature");
+  const { main, associated } = readAssociated(title);
+  const read = readDetailWords(main);
+  const own = ownWordsOf(title, read, (phrase) => choicesOn(fields, phrase));
+  const text = new DetailText(own.typed, own.said);
   const patch: ParsedComplaintPatch = {};
 
-  const mark = (start: number, end: number) => {
-    for (let i = start; i < end && i < removed.length; i += 1) removed[i] = true;
-  };
+  const severity = readSeverity(text);
+  if (severity && isFever) patch.feverGrade = SEVERITY_TO_FEVER_GRADE[severity];
+  else patch.severity = severity;
 
-  // 1) Duration — numeric + unit (also strips a leading connector like "x"/"for"/"since").
-  const durationRe = /\b(\d{1,4})\s*(h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks|mo|mos|month|months|y|yr|yrs|year|years)\b/;
-  const durMatch = durationRe.exec(lower);
-  if (durMatch && durMatch.index !== undefined) {
-    const value = Number.parseInt(durMatch[1]!, 10);
-    const unit = UNIT_TOKEN_TO_UNIT[durMatch[2]!];
-    if (unit && Number.isFinite(value) && value > 0) {
-      patch.duration = serializeDuration(value, unit);
-      let start = durMatch.index;
-      // Absorb an immediately-preceding connector token (x / for / since / ~ / =).
-      const prefix = lower.slice(0, start).match(/(\b(?:x|for|since)\b\s*|[~=]\s*)$/);
-      if (prefix) start -= prefix[0].length;
-      mark(start, durMatch.index + durMatch[0].length);
-    }
-  } else {
-    const relativeRe = /\b(today|yesterday|overnight)\b/;
-    const relMatch = relativeRe.exec(lower);
-    if (relMatch && relMatch.index !== undefined) {
-      const word = relMatch[1]!;
-      patch.duration = word.charAt(0).toUpperCase() + word.slice(1);
-      mark(relMatch.index, relMatch.index + word.length);
-    }
-  }
+  patch.onset = takeAlias(text, [
+    { re: /\b(?:sudden|abrupt|acute)\b(?:\s+onset)?/, value: "Sudden" },
+    { re: /\b(?:gradual|insidious)\b(?:\s+onset)?/, value: "Gradual" },
+    ...ONSET_PARSE_ALIASES,
+  ]);
 
-  // 2) Severity (incl. synonyms). A leading "very" promotes severe/intense to
-  //    the top band ("very severe" → very_severe).
-  const severityRe =
-    /\b(?:(very|really)\s+)?(minimal|slight|mild|moderate|severe|intense|worst|excruciating|unbearable)\b/;
-  const sevMatch = severityRe.exec(lower);
-  if (sevMatch && sevMatch.index !== undefined && !removed[sevMatch.index]) {
-    const intensifier = sevMatch[1];
-    const word = sevMatch[2]!;
-    patch.severity =
-      intensifier && (word === "severe" || word === "intense")
-        ? "very_severe"
-        : SEVERITY_TOKEN_TO_VALUE[word];
-    mark(sevMatch.index, sevMatch.index + sevMatch[0].length);
-  }
-
-  // 3) Onset (mode of onset, not duration) — also absorbs a trailing "onset" word.
-  const onsetRe = /\b(sudden|abrupt|acute|gradual|insidious)\b(?:\s+onset)?/;
-  const onsetMatch = onsetRe.exec(lower);
-  if (onsetMatch && onsetMatch.index !== undefined && !removed[onsetMatch.index]) {
-    patch.onset = ONSET_TOKEN_TO_VALUE[onsetMatch[1]!];
-    mark(onsetMatch.index, onsetMatch.index + onsetMatch[0].length);
-  }
-
-  // 4) Character.
-  for (const token of CHARACTER_TOKENS) {
-    const re = new RegExp(`\\b${token}\\b`);
-    const m = re.exec(lower);
-    if (m && m.index !== undefined && !removed[m.index]) {
-      patch.character = token;
-      mark(m.index, m.index + token.length);
-      break;
-    }
-  }
-
-  // 5) Radiation — "radiating to <target>"; target runs to the end of the
-  //    remaining (non-removed) text, so any trailing duration already stripped.
-  const radiationRe = /\bradiat(?:ing|es|ion|ed)?\b\s*(?:to|towards|into|down to|down)?\s*/;
-  const radMatch = radiationRe.exec(lower);
-  if (radMatch && radMatch.index !== undefined && !removed[radMatch.index]) {
-    const targetStart = radMatch.index + radMatch[0].length;
-    let target = "";
-    for (let i = targetStart; i < original.length; i += 1) {
-      if (!removed[i]) target += original[i];
-    }
-    target = target.replace(/\s+/g, " ").trim().replace(/^[,;:-]+|[,;:-]+$/g, "").trim();
+  // Where it spreads to runs to the end of the line. Read before the feeling
+  // words and the side, so "radiating to left arm" does not set Side: Left.
+  const feeling = CHARACTER_TOKENS.find((token) => text.take(new RegExp(`\\b${token}\\b`)));
+  const spread = text.find(/\bradiat(?:ing|es|ion|ed)?\b\s*(?:to|towards|into|down to|down)?\s*/);
+  if (spread) {
+    const target = text.restFrom(spread.index + spread[0].length);
     if (target) {
       patch.radiation = target;
-      mark(radMatch.index, original.length);
+      text.use(spread.index);
     }
   }
 
-  // 6) Associated symptoms — "(also) associated with / along with X, Y and Z".
-  //    Runs after the other detail is masked so it captures only the symptom list.
-  const associated: string[] = [];
-  const associatedRe = /\b(?:also\s+)?(?:associated\s+with|associated\s+by|along\s*with|a\/w)\b\s*/;
-  const assocMatch = associatedRe.exec(lower);
-  if (assocMatch && assocMatch.index !== undefined && !removed[assocMatch.index]) {
-    const listStart = assocMatch.index + assocMatch[0].length;
-    let rest = "";
-    for (let i = listStart; i < original.length; i += 1) {
-      if (!removed[i]) rest += original[i];
-    }
-    const names = rest
-      .split(/,|;|\band\b|&|\+/)
-      .map((s) => s.trim().replace(/^[,;:.\-]+|[,;:.\-]+$/g, "").trim())
-      .filter((s) => s.length > 0 && s.split(/\s+/).length <= 5);
-    const seen = new Set<string>();
-    for (const candidate of names) {
-      const key = candidate.toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      associated.push(candidate);
-    }
-    if (associated.length > 0) mark(assocMatch.index, original.length);
-  }
-
-  // 7) Noise: "burning in nature", "dull in character" — the qualifier word is
-  //    already captured; drop the dangling connector phrase.
-  const noiseRe = /\b(?:in|of)\s+(?:nature|character)\b/g;
-  for (let nm = noiseRe.exec(lower); nm; nm = noiseRe.exec(lower)) {
-    mark(nm.index, nm.index + nm[0].length);
-  }
-
-  // Resolve the schema once from the tentative (residue) name; reused for
-  //  laterality + chip-field auto-fill below.
-  const tentativeName = cleanName(buildFromMask(original, removed)) || original;
-  const schemaFields = resolveComplaintAttributeFields({ complaintName: tentativeName });
-
-  // 7b) Numeric pain score — "7/10", "pain 8 out of 10". Only applied when the
-  //     resolved card actually exposes a 0–10 pain scale (pain / headache).
-  if (schemaFields.some((f) => f.key === "painScore")) {
-    // Note: no "pain" prefix here — "pain" is part of the complaint name
-    // ("knee pain 7/10" must keep "Knee pain"). Only metadata words are absorbed.
-    const scoreRe = /\b(?:score\s+|scale\s+of\s+|rated\s+)?(\d{1,2})\s*(?:\/|out\s+of)\s*10\b/;
-    const scoreMatch = scoreRe.exec(lower);
-    if (scoreMatch && scoreMatch.index !== undefined && !removed[scoreMatch.index]) {
-      const n = Number.parseInt(scoreMatch[1]!, 10);
-      if (Number.isFinite(n) && n >= 0 && n <= 10) {
-        patch.painScore = n;
-        if (patch.severity === undefined) {
-          const band = painScoreToSeverityBand(n);
-          if (band) patch.severity = band;
-        }
-        mark(scoreMatch.index, scoreMatch.index + scoreMatch[0].length);
-      }
+  if (has("painScore")) {
+    const score = text.take(
+      /\b(?:score\s+|scale\s+of\s+|rated\s+)?(\d{1,2})\s*(?:\/|out\s+of)\s*10\b/,
+    );
+    const value = score ? Number.parseInt(score[1]!, 10) : Number.NaN;
+    if (value >= 0 && value <= 10) {
+      patch.painScore = value;
+      patch.severity ??= painScoreToSeverityBand(value) ?? undefined;
     }
   }
 
-  // 7c) Fever temperature — "fever 102", "102°F", "38.5C". Only when the card
-  //     exposes the linked temperature control (fever schema).
-  if (schemaFields.some((f) => f.type === "temperature")) {
-    const feverTempPatterns: Array<{
-      re: RegExp;
-      unit: TemperatureUnit;
-      min: number;
-      max: number;
-      /** Strip only the numeric token — keep "fever" in the complaint name. */
-      markNumericOnly?: boolean;
-    }> = [
-      {
-        re: /\b(\d{2}(?:\.\d)?)\s*(?:°\s*)?(?:c|celsius)\b/i,
-        unit: "C",
-        min: 35,
-        max: 43,
-      },
-      {
-        re: /\b(\d{2,3}(?:\.\d)?)\s*(?:°\s*)?(?:f|fahrenheit)\b/i,
-        unit: "F",
-        min: 95,
-        max: 110,
-      },
-      {
-        re: /\b(?:temp(?:erature)?|fever)\s*(?:of\s+|at\s+|is\s+)?(\d{2,3}(?:\.\d)?)\b/i,
-        unit: "F",
-        min: 99,
-        max: 110,
-        markNumericOnly: true,
-      },
-    ];
+  if (isFever) Object.assign(patch, readTemperature(read));
 
-    for (const { re, unit, min, max, markNumericOnly } of feverTempPatterns) {
-      const tempMatch = re.exec(lower);
-      if (!tempMatch || tempMatch.index === undefined || removed[tempMatch.index]) continue;
-      const n = Number.parseFloat(tempMatch[1]!);
-      if (!Number.isFinite(n) || n < min || n > max) continue;
-      const rounded = Math.round(n * 10) / 10;
-      patch.temperature = rounded;
-      patch.temperatureUnit = unit;
-      patch.feverGrade = temperatureToFeverGrade(rounded, unit);
-      if (markNumericOnly) {
-        const groupStart = tempMatch.index + tempMatch[0].indexOf(tempMatch[1]!);
-        let markStart = groupStart;
-        if (markStart > tempMatch.index && lower[markStart - 1] === " ") {
-          markStart -= 1;
-        }
-        mark(markStart, tempMatch.index + tempMatch[0].length);
-      } else {
-        mark(tempMatch.index, tempMatch.index + tempMatch[0].length);
-      }
-      break;
-    }
+  patch.laterality = readWhere(text, title, fields);
+  if (isHeadacheSchema(fields)) {
+    patch.location = takeAlias(text, HEADACHE_LOCATION_PARSE_ALIASES);
+  }
+  patch.timing = readTiming(text, fields);
+
+  // A form with its own list ("Content: food / water / blood") takes its own words.
+  const character = fields.find((field) => field.key === "character");
+  const isFeelingBox = /feels/i.test(character?.label ?? "");
+  if (feeling && (isFeelingBox || character?.chips?.includes(feeling))) patch.character = feeling;
+
+  for (const field of fields) {
+    const key = field.key as keyof ParsedComplaintPatch;
+    if (!CHIP_AUTOFILL_KEYS.has(key) || field.type !== "chips" || patch[key]) continue;
+    const chip = takeChip(text, field.chips ?? []);
+    if (chip) Object.assign(patch, { [key]: chip });
   }
 
-  // 8) Laterality / position — schema-aware. (a) strip connector/region phrases
-  //    like "in upper region", (b) strip a connector-introduced side word
-  //    before a body part ("pain in left leg" → "Pain in leg"), (c) pre-select
-  //    from a bare side word ("Right leg pain") without stripping it.
-  const lateralityChipsAll = schemaFields.find((f) => f.key === "laterality")?.chips ?? [];
-  const isAbdomenGrid = lateralityChipsAll.some((c) => c.toLowerCase() === ABDOMEN_GRID_MARKER);
-  if (isAbdomenGrid) {
-    // Abdomen 9-region grid — single-word chips can't be matched generically
-    // (a bare "upper" maps to 3 chips), so use the dedicated quadrant matcher.
-    const abdo = matchAbdomenQuadrant(lower, removed);
-    if (abdo) {
-      patch.laterality = abdo.chip;
-      if (abdo.strip) mark(abdo.start, abdo.end);
-    }
-  } else {
-    const hasPositionWord = new RegExp(`\\b(${LATERALITY_WORDS.join("|")})\\b`).test(lower);
-    const lateralityChips = hasPositionWord ? lateralityChipsAll : [];
-    if (lateralityChips.length > 0) {
-      const stripRe = new RegExp(
-        `\\b(?:in|on|over|at|to)?\\s*(?:the\\s+)?(${LATERALITY_WORDS.join("|")})\\s+${POSITION_NOUN}\\b`,
-      );
-      const stripMatch = stripRe.exec(lower);
-      if (stripMatch && stripMatch.index !== undefined && !removed[stripMatch.index]) {
-        const chip = mapWordToLateralityChip(stripMatch[1]!, lateralityChips);
-        if (chip) {
-          patch.laterality = chip;
-          mark(stripMatch.index, stripMatch.index + stripMatch[0].length);
-        }
-      }
-
-      // Connector + side word + body part — strip only the side word so
-      // "pain in left leg" becomes "Pain in leg". Must run after the region
-      // phrase so "in upper region" is not reduced to "in region".
-      if (!patch.laterality) {
-        const connectorSideRe = new RegExp(
-          `\\b(?:in|on|over|at|to)\\s+(?:the\\s+)?(${LATERALITY_WORDS.join("|")})(?=\\s+[a-z])`,
-        );
-        const sideMatch = connectorSideRe.exec(lower);
-        if (sideMatch && sideMatch.index !== undefined) {
-          const word = sideMatch[1]!;
-          const wordStart = sideMatch.index + sideMatch[0].length - word.length;
-          if (!removed[wordStart]) {
-            const chip = mapWordToLateralityChip(word, lateralityChips);
-            if (chip) {
-              patch.laterality = chip;
-              mark(wordStart, wordStart + word.length);
-            }
-          }
-        }
-      }
-
-      if (!patch.laterality) {
-        const bareRe = new RegExp(`\\b(${LATERALITY_WORDS.join("|")})\\b`);
-        const bareMatch = bareRe.exec(lower);
-        if (bareMatch && bareMatch.index !== undefined && !removed[bareMatch.index]) {
-          const chip = mapWordToLateralityChip(bareMatch[1]!, lateralityChips);
-          if (chip) patch.laterality = chip;
-        }
-      }
-    }
+  const factorBox = (key: "aggravating" | "relieving", label: RegExp) =>
+    fields.find(
+      (field) =>
+        field.key === key &&
+        (field.type === "text" || field.type === "chips") &&
+        label.test(field.label),
+    );
+  const reasons = new DetailText(own.typed, own.notDenied);
+  const worse = factorBox("aggravating", AGGRAVATING_LABEL_RE);
+  if (worse) {
+    patch.aggravating = asChoice(
+      reasons.take(ACTIVITY_CUE_RE)?.[1] ?? takeFactor(reasons, AGGRAVATING_CUE_RE),
+      worse,
+    );
+  }
+  const better = factorBox("relieving", RELIEVING_LABEL_RE);
+  if (better) patch.relieving = asChoice(takeFactor(reasons, RELIEVING_CUE_RE), better);
+  if (!patch.aggravating && !patch.timing && has("painScore")) {
+    patch.aggravating = text.take(AFTER_FOOD_RE)?.[0];
   }
 
-  // 8a) Onset — patient-language chips plus legacy medical aliases.
-  if (schemaFields.some((f) => f.key === "onset") && !patch.onset) {
-    for (const { re, value } of ONSET_PARSE_ALIASES) {
-      const m = re.exec(lower);
-      if (m && m.index !== undefined && !removed[m.index]) {
-        patch.onset = value;
-        const connLen = chipConnectorPrefixLength(lower, m.index);
-        if (connLen >= 0) {
-          mark(m.index - connLen, m.index + m[0].length);
-        }
-        break;
-      }
+  // "rash over both forearms" — "over" always says where.
+  if (!patch.location && fields.some((f) => f.key === "location" && f.type === "text")) {
+    const over = text.find(/\bover\s+(?:the\s+)?/);
+    const rest = over ? text.restFrom(over.index + over[0].length) : "";
+    // "all over body at night" — the time is not part of the place.
+    const site = rest.split(/\s+(?:at|since|when|while|after|before|for|on)\s/i)[0]!;
+    if (site && site.split(/\s+/).length <= 5) patch.location = site;
+  }
+
+  // What the name itself means ("sukhi khansi" → Type: dry).
+  const said = {
+    ...resolveComplaintNameFieldDefaults(title),
+    ...onlyFilled(normalizeParsedComplaintPatch(onlyFilled(patch), fields)),
+  } as ParsedComplaintPatch;
+  for (const key of Object.keys(said) as Array<keyof ParsedComplaintPatch>) {
+    // A value without a box could never be seen or corrected.
+    if (!has(key) && !(isFever && key.startsWith("temperature")) && key !== "feverGrade") {
+      delete said[key];
     }
   }
+  return { patch: said, associated };
+}
 
-  // 8b) Headache region — anatomical aliases → patient-language chips.
-  if (isHeadacheSchema(schemaFields) && !patch.location) {
-    for (const { re, value } of HEADACHE_LOCATION_PARSE_ALIASES) {
-      const m = re.exec(lower);
-      if (m && m.index !== undefined && !removed[m.index]) {
-        patch.location = value;
-        const connLen = chipConnectorPrefixLength(lower, m.index);
-        if (connLen >= 0) {
-          mark(m.index - connLen, m.index + m[0].length);
-        }
-        break;
-      }
-    }
-  }
-
-  // 8b2) Chest pain location — anatomical aliases → patient-language chips.
-  if (isChestPainSchema(schemaFields) && !patch.laterality) {
-    for (const { re, value } of CHEST_LOCATION_PARSE_ALIASES) {
-      const m = re.exec(lower);
-      if (m && m.index !== undefined && !removed[m.index]) {
-        patch.laterality = value;
-        const connLen = chipConnectorPrefixLength(lower, m.index);
-        if (connLen >= 0) {
-          mark(m.index - connLen, m.index + m[0].length);
-        }
-        break;
-      }
-    }
-  }
-
-  // 8c) Pain / headache pattern — patient-language chips plus legacy aliases.
-  if (isPainPatternTimingField(schemaFields) && !patch.timing) {
-    for (const { re, value } of PAIN_TIMING_PARSE_ALIASES) {
-      const m = re.exec(lower);
-      if (m && m.index !== undefined && !removed[m.index]) {
-        patch.timing = value;
-        const connLen = chipConnectorPrefixLength(lower, m.index);
-        if (connLen >= 0) {
-          mark(m.index - connLen, m.index + m[0].length);
-        }
-        break;
-      }
-    }
-  }
-
-  // 8c2) Chest pain when — exertional / rest / positional chips.
-  if (isChestPainWhenField(schemaFields) && !patch.timing) {
-    for (const { re, value } of CHEST_WHEN_PARSE_ALIASES) {
-      const m = re.exec(lower);
-      if (m && m.index !== undefined && !removed[m.index]) {
-        patch.timing = value;
-        const connLen = chipConnectorPrefixLength(lower, m.index);
-        if (connLen >= 0) {
-          mark(m.index - connLen, m.index + m[0].length);
-        }
-        break;
-      }
-    }
-  }
-
-  // 8d) Fever pattern — patient-language chips plus legacy medical aliases
-  //     ("intermittent", "continuous") so free-typed capture still pre-fills.
-  if (isFeverComplaintTimingField(schemaFields) && !patch.timing) {
-    for (const { re, value } of FEVER_TIMING_PARSE_ALIASES) {
-      const m = re.exec(lower);
-      if (m && m.index !== undefined && !removed[m.index]) {
-        patch.timing = value;
-        const connLen = chipConnectorPrefixLength(lower, m.index);
-        if (connLen >= 0) {
-          mark(m.index - connLen, m.index + m[0].length);
-        }
-        break;
-      }
-    }
-  }
-
-  // 9) Schema-driven chip fields — timing / colour / frequency / chip-location.
-  //    Matched against each field's own chip vocabulary. Stripped when
-  //    connector-introduced ("at night") or a leading descriptor ("night cough");
-  //    a mid-name chip stays in the name and only pre-selects.
-  for (const field of schemaFields) {
-    if (!CHIP_AUTOFILL_KEYS.has(field.key)) continue;
-    if (field.type !== "chips") continue;
-    if ((patch as Record<string, unknown>)[field.key]) continue;
-    const match = findChipMatch(lower, removed, field.chips ?? []);
-    if (!match) continue;
-    (patch as Record<string, string>)[field.key] = match.chip;
-    const connLen = chipConnectorPrefixLength(lower, match.start);
-    if (connLen >= 0) mark(match.start - connLen, match.end);
-    else if (match.start === 0) mark(match.start, match.end);
-  }
-
-  // 10) Aggravating / relieving — cue-gated, only for schemas whose aggravating /
-  //     relieving text field is semantically that (label allow-list).
-  const aggravatingField = schemaFields.find(
-    (f) =>
-      f.key === "aggravating" &&
-      (f.type === "text" || f.type === "chips") &&
-      AGGRAVATING_LABEL_RE.test(f.label),
+function onlyFilled(patch: ParsedComplaintPatch): ParsedComplaintPatch {
+  return Object.fromEntries(
+    Object.entries(patch).filter(
+      ([, value]) => value != null && !(typeof value === "string" && value.trim() === ""),
+    ),
   );
-  if (aggravatingField && !patch.aggravating) {
-    const r = extractCuePhrase(original, lower, removed, AGGRAVATING_CUE_RE);
-    if (r) {
-      patch.aggravating = r.text;
-      mark(r.start, r.end);
-    }
+}
+
+// ---------------------------------------------------------------------------
+// Public
+// ---------------------------------------------------------------------------
+
+/** Asked on every keystroke and every redraw, so recent answers are kept. */
+const REMEMBERED_MAX = 200;
+const remembered = new Map<string, TitleDetails>();
+
+/** The details a title gives by itself. Same title, same answer. */
+export function readTitleDetails(
+  title: string | null | undefined,
+  category?: Complaint["category"],
+): TitleDetails {
+  const words = (title ?? "").trim();
+  if (!words) return { patch: {}, associated: [] };
+  const key = `${category ?? ""}|${words}`;
+  const known = remembered.get(key);
+  if (known) return known;
+  const details = readTitle(words, category ?? null);
+  if (remembered.size >= REMEMBERED_MAX) {
+    const oldest = remembered.keys().next().value;
+    if (oldest !== undefined) remembered.delete(oldest);
   }
-  const relievingField = schemaFields.find(
-    (f) =>
-      f.key === "relieving" &&
-      (f.type === "text" || f.type === "chips") &&
-      RELIEVING_LABEL_RE.test(f.label),
+  remembered.set(key, details);
+  return details;
+}
+
+/** Parse a raw complaint line into title, boxes and associated symptoms. */
+export function parseComplaintText(raw: string): ParsedComplaint {
+  const typed = raw.trim();
+  if (!typed) return { name: "", patch: {}, associated: [] };
+  const { title, duration } = takeComplaintDuration(typed);
+  const details = readTitleDetails(title);
+  return {
+    name: title,
+    patch: duration ? { ...details.patch, duration } : { ...details.patch },
+    associated: [...details.associated],
+  };
+}
+
+/**
+ * A side or position the way this complaint's card shows it ("left" → "Left
+ * side" on a chest card), or undefined when the card has no such choice.
+ */
+export function lateralityForComplaint(
+  name: string,
+  category: Complaint["category"] | undefined,
+  value: string | null | undefined,
+): string | undefined {
+  const typed = value?.trim().toLowerCase();
+  if (!typed) return undefined;
+  const chips = resolveComplaintAttributeFields({
+    complaintName: name,
+    category,
+    laterality: typed,
+  }).find(({ key }) => key === "laterality")?.chips;
+  const side = plainSide(typed);
+  return (
+    chips?.find((chip) => chip.toLowerCase() === typed) ??
+    (side ? (chipForSide(side, chips) ?? undefined) : undefined)
   );
-  if (relievingField && !patch.relieving) {
-    const r = extractCuePhrase(original, lower, removed, RELIEVING_CUE_RE);
-    if (r) {
-      patch.relieving = r.text;
-      mark(r.start, r.end);
-    }
-  }
-
-  // 11) Free-text location — "over <site>" (clearly locational), for schemas with
-  //     a text location field. Captured to the end of the remaining text.
-  const textLocationField = schemaFields.find(
-    (f) => f.key === "location" && f.type === "text",
-  );
-  if (textLocationField && !patch.location) {
-    const overMatch = /\bover\s+(?:the\s+)?/.exec(lower);
-    if (overMatch && overMatch.index !== undefined && !removed[overMatch.index]) {
-      let site = "";
-      for (let i = overMatch.index + overMatch[0].length; i < original.length; i += 1) {
-        if (!removed[i]) site += original[i];
-      }
-      site = site.replace(/\s+/g, " ").trim().replace(/^[,;:.\-]+|[,;:.\-]+$/g, "").trim();
-      if (site && site.split(/\s+/).length <= 5) {
-        patch.location = site;
-        mark(overMatch.index, original.length);
-      }
-    }
-  }
-
-  const name = cleanName(buildFromMask(original, removed)) || original;
-
-  // Drop any keys that ended up empty.
-  for (const key of Object.keys(patch) as Array<keyof ParsedComplaintPatch>) {
-    const v = patch[key];
-    if (v === undefined || v === null || (typeof v === "string" && v.trim() === "")) {
-      delete patch[key];
-    }
-  }
-
-  Object.assign(patch, normalizeParsedComplaintPatch(patch, schemaFields));
-
-  return { name: formatComplaintDisplayName(name), patch, associated };
 }

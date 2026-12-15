@@ -51,6 +51,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseAdminClient } from '../config/database';
+import { fetchAllPages, idChunks, mapLimited } from '../utils/bulk-reads';
 import { handleSupabaseError } from '../utils/db-helpers';
 import { logDataAccess } from '../utils/audit-logger';
 import { InternalError, NotFoundError } from '../utils/errors';
@@ -63,13 +64,18 @@ import {
 } from './patient-chart-service';
 import { listPrescriptionsByPatient } from './prescription-service';
 import { listAppointmentsForPatient } from './appointment-service';
-import { findPatientByIdWithAdmin } from './patient-service';
+import { filterListedPatientIds, findPatientByIdWithAdmin } from './patient-service';
 import {
   INCOMPLETE_CONSULT_LOOKBACK_DAYS,
   consultationSessionStarted,
   isIncompleteConsult,
 } from '../utils/incomplete-consult';
 import { classifyVisitSegment } from '../utils/visit-segment';
+import {
+  followUpUnitToDays,
+  overdueFollowUps,
+  type FollowUpPlanRow,
+} from '../utils/follow-up-overdue';
 import type {
   PatientAllergy,
   PatientChronicCondition,
@@ -278,21 +284,6 @@ function clampString(value: string, max: number): string {
 function daysBetween(later: Date, earlier: Date): number {
   const ms = later.getTime() - earlier.getTime();
   return Math.round(ms / (24 * 60 * 60 * 1000));
-}
-
-function followUpUnitToDays(unit: string | null, value: number | null): number | null {
-  if (value == null || value < 0) return null;
-  switch (unit) {
-    case 'days':
-      return value;
-    case 'weeks':
-      return value * 7;
-    case 'months':
-      return value * 30;
-    case 'as_needed':
-    default:
-      return null;
-  }
 }
 
 function formatDateYmd(value: Date): string {
@@ -1225,8 +1216,9 @@ export interface PatientsKpisResult {
 /**
  * Compute (or return cached) KPI counts for the authenticated doctor.
  *
- * Five counts, each derived from the same predicate set as the equivalent
- * segment SQL in `patient-list-segment-sql.ts`. `delta_7d` is inflow only
+ * Each count uses the same rule as its list filter and leaves out the same
+ * patients (archived, merged, unregistered), so a tile shows the number of rows
+ * that clicking it lists. `delta_7d` is inflow only
  * (Phase 1 limit — no historical snapshot to compute "patients who left a
  * segment").
  */
@@ -1247,62 +1239,65 @@ export async function computePatientsKpis(
     now - INCOMPLETE_CONSULT_LOOKBACK_DAYS * 24 * 60 * 60 * 1000
   ).toISOString();
 
-  const [
-    { data: aptRows, error: aptErr },
-    { data: rxRows, error: rxErr },
-    { data: sessionRows, error: sessErr },
-  ] = await Promise.all([
-    admin
-      .from('appointments')
-      .select('patient_id, appointment_date, status')
-      .eq('doctor_id', userId)
-      .not('patient_id', 'is', null),
-    admin
-      .from('prescriptions')
-      .select('patient_id, created_at, follow_up_value, follow_up_unit')
-      .eq('doctor_id', userId)
-      .not('follow_up_value', 'is', null),
-    admin
-      .from('consultation_sessions')
-      .select(
-        'patient_id, appointment_id, status, actual_started_at, doctor_joined_at, patient_joined_at, scheduled_start_at'
-      )
-      .eq('doctor_id', userId)
-      .gte('scheduled_start_at', lookbackIso)
-      .not('patient_id', 'is', null),
-  ]);
-  if (aptErr) handleSupabaseError(aptErr, correlationId);
-  if (rxErr) handleSupabaseError(rxErr, correlationId);
-  if (sessErr) handleSupabaseError(sessErr, correlationId);
-
   type AptRow = { patient_id: string; appointment_date: string; status: string };
-  const aptStatusById = new Map<string, string>();
-  // appointments query lacks id — rebuild incomplete via session.appointment_id join.
-  // Fetch appointment id+status for started sessions only (second small query).
-  const startedSessions = (
-    (sessionRows ?? []) as Array<{
-      patient_id: string;
-      appointment_id: string;
-      status: string;
-      actual_started_at: string | null;
-      doctor_joined_at: string | null;
-      patient_joined_at: string | null;
-      scheduled_start_at: string | null;
-    }>
-  ).filter((s) => consultationSessionStarted(s));
+  type SessionRow = {
+    patient_id: string;
+    appointment_id: string;
+    status: string;
+    actual_started_at: string | null;
+    doctor_joined_at: string | null;
+    patient_joined_at: string | null;
+    scheduled_start_at: string | null;
+  };
+  const [aptRows, rxRows, sessionRows] = await Promise.all([
+    fetchAllPages<AptRow>(
+      (from, to, count) =>
+        admin
+          .from('appointments')
+          .select('patient_id, appointment_date, status', count)
+          .eq('doctor_id', userId)
+          .not('patient_id', 'is', null)
+          .order('id', { ascending: true })
+          .range(from, to),
+      correlationId
+    ),
+    fetchAllPages<FollowUpPlanRow>(
+      (from, to, count) =>
+        admin
+          .from('prescriptions')
+          .select('patient_id, created_at, follow_up_value, follow_up_unit', count)
+          .eq('doctor_id', userId)
+          .not('follow_up_value', 'is', null)
+          .order('id', { ascending: true })
+          .range(from, to),
+      correlationId
+    ),
+    fetchAllPages<SessionRow>(
+      (from, to, count) =>
+        admin
+          .from('consultation_sessions')
+          .select(
+            'patient_id, appointment_id, status, actual_started_at, doctor_joined_at, patient_joined_at, scheduled_start_at',
+            count
+          )
+          .eq('doctor_id', userId)
+          .gte('scheduled_start_at', lookbackIso)
+          .not('patient_id', 'is', null)
+          .order('id', { ascending: true })
+          .range(from, to),
+      correlationId
+    ),
+  ]);
 
+  // Appointment status for started sessions only (second small query).
+  const startedSessions = sessionRows.filter((s) => consultationSessionStarted(s));
   const startedAptIds = [...new Set(startedSessions.map((s) => s.appointment_id))];
-  if (startedAptIds.length > 0) {
-    const { data: startedApts, error: startedAptErr } = await admin
-      .from('appointments')
-      .select('id, status')
-      .in('id', startedAptIds);
-    if (startedAptErr) handleSupabaseError(startedAptErr, correlationId);
-    for (const row of startedApts ?? []) {
-      const r = row as { id: string; status: string };
-      aptStatusById.set(r.id, r.status);
-    }
-  }
+  const startedApts = await mapLimited(idChunks(startedAptIds), async (chunk) => {
+    const { data, error } = await admin.from('appointments').select('id, status').in('id', chunk);
+    if (error) handleSupabaseError(error, correlationId);
+    return (data ?? []) as Array<{ id: string; status: string }>;
+  });
+  const aptStatusById = new Map(startedApts.flat().map((r) => [r.id, r.status]));
 
   const incompletePatients = new Set<string>();
   const incompletePatients7d = new Set<string>();
@@ -1325,8 +1320,7 @@ export async function computePatientsKpis(
   // new_30d / revisits_30d — completed visits only (PKD-D3 / PKD-D4).
   // ----------------------------------------------------------------------
   const completedByPatient = new Map<string, number[]>();
-  for (const row of aptRows ?? []) {
-    const r = row as AptRow;
+  for (const r of aptRows) {
     if (r.status !== 'completed') continue;
     const ts = new Date(r.appointment_date).getTime();
     if (Number.isNaN(ts)) continue;
@@ -1334,69 +1328,55 @@ export async function computePatientsKpis(
     list.push(ts);
     completedByPatient.set(r.patient_id, list);
   }
-  let new30d = 0;
-  let new7d = 0;
-  let revisits30d = 0;
-  let revisits7d = 0;
+  const newPatients = new Set<string>();
+  const newPatients7d = new Set<string>();
+  const revisitPatients = new Set<string>();
+  const revisitPatients7d = new Set<string>();
   const window7dMs = 7 * 24 * 60 * 60 * 1000;
-  for (const times of completedByPatient.values()) {
+  for (const [patientId, times] of completedByPatient) {
     const kind = classifyVisitSegment(times, now);
     if (kind === 'new-30d') {
-      new30d += 1;
-      if (classifyVisitSegment(times, now, window7dMs) === 'new-30d') new7d += 1;
+      newPatients.add(patientId);
+      if (classifyVisitSegment(times, now, window7dMs) === 'new-30d') newPatients7d.add(patientId);
     } else if (kind === 'revisit-30d') {
-      revisits30d += 1;
+      revisitPatients.add(patientId);
       const inLast7 = times.some((t) => t >= now - window7dMs && t <= now);
-      if (inLast7) revisits7d += 1;
+      if (inLast7) revisitPatients7d.add(patientId);
     }
   }
 
   // ----------------------------------------------------------------------
   // followup_overdue: same predicate as the `at-risk-followup` segment.
   // ----------------------------------------------------------------------
-  const followupOverduePatients = new Set<string>();
-  const followupOverduePatients7d = new Set<string>();
-  for (const row of (rxRows ?? []) as Array<{
-    patient_id: string | null;
-    created_at: string;
-    follow_up_value: number | null;
-    follow_up_unit: string | null;
-  }>) {
-    if (!row.patient_id) continue;
-    const days = followUpUnitToDays(row.follow_up_unit, row.follow_up_value);
-    if (days == null || days <= 0) continue;
-    const prescribedAt = new Date(row.created_at);
-    if (Number.isNaN(prescribedAt.getTime())) continue;
-    const followUpDate = new Date(prescribedAt.getTime() + days * 24 * 60 * 60 * 1000);
-    if (followUpDate.getTime() >= now) continue;
-    let hasLater = false;
-    for (const apt of aptRows ?? []) {
-      const a = apt as { patient_id: string; appointment_date: string };
-      if (a.patient_id !== row.patient_id) continue;
-      const aptTs = new Date(a.appointment_date).getTime();
-      if (aptTs >= followUpDate.getTime()) {
-        hasLater = true;
-        break;
-      }
-    }
-    if (hasLater) continue;
-    followupOverduePatients.add(row.patient_id);
-    if (followUpDate.getTime() >= now7dAgo.getTime()) {
-      followupOverduePatients7d.add(row.patient_id);
-    }
-  }
+  const overdue = overdueFollowUps(rxRows, aptRows, now);
+  const overdue7d = [...overdue]
+    .filter(([, dueMs]) => dueMs >= now7dAgo.getTime())
+    .map(([patientId]) => patientId);
+
+  const counted = new Set([
+    ...incompletePatients,
+    ...newPatients,
+    ...overdue.keys(),
+    ...revisitPatients,
+  ]);
+  const listed = await filterListedPatientIds(admin, userId, [...counted], correlationId);
+  const countListed = (ids: Iterable<string>): number =>
+    [...ids].filter((id) => listed.has(id)).length;
 
   const result: PatientsKpis = {
     incomplete_consults: {
-      count: incompletePatients.size,
-      delta_7d: incompletePatients7d.size,
+      count: countListed(incompletePatients),
+      delta_7d: countListed(incompletePatients7d),
     },
-    new_30d: { count: new30d, delta_7d: new7d },
+    new_30d: { count: countListed(newPatients), delta_7d: countListed(newPatients7d) },
     followup_overdue: {
-      count: followupOverduePatients.size,
-      delta_7d: followupOverduePatients7d.size,
+      count: countListed(overdue.keys()),
+      delta_7d: countListed(overdue7d),
     },
-    revisits_30d: { count: revisits30d, delta_7d: revisits7d },
+    revisits_30d: {
+      count: countListed(revisitPatients),
+      delta_7d: countListed(revisitPatients7d),
+    },
     cache_ttl_seconds: KPI_CACHE_TTL_SECONDS,
   };
 

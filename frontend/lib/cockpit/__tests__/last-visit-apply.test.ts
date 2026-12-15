@@ -109,6 +109,17 @@ describe("last-visit-apply", () => {
     ).toBe(false);
   });
 
+  it("knows a complaint in other words, but not the other side", () => {
+    const today = [{ id: "a", name: "Pain in left leg" }];
+    expect(complaintAlreadyOnNote(today, { id: "b", name: "Left leg pain" })).toBe(true);
+    expect(
+      complaintAlreadyOnNote(today, { id: "b", name: "Leg pain", laterality: "Left" })
+    ).toBe(true);
+    expect(
+      complaintAlreadyOnNote(today, { id: "b", name: "Leg pain", laterality: "Right" })
+    ).toBe(false);
+  });
+
   it("appends last-visit medicines without dropping typed rows", () => {
     const next = appendLastVisitMedicines(
       [currentMed("PCM", "650"), { ...EMPTY_RX_MEDICINE }],
@@ -172,6 +183,12 @@ describe("last-visit-apply", () => {
     expect(appendLastVisitInvestigation("CBC", "LFT")).toBe("CBC; LFT");
     expect(appendLastVisitInvestigation("CBC", "CBC")).toBe("CBC");
     expect(investigationAlreadyOnNote("CBC; LFT", "lft")).toBe(true);
+    // A named set from an older visit repeats as its tests.
+    const set = "Routine test 2: CBC, LFT";
+    expect(appendLastVisitInvestigation("ECG", set)).toBe(`ECG; ${set}`);
+    expect(appendLastVisitInvestigation(set, set)).toBe(set);
+    expect(investigationAlreadyOnNote("CBC", set)).toBe(false);
+    expect(investigationAlreadyOnNote("CBC; LFT", set)).toBe(true);
     expect(appendLastVisitAdvice("", "Rest")).toBe("Rest");
     expect(appendLastVisitAdvice("Rest", "Rest")).toBe("Rest");
     expect(

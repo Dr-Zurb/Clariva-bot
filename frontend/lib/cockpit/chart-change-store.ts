@@ -42,6 +42,8 @@ export interface ChartSenseTarget {
   reason: string;
   writable: boolean;
   fields: () => RxFormFields;
+  /** The exam cards on this doctor's page, for "rest normal". */
+  keptExamCards?: () => readonly string[];
   dispatch: (action: RxFormAction) => void;
   onDecision?: (event: {
     action: "accept" | "edit" | "reject" | "undo" | "discard";
@@ -219,6 +221,7 @@ export function acceptChartChanges(ids?: string[]): void {
     fields: before,
     operations: chosen.map((item) => item.op),
     writable: true,
+    keptExamCards: current.keptExamCards?.(),
   });
   if (!plan.ok) {
     snapshot = { ...snapshot, notice: "These changes no longer fit the chart." };

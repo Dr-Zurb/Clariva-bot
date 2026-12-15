@@ -7,6 +7,7 @@ import {
   DeskQueueModeChips,
   LabsOnlyVisitList,
 } from "@/components/desk/DeskQueueList";
+import type { DeskLabOrder } from "@/lib/desk/api";
 import type { DeskTodayRow } from "@/lib/desk/prep";
 
 vi.mock("@/components/desk/DeskDocumentsStrip", async (importOriginal) => {
@@ -90,10 +91,128 @@ describe("DeskLabOrdersList", () => {
       />
     );
     fireEvent.click(screen.getByRole("button", { name: "On this report" }));
-    expect(onCover).toHaveBeenCalledWith("o1");
+    expect(onCover).toHaveBeenCalledWith(["o1"]);
     fireEvent.click(screen.getByRole("button", { name: "Not done" }));
     fireEvent.click(screen.getByRole("button", { name: "Patient refused" }));
     expect(onNotDone).toHaveBeenCalledWith("o1", "patient_refused");
+  });
+});
+
+describe("closing every remaining test with one report", () => {
+  function labOrder(
+    orderId: string,
+    status: DeskLabOrder["status"] = "pending"
+  ): DeskLabOrder {
+    return {
+      orderId,
+      label: orderId.toUpperCase(),
+      kind: "panel",
+      status,
+      reasonCode: status === "not_done" ? "patient_refused" : null,
+      reasonNote: null,
+      documentId: status === "uploaded" ? "doc-1" : null,
+    };
+  }
+
+  function setup(orders: DeskLabOrder[], coverDocumentId: string | null) {
+    const onCover = vi.fn();
+    const onNotDone = vi.fn();
+    const onClear = vi.fn();
+    const list = (next: DeskLabOrder[]) => (
+      <DeskLabOrdersList
+        orders={next}
+        coverDocumentId={coverDocumentId}
+        onCover={onCover}
+        onNotDone={onNotDone}
+        onClear={onClear}
+      />
+    );
+    const view = render(list(orders));
+    return {
+      onCover,
+      onNotDone,
+      onClear,
+      update: (next: DeskLabOrder[]) => view.rerender(list(next)),
+    };
+  }
+
+  it("sends every pending test and leaves closed ones alone", () => {
+    const { onCover } = setup(
+      [
+        labOrder("cbc"),
+        labOrder("rft", "not_done"),
+        labOrder("urine"),
+        labOrder("tft", "uploaded"),
+      ],
+      "doc-1"
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remaining 2 lab tests on this report" })
+    );
+    expect(onCover).toHaveBeenCalledTimes(1);
+    expect(onCover).toHaveBeenCalledWith(["cbc", "urine"]);
+  });
+
+  it("leaves scans for staff to close one by one", () => {
+    const { onCover } = setup(
+      [
+        labOrder("cbc"),
+        { ...labOrder("usg_abdomen"), label: "USG abdomen", kind: "imaging" },
+        labOrder("rft"),
+        { ...labOrder("foot"), label: "X-ray left foot", kind: "custom" },
+      ],
+      "doc-1"
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "All 2 lab tests on this report" })
+    );
+    expect(onCover).toHaveBeenCalledWith(["cbc", "rft"]);
+    expect(
+      screen.getAllByRole("button", { name: "On this report" })
+    ).toHaveLength(4);
+  });
+
+  it("leaves out a test while its not-done reason is being picked", () => {
+    const { onCover } = setup(
+      [labOrder("cbc"), labOrder("rft"), labOrder("urine")],
+      "doc-1"
+    );
+    expect(
+      screen.getByRole("button", { name: "All 3 lab tests on this report" })
+    ).toBeEnabled();
+    fireEvent.click(screen.getAllByRole("button", { name: "Not done" })[1]!);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remaining 2 lab tests on this report" })
+    );
+    expect(onCover).toHaveBeenCalledWith(["cbc", "urine"]);
+  });
+
+  it("waits for a report, and is not offered for a single test", () => {
+    const { update } = setup([labOrder("cbc"), labOrder("rft")], null);
+    expect(
+      screen.getByRole("button", { name: "All 2 lab tests on this report" })
+    ).toBeDisabled();
+    update([labOrder("cbc"), labOrder("rft", "uploaded")]);
+    expect(screen.queryByTestId("desk-lab-cover-all")).not.toBeInTheDocument();
+  });
+
+  it("undoes only the tests it closed", () => {
+    const { onClear, update } = setup(
+      [labOrder("cbc"), labOrder("rft"), labOrder("tft", "uploaded")],
+      "doc-1"
+    );
+    expect(screen.queryByTestId("desk-lab-undo-all")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("desk-lab-cover-all"));
+    update([
+      labOrder("cbc", "uploaded"),
+      labOrder("rft", "uploaded"),
+      labOrder("tft", "uploaded"),
+    ]);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "2 tests marked on this report"
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Undo all" }));
+    expect(onClear).toHaveBeenCalledWith(["cbc", "rft"]);
   });
 });
 

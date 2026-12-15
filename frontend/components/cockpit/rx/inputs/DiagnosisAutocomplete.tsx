@@ -10,6 +10,9 @@
  * Selecting a catalog entry commits the canonical ICD title + code. Free-text
  * Enter (no match) still commits an UNCODED diagnosis (ASMT-D3) — coding is
  * additive and optional. Shift+Enter forces the typed text as free text.
+ *
+ * Saved templates can sit above the ICD rows (TPL-D1). Enter skips them until
+ * the doctor moves to one with an arrow key.
  */
 
 import {
@@ -25,6 +28,11 @@ import {
 import { createPortal } from "react-dom";
 import type { DiagnosisCatalogRow } from "@/types/diagnosis-catalog";
 import { searchDiagnoses } from "@/lib/api/diagnosis-catalog";
+import { RX_FIELD_INPUT_CLASS } from "@/components/cockpit/rx/sections/field-styles";
+import { TemplateOptionRow } from "@/components/cockpit/rx/templates/TemplateOptionRow";
+import type { SectionTemplateSuggestion } from "@/lib/cockpit/section-template-suggestions";
+import type { DoctorRxTemplate } from "@/types/rx-template";
+import { cn } from "@/lib/utils";
 
 export type DiagnosisCommitPayload =
   /** `rawText` is the doctor's original typed text (kept for provenance). */
@@ -54,8 +62,12 @@ export interface DiagnosisAutocompleteProps {
   inputRef?: (el: HTMLInputElement | null) => void;
   /** data-testid on the input (capture flow). */
   testId?: string;
+  /** This section's templates that fit the typed text. */
+  templates?: readonly SectionTemplateSuggestion[];
+  onPickTemplate?: (template: DoctorRxTemplate) => void;
 }
 
+const NO_TEMPLATES: readonly SectionTemplateSuggestion[] = [];
 const MIN_QUERY_LEN = 2;
 const DEFAULT_LIMIT = 10;
 const DEFAULT_DEBOUNCE_MS = 100;
@@ -126,9 +138,12 @@ export function DiagnosisAutocomplete({
   debounceMs = DEFAULT_DEBOUNCE_MS,
   inputRef,
   testId,
+  templates = NO_TEMPLATES,
+  onPickTemplate,
 }: DiagnosisAutocompleteProps) {
   const [open, setOpen] = useState(false);
-  const [activeIdx, setActiveIdx] = useState(-1);
+  /** Null until the doctor moves, so Enter takes the first ICD row by default. */
+  const [movedTo, setActiveIdx] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [resolving, setResolving] = useState(false);
   const fetchIdRef = useRef(0);
@@ -140,34 +155,31 @@ export function DiagnosisAutocomplete({
   const listboxId = `${useId()}-listbox`;
   const [dropdownAnchor, setDropdownAnchor] = useState<DropdownAnchor | null>(null);
 
+  const query = value.trim();
+  const shouldFetch = useMemo(() => query.length >= MIN_QUERY_LEN, [query]);
+  const [results, setResults] = useState<DiagnosisCatalogRow[]>([]);
+  /** Rows on screen: templates first, then ICD matches. */
+  const templateCount = templates.length;
+  const itemCount = templateCount + results.length;
+  const activeIdx = movedTo ?? (results.length > 0 ? templateCount : -1);
+
   // Keep the keyboard-highlighted option visible inside the scrollable listbox.
   useEffect(() => {
     if (activeIdx < 0) return;
     optionRefs.current[activeIdx]?.scrollIntoView({ block: "nearest" });
   }, [activeIdx]);
 
-  const query = value.trim();
-  const shouldFetch = useMemo(() => query.length >= MIN_QUERY_LEN, [query]);
-  const [results, setResults] = useState<DiagnosisCatalogRow[]>([]);
-
   useEffect(() => {
+    setActiveIdx(null);
     if (!shouldFetch) {
       setResults([]);
       setOpen(false);
-      setActiveIdx(-1);
       setLoading(false);
       return;
     }
 
-    const cached = cacheGet(query);
-    if (cached) {
-      setResults(cached);
-      setActiveIdx(cached.length > 0 ? 0 : -1);
-    } else {
-      // Drop stale hits from a shorter/prior query while the new fetch is pending.
-      setResults([]);
-      setActiveIdx(-1);
-    }
+    // Without a saved answer, drop the hits of the previous words meanwhile.
+    setResults(cacheGet(query) ?? []);
 
     const myId = ++fetchIdRef.current;
     const timer = setTimeout(async () => {
@@ -176,7 +188,6 @@ export function DiagnosisAutocomplete({
         const rows = await fetchDiagnosisResults(token, query, limit);
         if (myId !== fetchIdRef.current) return;
         setResults(rows);
-        setActiveIdx(rows.length > 0 ? 0 : -1);
       } catch {
         if (myId !== fetchIdRef.current) return;
       } finally {
@@ -188,7 +199,7 @@ export function DiagnosisAutocomplete({
   }, [query, shouldFetch, token, limit, debounceMs]);
 
   const showDropdown =
-    open && shouldFetch && (results.length > 0 || loading || resolving);
+    open && shouldFetch && (itemCount > 0 || loading || resolving);
 
   const syncDropdownAnchor = useCallback(() => {
     const input = inputRefInternal.current;
@@ -202,7 +213,7 @@ export function DiagnosisAutocomplete({
       return;
     }
     syncDropdownAnchor();
-  }, [showDropdown, syncDropdownAnchor, value, results.length, loading, resolving]);
+  }, [showDropdown, syncDropdownAnchor, value, itemCount, loading, resolving]);
 
   useEffect(() => {
     if (!showDropdown) return;
@@ -250,6 +261,14 @@ export function DiagnosisAutocomplete({
     [onChange, onSelect, onCommit, finishCommit, value],
   );
 
+  const pickTemplate = useCallback(
+    (suggestion: SectionTemplateSuggestion) => {
+      onPickTemplate?.(suggestion.template);
+      finishCommit();
+    },
+    [finishCommit, onPickTemplate],
+  );
+
   const tryCommitOnEnter = useCallback(
     async (shiftKey: boolean): Promise<boolean> => {
       if (!onCommit || resolvingRef.current) return false;
@@ -264,8 +283,15 @@ export function DiagnosisAutocomplete({
         return true;
       }
 
-      if (activeIdx >= 0 && activeIdx < results.length) {
-        onCommit({ source: "catalog", entry: results[activeIdx]!, rawText: trimmed });
+      const template = templates[activeIdx];
+      if (template) {
+        pickTemplate(template);
+        return true;
+      }
+
+      const highlighted = results[activeIdx - templateCount];
+      if (highlighted) {
+        onCommit({ source: "catalog", entry: highlighted, rawText: trimmed });
         finishCommit();
         return true;
       }
@@ -295,7 +321,18 @@ export function DiagnosisAutocomplete({
       finishCommit();
       return true;
     },
-    [onCommit, value, activeIdx, results, token, limit, finishCommit],
+    [
+      onCommit,
+      value,
+      activeIdx,
+      templates,
+      templateCount,
+      pickTemplate,
+      results,
+      token,
+      limit,
+      finishCommit,
+    ],
   );
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -305,25 +342,25 @@ export function DiagnosisAutocomplete({
       return;
     }
 
-    if (!open && e.key === "ArrowDown" && results.length > 0) {
+    if (!open && e.key === "ArrowDown" && itemCount > 0) {
       setOpen(true);
-      setActiveIdx(0);
+      setActiveIdx(results.length > 0 ? null : 0);
       e.preventDefault();
       return;
     }
     if (!open) return;
     switch (e.key) {
       case "ArrowDown":
-        setActiveIdx((i) => Math.min(i + 1, results.length - 1));
+        setActiveIdx(Math.min(activeIdx + 1, itemCount - 1));
         e.preventDefault();
         break;
       case "ArrowUp":
-        setActiveIdx((i) => Math.max(i - 1, 0));
+        setActiveIdx(Math.max(activeIdx - 1, 0));
         e.preventDefault();
         break;
       case "Enter":
-        if (activeIdx >= 0 && activeIdx < results.length) {
-          commitSelection(results[activeIdx]);
+        if (results[activeIdx - templateCount]) {
+          commitSelection(results[activeIdx - templateCount]!);
           e.preventDefault();
         }
         break;
@@ -359,7 +396,21 @@ export function DiagnosisAutocomplete({
         <li className="px-2.5 py-1.5 text-xs text-muted-foreground">Searching…</li>
       ) : null}
       {!resolving &&
-        results.map((entry, idx) => {
+        templates.map((suggestion, idx) => (
+          <TemplateOptionRow
+            key={suggestion.id}
+            id={`${listboxId}-option-${idx}`}
+            suggestion={suggestion}
+            active={idx === activeIdx}
+            onPick={() => pickTemplate(suggestion)}
+          />
+        ))}
+      {!resolving && templateCount > 0 && results.length > 0 ? (
+        <li role="presentation" className="my-0.5 border-t border-border/60" />
+      ) : null}
+      {!resolving &&
+        results.map((entry, resultIdx) => {
+          const idx = templateCount + resultIdx;
           const active = idx === activeIdx;
           return (
             <li
@@ -440,11 +491,12 @@ export function DiagnosisAutocomplete({
         }}
         onKeyDown={handleKeyDown}
         placeholder={placeholder}
-        className={`min-h-9 w-full rounded-md border bg-background px-2.5 py-1.5 text-sm transition-[border-radius,box-shadow] focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50 ${
-          showDropdown
-            ? "border-primary/30 rounded-b-none border-b-transparent shadow-sm"
-            : "border-input"
-        }`}
+        className={cn(
+          RX_FIELD_INPUT_CLASS,
+          "mt-0 transition-[border-radius,box-shadow]",
+          showDropdown &&
+            "rounded-b-none border-primary/30 border-b-transparent shadow-sm",
+        )}
         maxLength={200}
         disabled={disabled || resolving}
         data-testid={testId}

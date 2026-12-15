@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { CollapsibleContainer } from "@/components/ui/CollapsibleContainer";
+import { TemplateNoticeLine } from "@/components/cockpit/rx/templates/TemplateNoticeLine";
 import { ObjectiveCustomSectionTemplateButton } from "@/components/cockpit/rx/objective/ObjectiveSectionTemplateButton";
 import { RemoveIconButton } from "@/components/cockpit/rx/subjective/RemoveIconButton";
 import {
@@ -156,6 +157,7 @@ export function ObjectiveCustomSectionBlock({
             onChange={(e) => handleUpdate({ body: e.target.value || null })}
           />
         )}
+        <TemplateNoticeLine scope="objective_custom_block" sectionId={section.id} />
       </div>
     </CollapsibleContainer>
   );

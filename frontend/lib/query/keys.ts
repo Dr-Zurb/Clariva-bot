@@ -106,6 +106,12 @@ export const queryKeys = {
     messages: () =>
       [...queryKeys.consult(appointmentId).all, "messages"] as const,
   }),
+  handouts: {
+    library: () => ["handouts", "library"] as const,
+    given: (prescriptionId: string) => ["handouts", "given", prescriptionId] as const,
+    printable: (prescriptionId: string, handoutIds: readonly string[]) =>
+      ["handouts", "printable", prescriptionId, ...handoutIds] as const,
+  },
   clinicStaff: {
     all: ["clinic-staff"] as const,
     mine: () => [...queryKeys.clinicStaff.all, "mine"] as const,

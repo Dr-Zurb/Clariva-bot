@@ -1,9 +1,9 @@
 /**
- * Chart-backed Known conditions template snapshot + apply (Assessment).
- * Additive create with name dedupe — mirrors PMH template apply.
+ * Chart-backed Known conditions template snapshot + plan (Assessment).
+ * Additive create with name dedupe — mirrors PMH template apply. The writes are
+ * in `hooks/useAddKnownConditionsTemplate.ts`.
  */
 
-import { useCallback } from "react";
 import type {
   DoctorRxTemplate,
   RxTemplateKnownCondition,
@@ -12,14 +12,6 @@ import type {
   CreatePatientConditionPayload,
   PatientChronicCondition,
 } from "@/types/patient-chart";
-import {
-  formatApplySummary,
-  type ApplyRowResult,
-  type TemplateApplySummary,
-} from "@/lib/chart/use-pmh-template-apply";
-
-export { formatApplySummary };
-export type { ApplyRowResult, TemplateApplySummary };
 
 const norm = (value: string): string => value.trim().toLowerCase();
 
@@ -84,36 +76,4 @@ export function knownConditionToCreatePayload(
     code: c.code ?? null,
     codeTitle: c.codeTitle ?? null,
   };
-}
-
-export interface UseKnownConditionsTemplateApplyParams {
-  getExisting: () => ReadonlyArray<{ condition: string }>;
-  createCondition: (c: RxTemplateKnownCondition) => Promise<ApplyRowResult>;
-  reload: () => Promise<unknown>;
-  onSummary?: (summary: TemplateApplySummary) => void;
-}
-
-export function useKnownConditionsTemplateApply(
-  params: UseKnownConditionsTemplateApplyParams,
-) {
-  const { getExisting, createCondition, reload, onSummary } = params;
-  return useCallback(
-    async (template: DoctorRxTemplate) => {
-      const plan = planKnownConditionsApply(template, getExisting());
-      let created = 0;
-      let skipped = plan.skipped;
-      let failed = 0;
-
-      for (const condition of plan.conditions) {
-        const result = await createCondition(condition);
-        if (result === "created") created += 1;
-        else if (result === "duplicate") skipped += 1;
-        else failed += 1;
-      }
-
-      if (failed > 0) await reload();
-      onSummary?.({ created, skipped, failed });
-    },
-    [getExisting, createCondition, reload, onSummary],
-  );
 }

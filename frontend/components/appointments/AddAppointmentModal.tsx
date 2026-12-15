@@ -44,6 +44,7 @@ export default function AddAppointmentModal({
   const queryClient = useQueryClient();
   const [doctorId, setDoctorId] = useState<string | null>(null);
   const [patients, setPatients] = useState<PatientSummary[]>([]);
+  const [patientsState, setPatientsState] = useState<"loading" | "ready" | "failed">("loading");
   const [mode, setMode] = useState<"patient" | "walkin">("patient");
   const [selectedPatientId, setSelectedPatientId] = useState<string>("");
   const [walkInName, setWalkInName] = useState("");
@@ -58,17 +59,27 @@ export default function AddAppointmentModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchDoctorAndPatients = useCallback(async () => {
+  // Loaded apart: a walk-in and the open times do not need the patient list,
+  // and a long list can be slow or fail.
+  const fetchDoctor = useCallback(async () => {
     if (!token) return;
     try {
-      const [settingsRes, patientsRes] = await Promise.all([
-        getDoctorSettings(token),
-        getPatients(token),
-      ]);
-      setDoctorId(settingsRes.data.settings.doctor_id);
-      setPatients(patientsRes.data.patients);
+      const res = await getDoctorSettings(token);
+      setDoctorId(res.data.settings.doctor_id);
     } catch {
-      setError("Could not load settings or patients.");
+      setError("Could not load your settings. Close this and try again.");
+    }
+  }, [token]);
+
+  const fetchPatients = useCallback(async () => {
+    if (!token) return;
+    setPatientsState("loading");
+    try {
+      const res = await getPatients(token);
+      setPatients(res.data.patients);
+      setPatientsState("ready");
+    } catch {
+      setPatientsState("failed");
     }
   }, [token]);
 
@@ -94,9 +105,10 @@ export default function AddAppointmentModal({
   useEffect(() => {
     if (isOpen && token) {
       setError(null);
-      fetchDoctorAndPatients();
+      void fetchDoctor();
+      void fetchPatients();
     }
-  }, [isOpen, token, fetchDoctorAndPatients]);
+  }, [isOpen, token, fetchDoctor, fetchPatients]);
 
   useEffect(() => {
     fetchSlots();
@@ -235,7 +247,9 @@ export default function AddAppointmentModal({
                 )}
                 aria-label="Select patient"
               >
-                <option value="">Choose a patient…</option>
+                <option value="">
+                  {patientsState === "loading" ? "Loading patients…" : "Choose a patient…"}
+                </option>
                 {patients.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name} — {p.phone}
@@ -278,6 +292,14 @@ export default function AddAppointmentModal({
                 </div>
               </div>
             )}
+            {mode === "patient" && patientsState === "failed" ? (
+              <p role="alert" className="mt-2 text-sm text-red-600">
+                Could not load your patients. You can still add a walk-in.{" "}
+                <button type="button" onClick={() => void fetchPatients()} className="underline">
+                  Try again
+                </button>
+              </p>
+            ) : null}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

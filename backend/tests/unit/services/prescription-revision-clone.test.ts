@@ -7,6 +7,9 @@ import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 jest.mock('../../../src/config/database', () => ({
   getSupabaseAdminClient: jest.fn(),
 }));
+jest.mock('../../../src/services/prescription-handout-service', () => ({
+  copyHandoutsToRevision: jest.fn(async () => undefined),
+}));
 jest.mock('../../../src/utils/audit-logger', () => ({
   logDataModification: jest.fn().mockResolvedValue(undefined as never),
   logDataAccess: jest.fn().mockResolvedValue(undefined as never),
@@ -30,6 +33,7 @@ import {
   parseRevisionReason,
   reissuePrescriptionAsRevision,
 } from '../../../src/services/prescription-revision-service';
+import { copyHandoutsToRevision } from '../../../src/services/prescription-handout-service';
 
 const mockedDb = database as jest.Mocked<typeof database>;
 const mockedAudit = auditLogger as jest.Mocked<typeof auditLogger>;
@@ -377,6 +381,7 @@ describe('reissuePrescriptionAsRevision', () => {
     expect(result.prescription_attachments?.[0]?.file_path).toBe(
       `${DOCTOR_ID}/objective/lab.jpg`
     );
+    expect(copyHandoutsToRevision).toHaveBeenCalledWith(V1_ID, V2_ID, CORR);
 
     const parentInsert = inserts.find((i) => i.table === 'prescriptions')?.payload as Record<
       string,

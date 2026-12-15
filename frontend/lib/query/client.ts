@@ -1,13 +1,9 @@
 import { QueryClient } from "@tanstack/react-query";
 import { cache } from "react";
+import { isClientError } from "@/lib/query/is-client-error";
 import { STALE } from "@/lib/query/stale";
 
 const GC_TIME_MS = 5 * 60 * 1000;
-
-function isClientError(error: unknown): boolean {
-  const status = (error as Error & { status?: number })?.status;
-  return typeof status === "number" && status >= 400 && status < 500;
-}
 
 /** Shared factory for browser and server QueryClients (np-08). */
 export function makeQueryClient(): QueryClient {

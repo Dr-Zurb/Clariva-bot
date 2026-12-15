@@ -63,7 +63,7 @@ import {
   rxFormHasClearableAssessmentContent,
   assessmentScopeHasContent,
   buildAssessmentTemplateSavePayload,
-  buildAssessmentTemplateApplyActions,
+  addAssessmentTemplate,
 } from "@/lib/cockpit/apply-assessment-template";
 import {
   ASSESSMENT_SECTION_DRAG_MIME,
@@ -112,23 +112,18 @@ import {
 } from "@/lib/cockpit/assessment-section-visibility";
 import { normalizeDiagnoses } from "@/lib/cockpit/diagnoses";
 import { usePatientConditionsQuery } from "@/hooks/queries/usePatientConditionsQuery";
-import { invalidatePatientConditions } from "@/lib/query/invalidate";
-import { createPatientCondition } from "@/lib/api";
-import { isDuplicateCondition } from "@/lib/chart/pmh-icd-shortcuts";
+import { useAddFromTemplate } from "@/hooks/useAddFromTemplate";
+import { useAddKnownConditionsTemplate } from "@/hooks/useAddKnownConditionsTemplate";
 import {
-  knownConditionToCreatePayload,
   knownConditionsHasContent,
   snapshotKnownConditions,
-  useKnownConditionsTemplateApply,
   knownConditionsTemplateHasContent,
 } from "@/lib/chart/use-known-conditions-template-apply";
-import { useQueryClient } from "@tanstack/react-query";
+import { joinTemplateAdds } from "@/lib/cockpit/template-add";
+import { TemplateNoticeLine } from "@/components/cockpit/rx/templates/TemplateNoticeLine";
 import { ClipboardList, NotebookPen, Stethoscope } from "lucide-react";
 import type { KnownConditionsTemplateBridge } from "@/components/cockpit/rx/assessment/AssessmentSectionTemplateButton";
-import {
-  type RxTemplateKnownCondition,
-  type DoctorRxTemplate,
-} from "@/types/rx-template";
+import type { DoctorRxTemplate } from "@/types/rx-template";
 
 export { ASSESSMENT_TAB_DX_INPUT_ID };
 
@@ -249,7 +244,6 @@ function AssessmentSectionChrome({
 }) {
   const { token, patientId, state, setField, dispatch } = useRxForm();
   const shell = usePrescriptionFormShell();
-  const queryClient = useQueryClient();
 
   const conditionsQuery = usePatientConditionsQuery(
     token ?? "",
@@ -263,38 +257,15 @@ function AssessmentSectionChrome({
     [conditionsQuery.data]
   );
 
-  const applyKnownConditions = useKnownConditionsTemplateApply({
-    getExisting: () => chartConditions.map((c) => ({ condition: c.condition })),
-    createCondition: async (c: RxTemplateKnownCondition) => {
-      if (!patientId || !token) return "error";
-      if (isDuplicateCondition(chartConditions, c.condition, c.code ?? null)) {
-        return "duplicate";
-      }
-      try {
-        await createPatientCondition(
-          token,
-          patientId,
-          knownConditionToCreatePayload(c)
-        );
-        await invalidatePatientConditions(queryClient, patientId);
-        return "created";
-      } catch {
-        return "error";
-      }
-    },
-    reload: async () => {
-      if (!patientId) return;
-      await invalidatePatientConditions(queryClient, patientId);
-    },
-  });
-
+  const addFromTemplate = useAddFromTemplate();
+  const addKnownConditionsTemplate = useAddKnownConditionsTemplate();
   const knownConditionsBridge = useMemo((): KnownConditionsTemplateBridge => {
     return {
       snapshotForSave: () => snapshotKnownConditions(chartConditions),
       hasContent: () => knownConditionsHasContent(chartConditions),
-      applyFromTemplate: applyKnownConditions,
+      applyFromTemplate: addKnownConditionsTemplate,
     };
-  }, [applyKnownConditions, chartConditions]);
+  }, [addKnownConditionsTemplate, chartConditions]);
 
   const customSections = state.fields.assessmentCustomSections;
   const customBlockIds = useMemo(
@@ -922,6 +893,7 @@ function AssessmentSectionChrome({
               maxLength={5000}
               disabled={disabled}
             />
+            <TemplateNoticeLine scope="assessment_notes" />
           </div>
         );
     }
@@ -1171,16 +1143,21 @@ function AssessmentSectionChrome({
                 : null;
             },
             apply: async (template: DoctorRxTemplate) => {
-              for (const action of buildAssessmentTemplateApplyActions("assessment_full", template)) {
-                dispatch(action);
-              }
-              if (knownConditionsTemplateHasContent(template)) {
-                await knownConditionsBridge.applyFromTemplate(template);
-              }
+              const form = addFromTemplate(
+                "assessment_full",
+                template,
+                (fields) => addAssessmentTemplate("assessment_full", template, fields),
+                { quiet: true },
+              );
+              if (!knownConditionsTemplateHasContent(template)) return form;
+              return joinTemplateAdds([
+                form,
+                await knownConditionsBridge.applyFromTemplate(template, { quiet: true }),
+              ]);
             },
           }
         : null,
-    [placedSectionIds, knownConditionsBridge, state.fields, dispatch],
+    [placedSectionIds, knownConditionsBridge, state.fields, addFromTemplate],
   );
   useRegisterPrescribePageTemplatePart("assessment", placedTemplateShare);
 
@@ -1228,7 +1205,7 @@ function AssessmentSectionChrome({
             )}
           >
             <AssessmentTabIcon
-              className="h-4 w-4 shrink-0 text-muted-foreground"
+              className="h-4 w-4 shrink-0 text-soap-assessment"
               aria-hidden
             />
             {heading}

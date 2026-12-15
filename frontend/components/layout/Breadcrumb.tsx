@@ -10,6 +10,7 @@ const SEGMENTS: Record<string, string> = {
   "practice-setup": "Practice setup",
   "practice-info": "Practice info",
   branding: "Letterhead & branding",
+  handouts: "My handouts",
   "services-catalog": "Pricing",
   "booking-rules": "Booking rules",
   "bot-messages": "Appointment notes",

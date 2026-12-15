@@ -1,8 +1,10 @@
 "use client";
 
 /**
- * Expand-to-edit named basket for a panel or viewable imaging order (INV-D6/D11).
- * Title is editable; members can be catalog/custom entries (tests or views).
+ * Expand-to-edit panel or viewable imaging order (INV-D6/D11). Members can be
+ * catalog or typed entries (tests or views). An imaging title is editable. A
+ * panel keeps its own name, because renaming one is how custom packages were
+ * made, and sets are now saved as templates (INV-D12).
  */
 import { useEffect, useId, useState } from "react";
 import { Check } from "lucide-react";
@@ -19,6 +21,7 @@ import type {
   InvestigationOrderMember,
 } from "@/types/prescription";
 import { cn } from "@/lib/utils";
+import { RX_FIELD_INPUT_CLASS } from "@/components/cockpit/rx/sections/field-styles";
 
 export interface InvestigationPanelChecklistProps {
   order: InvestigationOrder;
@@ -30,6 +33,8 @@ export interface InvestigationPanelChecklistProps {
   memberNoun?: "test" | "view" | "related";
   /** Show CT/MRI requisition fields (contrast / site / indication / urgency). */
   showRequisition?: boolean;
+  /** Inside a package the row above already shows the name and closes it. */
+  insidePackage?: boolean;
   disabled?: boolean;
   onChange: (next: InvestigationOrder) => void;
   onClose: () => void;
@@ -44,11 +49,6 @@ export interface InvestigationPanelChecklistProps {
       | { kind: "catalog"; value: string; label: string }
       | { kind: "custom"; text: string },
   ) => void;
-  /** Custom baskets: pin into doctor_settings.investigations_custom_orders. */
-  showSaveToMyOrders?: boolean;
-  saveToMyOrdersSaved?: boolean;
-  saveToMyOrdersBusy?: boolean;
-  onSaveToMyOrders?: () => void;
 }
 
 export function InvestigationPanelChecklist({
@@ -57,6 +57,7 @@ export function InvestigationPanelChecklist({
   templateMemberKind = "analyte",
   memberNoun = "test",
   showRequisition = false,
+  insidePackage = false,
   disabled = false,
   onChange,
   onClose,
@@ -64,10 +65,6 @@ export function InvestigationPanelChecklist({
   filterMemberCatalog,
   resolveMemberCatalog,
   onAddMember,
-  showSaveToMyOrders = false,
-  saveToMyOrdersSaved = false,
-  saveToMyOrdersBusy = false,
-  onSaveToMyOrders,
 }: InvestigationPanelChecklistProps): JSX.Element {
   const titleId = useId();
   const memberInputId = useId();
@@ -77,12 +74,7 @@ export function InvestigationPanelChecklist({
   const templateIdSet = new Set(templateMembers.map((m) => m.id));
   const selectedIds = new Set(members.map((m) => m.id));
   const extras = members.filter((m) => !templateIdSet.has(m.id));
-  const packageLabel =
-    memberNoun === "view"
-      ? "study"
-      : memberNoun === "related"
-        ? "study"
-        : "package";
+  const packageLabel = order.kind === "imaging" ? "study" : "panel";
   const memberLabel =
     memberNoun === "view"
       ? "view"
@@ -106,6 +98,8 @@ export function InvestigationPanelChecklist({
   }, [order.id, order.requisition?.indication, order.requisition?.site]);
 
   const customized = isBasketCustomized(order);
+  // Inside a package only "Select all" is left to show up here.
+  const showHeader = !insidePackage || templateMembers.length > 0;
 
   const commitTitle = (raw: string) => {
     const next = raw.trim();
@@ -176,95 +170,97 @@ export function InvestigationPanelChecklist({
       role="group"
       aria-label={`${order.label} ${packageLabel}`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 flex-1 space-y-1">
-          <label htmlFor={titleId} className="sr-only">
-            {memberNoun === "test" ? "Package name" : "Study name"}
-          </label>
-          <input
-            id={titleId}
-            data-testid="investigation-panel-title"
-            type="text"
-            disabled={disabled}
-            value={titleDraft}
-            onChange={(e) => setTitleDraft(e.target.value)}
-            onBlur={() => commitTitle(titleDraft)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                commitTitle(titleDraft);
-                (e.target as HTMLInputElement).blur();
-              }
-            }}
-            className="h-7 w-full min-w-0 rounded-md border border-border/70 bg-background px-2 text-sm font-medium text-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-          />
-          {members.length > 0 || customized ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {members.length > 0 ? (
-                <span className="rounded-full bg-background/80 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground ring-1 ring-border/60">
-                  {members.length}
-                  {templateMembers.length > 0
-                    ? " selected"
-                    : members.length === 1
-                      ? ` ${memberLabel}`
-                      : ` ${memberLabel}s`}
-                </span>
-              ) : null}
-              {customized ? (
-                <span className="text-[10px] font-medium text-amber-700 dark:text-amber-400">
-                  Custom {packageLabel}
-                </span>
+      {showHeader ? (
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          {!insidePackage ? (
+            <div className="min-w-0 flex-1 space-y-1">
+              {order.kind !== "imaging" ? (
+                <p className="flex h-7 items-center truncate text-sm font-medium text-foreground">
+                  {order.label}
+                </p>
+              ) : (
+                <>
+                  <label htmlFor={titleId} className="sr-only">
+                    Study name
+                  </label>
+                  <input
+                    id={titleId}
+                    data-testid="investigation-panel-title"
+                    type="text"
+                    disabled={disabled}
+                    value={titleDraft}
+                    onChange={(e) => setTitleDraft(e.target.value)}
+                    onBlur={() => commitTitle(titleDraft)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        commitTitle(titleDraft);
+                        (e.target as HTMLInputElement).blur();
+                      }
+                    }}
+                    className={cn(RX_FIELD_INPUT_CLASS, "mt-0 min-w-0 font-medium")}
+                  />
+                </>
+              )}
+              {members.length > 0 || customized ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  {members.length > 0 ? (
+                    <span className="rounded-full bg-background/80 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground ring-1 ring-border/60">
+                      {members.length}
+                      {templateMembers.length > 0
+                        ? " selected"
+                        : members.length === 1
+                          ? ` ${memberLabel}`
+                          : ` ${memberLabel}s`}
+                    </span>
+                  ) : null}
+                  {customized ? (
+                    <span className="text-[10px] font-medium text-amber-700 dark:text-amber-400">
+                      Edited {packageLabel}
+                    </span>
+                  ) : null}
+                </div>
               ) : null}
             </div>
           ) : null}
-        </div>
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          {templateMembers.length > 0 ? (
-            <>
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {templateMembers.length > 0 ? (
+              <>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  className="text-xs font-medium text-muted-foreground hover:text-foreground disabled:opacity-40"
+                  onClick={selectAllTemplate}
+                >
+                  Select all
+                </button>
+                {/* Inside a package, no view picked already means the usual ones. */}
+                {!insidePackage ? (
+                  <button
+                    type="button"
+                    disabled={disabled || members.length === 0}
+                    className="text-xs font-medium text-muted-foreground hover:text-foreground disabled:opacity-40"
+                    onClick={clearMembers}
+                  >
+                    Clear
+                  </button>
+                ) : null}
+              </>
+            ) : null}
+            {!insidePackage ? (
               <button
                 type="button"
                 disabled={disabled}
-                className="text-xs font-medium text-muted-foreground hover:text-foreground disabled:opacity-40"
-                onClick={selectAllTemplate}
+                className="text-xs font-medium text-primary hover:text-primary/80 disabled:opacity-50"
+                data-testid="investigation-panel-close"
+                onClick={onClose}
               >
-                Select all
+                Done
               </button>
-              <button
-                type="button"
-                disabled={disabled || members.length === 0}
-                className="text-xs font-medium text-muted-foreground hover:text-foreground disabled:opacity-40"
-                onClick={clearMembers}
-              >
-                Clear
-              </button>
-            </>
-          ) : null}
-          {showSaveToMyOrders ? (
-            <button
-              type="button"
-              disabled={disabled || saveToMyOrdersBusy || saveToMyOrdersSaved}
-              className="text-xs font-medium text-muted-foreground hover:text-foreground disabled:opacity-40"
-              data-testid="investigation-save-to-my-orders"
-              onClick={() => onSaveToMyOrders?.()}
-            >
-              {saveToMyOrdersSaved
-                ? "Saved to my orders"
-                : saveToMyOrdersBusy
-                  ? "Saving…"
-                  : "Save to my orders"}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            disabled={disabled}
-            className="text-xs font-medium text-primary hover:text-primary/80 disabled:opacity-50"
-            data-testid="investigation-panel-close"
-            onClick={onClose}
-          >
-            Done
-          </button>
+            ) : null}
+          </div>
         </div>
-      </div>
+      ) : null}
 
       {showRequisition ? (
         <div
@@ -358,7 +354,7 @@ export function InvestigationPanelChecklist({
                 onBlur={() =>
                   patchRequisition({ site: siteDraft.trim() || null })
                 }
-                className="h-7 w-full rounded-md border border-border/70 bg-background px-2 text-xs focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={cn(RX_FIELD_INPUT_CLASS, "mt-0")}
               />
             </div>
             <div className="sm:col-span-2">
@@ -390,7 +386,7 @@ export function InvestigationPanelChecklist({
                     (e.target as HTMLInputElement).blur();
                   }
                 }}
-                className="h-7 w-full rounded-md border border-border/70 bg-background px-2 text-xs focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className={cn(RX_FIELD_INPUT_CLASS, "mt-0")}
               />
             </div>
           </div>
@@ -471,12 +467,13 @@ export function InvestigationPanelChecklist({
                 ? "Add any view to this study…"
                 : memberNoun === "related"
                   ? "Add a related scan…"
-                  : "Add any test to this package…"
+                  : `Add any test to ${order.label}…`
             }
             disabled={disabled}
             catalogOptions={[...memberCatalogOptions]}
             filterCatalog={filterMemberCatalog}
             resolveCatalog={resolveMemberCatalog}
+            exactMatchOnEnter
             customLabel={(text) => `Add "${text}" to ${packageLabel}`}
             onCommit={onAddMember}
           />

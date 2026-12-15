@@ -715,7 +715,7 @@ function CompactProductCard({
           maxLength={200}
           data-testid={`${testIdPrefix}-note-${index}`}
           onChange={(e) => onChange({ note: e.target.value.trim() || undefined })}
-          className={cn(RX_FIELD_INPUT_CLASS, "h-8 min-w-0 flex-1 text-xs")}
+          className={cn(RX_FIELD_INPUT_CLASS, "min-w-0 flex-1")}
         />
       </div>
     </CollapsibleEntryCard>

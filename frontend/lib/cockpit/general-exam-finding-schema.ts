@@ -269,6 +269,33 @@ export const GENERAL_EXAM_FINDINGS: readonly GeneralExamFindingDef[] = [
     fields: [],
   },
   {
+    findingId: "thyroid_swelling",
+    label: "Thyroid swelling",
+    subsectionId: "peripheral",
+    fields: [
+      {
+        key: "type",
+        label: "Type",
+        type: "chips",
+        chips: ["Diffuse", "Nodule", "Many nodules"],
+      },
+      {
+        key: "side",
+        label: "Side",
+        type: "chips",
+        chips: ["Left", "Right", "Both sides"],
+      },
+      {
+        key: "feel",
+        label: "Feel",
+        type: "chips",
+        multi: true,
+        chips: ["Soft", "Firm", "Hard", "Tender"],
+      },
+      { key: "notes", label: "Notes", type: "text", placeholder: "Optional detail" },
+    ],
+  },
+  {
     findingId: "habitus",
     label: "Nutrition / habitus",
     subsectionId: "nutrition",

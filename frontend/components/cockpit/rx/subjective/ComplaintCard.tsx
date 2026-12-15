@@ -7,13 +7,15 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type CSSProperties,
   type HTMLAttributes,
   type KeyboardEvent,
   type MutableRefObject,
   type ReactNode,
-  type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 import {
+  AlertTriangle,
   ArrowUpFromLine,
   ChevronDown,
   ChevronUp,
@@ -42,7 +44,7 @@ import {
   complaintNotesText,
   isComplaintComplete,
   isScoreInSeverityBand,
-  listAssociatedComplaintNames,
+  listAssociatedNamesToShow,
   painScoreToSeverityBand,
   severityBandToScore,
   feverSummaryToneClass,
@@ -74,11 +76,19 @@ import {
 } from "@/lib/cockpit/complaint-card-scroll";
 import { formatComplaintDisplayName } from "@/lib/cockpit/complaint-display";
 import { cn } from "@/lib/utils";
-import type { ComplaintCapturePayload } from "@/components/cockpit/rx/subjective/ComplaintCaptureBar";
 import {
-  isLateralityValidForComplaint,
-  parseComplaintText,
-} from "@/lib/cockpit/parse-complaint-text";
+  COMPLAINT_KINDS,
+  complaintKindLabel,
+  detailsForLabel,
+  isDetailsKindChosen,
+  understandComplaint,
+} from "@/lib/cockpit/complaint-meaning";
+import {
+  finishTitle,
+  followTitle,
+  pickTitle,
+  titleMismatches,
+} from "@/lib/cockpit/complaint-title-details";
 import { type ComplaintAttributeDefaults } from "@/lib/cockpit/complaint-defaults";
 import {
   COMPLAINT_QUICK_FIELD_KEYS,
@@ -86,16 +96,16 @@ import {
   isComplaintCategory,
   resolveAssociatedSymptomChips,
   resolveComplaintAttributeFields,
-  resolveComplaintNameFieldDefaults,
   type ComplaintAttributeFieldDef,
   type ComplaintCategory,
 } from "@/lib/cockpit/complaint-schema";
 import {
-  buildInlineDurationOptions,
   DURATION_UNITS,
-  formatDurationOptionLabel,
+  durationChoices,
+  formatDurationLabel,
   parseDuration,
   serializeDuration,
+  splitDuration,
   type DurationUnit,
 } from "@/lib/cockpit/complaint-duration";
 import type { MainComplaintDropIntent } from "@/lib/cockpit/complaint-drag";
@@ -103,16 +113,12 @@ import type { ComplaintCollapseSource } from "@/lib/cockpit/complaint-card-scrol
 import { getPromoteAssociatedComplaintError } from "@/lib/cockpit/complaint-tree";
 import { ComplaintAutocomplete } from "@/components/cockpit/rx/subjective/ComplaintAutocomplete";
 import { ParsedFieldsIndicator } from "@/components/cockpit/rx/subjective/ParsedFieldsIndicator";
+import { useDropdownAnchor } from "@/components/cockpit/rx/subjective/use-dropdown-anchor";
 import {
-  buildParsedCueItems,
   readParsedFields,
-  recordParsedFields,
   type ParsedCueItem,
 } from "@/lib/cockpit/parsed-fields-signal";
-import {
-  createEmptyComplaint,
-  useOptionalRxForm,
-} from "@/components/cockpit/rx/RxFormContext";
+import { useOptionalRxForm } from "@/components/cockpit/rx/RxFormContext";
 import { usePersistedComplaintChildOpen } from "@/lib/cockpit/use-persisted-entry-open";
 import { recordNoteFavoriteUse } from "@/lib/api/note-favorites";
 import {
@@ -141,8 +147,7 @@ function priorChartingHelperText(value: string): string {
 const COMPLAINT_CARD_DRAG_CLASS =
   "flex h-9 w-6 shrink-0 cursor-grab items-center justify-center text-muted-foreground/50 hover:text-muted-foreground active:cursor-grabbing";
 
-const COMPLAINT_CARD_COMPACT_INPUT =
-  "mt-0.5 w-full min-h-9 rounded-md border border-border px-2 py-1.5 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:bg-muted/30";
+const COMPLAINT_CARD_COMPACT_INPUT = cn(RX_FIELD_INPUT_CLASS, "mt-0.5");
 
 const COMPLAINT_CARD_COMPACT_LABEL =
   "block text-xs font-medium text-foreground/80";
@@ -261,10 +266,12 @@ function mainListDragSurfaceClass(
 }
 
 const INLINE_CARD_CONTROL_CLASS =
-  "h-7 w-full rounded-md border border-border bg-background px-2 text-xs focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50";
+  "h-8 w-full rounded-md border border-border bg-background px-2 text-xs focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50";
 
 const INLINE_CARD_DROPDOWN_CLASS =
-  "absolute left-0 right-0 top-full z-40 mt-0.5 max-h-44 overflow-auto rounded-md border border-border/80 bg-card py-0.5 shadow-md";
+  "max-h-44 overflow-auto rounded-md border border-border/80 bg-card py-0.5 shadow-md";
+/** `max-h-44`, the tallest the list gets. */
+const INLINE_CARD_DROPDOWN_MAX_PX = 176;
 
 function stopCardActivation(e: { stopPropagation: () => void }) {
   e.stopPropagation();
@@ -278,25 +285,9 @@ function inlineCardOptionClass(active: boolean): string {
   }`;
 }
 
-function useInlineDropdownDismiss(
-  wrapperRef: RefObject<HTMLDivElement | null>,
-  open: boolean,
-  onClose: () => void
-) {
-  useEffect(() => {
-    if (!open) return;
-    const onDocMouseDown = (event: MouseEvent) => {
-      if (!wrapperRef.current?.contains(event.target as Node)) {
-        onClose();
-      }
-    };
-    document.addEventListener("mousedown", onDocMouseDown);
-    return () => document.removeEventListener("mousedown", onDocMouseDown);
-  }, [open, onClose, wrapperRef]);
-}
-
 function InlineCardDropdownList({
   id,
+  style,
   options,
   activeIdx,
   onSelect,
@@ -304,6 +295,7 @@ function InlineCardDropdownList({
   optionRefs,
 }: {
   id: string;
+  style: CSSProperties;
   options: Array<{ key: string; label: string }>;
   activeIdx: number;
   onSelect: (idx: number) => void;
@@ -314,8 +306,8 @@ function InlineCardDropdownList({
     optionRefs.current[activeIdx]?.scrollIntoView({ block: "nearest" });
   }, [activeIdx, optionRefs]);
 
-  return (
-    <ul id={id} role="listbox" className={INLINE_CARD_DROPDOWN_CLASS}>
+  return createPortal(
+    <ul id={id} role="listbox" style={style} className={INLINE_CARD_DROPDOWN_CLASS}>
       {options.map((option, idx) => (
         <li
           key={option.key}
@@ -335,10 +327,16 @@ function InlineCardDropdownList({
           {option.label}
         </li>
       ))}
-    </ul>
+    </ul>,
+    document.body
   );
 }
 
+/**
+ * Duration on the card row. A number offers its units ("3" → days, weeks, …);
+ * "2-3", "3 w", "3 din" and "since morning" work too, and any other words are
+ * kept as typed. Leaving the box saves it, so a typed number is never lost.
+ */
 function InlineDurationCombo({
   id,
   value,
@@ -351,106 +349,110 @@ function InlineDurationCombo({
   onChange: (next: string) => void;
 }) {
   const listId = `${id}-list`;
-  const wrapperRef = useRef<HTMLDivElement>(null);
   const optionRefs = useRef<Array<HTMLLIElement | null>>([]);
-  const activeIdxRef = useRef(0);
-  const durationOptionsRef = useRef<
-    ReturnType<typeof buildInlineDurationOptions>
-  >([]);
-  const [draft, setDraft] = useState("");
-  const [open, setOpen] = useState(false);
+  /** What is being typed; null while the box is not being edited. */
+  const [draft, setDraft] = useState<string | null>(null);
+  const [listOpen, setListOpen] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
-  const parsed = parseDuration(value);
+  /** Typed or moved through the list: only then does leaving the box save. */
+  const touchedRef = useRef(false);
+  const justFocusedRef = useRef(false);
 
-  const numericDraft = draft.replace(/\D/g, "");
-  const n = Number.parseInt(numericDraft, 10);
-  const durationOptions = useMemo(
-    () => (Number.isFinite(n) && n > 0 ? buildInlineDurationOptions(n) : []),
-    [n]
+  const saved = useMemo(() => splitDuration(value), [value]);
+  const choices = useMemo(
+    () => (draft === null ? [] : durationChoices(draft, saved?.unit)),
+    [draft, saved]
   );
-  const listOptions = useMemo(
-    () => durationOptions.map((o) => ({ key: o.unit, label: o.label })),
-    [durationOptions]
+  const options = useMemo(
+    () =>
+      choices.map((choice) => ({
+        key: choice,
+        label: formatDurationLabel(choice),
+      })),
+    [choices]
   );
-  const showDropdown = open && listOptions.length > 0;
+  const showDropdown = listOpen && options.length > 0;
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const listStyle = useDropdownAnchor(inputRef, showDropdown, INLINE_CARD_DROPDOWN_MAX_PX);
 
-  useEffect(() => {
-    activeIdxRef.current = activeIdx;
-  }, [activeIdx]);
-  useEffect(() => {
-    durationOptionsRef.current = durationOptions;
-  }, [durationOptions]);
-
-  const committedLabel = parsed
-    ? formatDurationOptionLabel(parsed.value, parsed.unit)
-    : value.trim() || "";
-
-  const closeDropdown = useCallback(() => setOpen(false), []);
-  useInlineDropdownDismiss(wrapperRef, open, closeDropdown);
-
-  const commit = (serialized: string) => {
-    onChange(serialized);
-    setDraft("");
-    setOpen(false);
+  const save = (next: string) => {
+    touchedRef.current = false;
+    setDraft(null);
+    setListOpen(false);
+    if (next !== value) onChange(next);
   };
 
   const handleFocus = () => {
-    setOpen(true);
-    setDraft(parsed ? String(parsed.value) : "");
+    touchedRef.current = false;
+    justFocusedRef.current = true;
+    setDraft(saved?.amount ?? value.trim());
+    setListOpen(true);
     setActiveIdx(0);
   };
 
+  const handleBlur = () => {
+    if (draft === null) return;
+    if (touchedRef.current) save(choices[activeIdx] ?? draft.trim());
+    else save(value);
+  };
+
   const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const next = e.target.value.replace(/\D/g, "").slice(0, 4);
-    setDraft(next);
-    setOpen(true);
+    touchedRef.current = true;
+    setDraft(e.target.value);
+    setListOpen(true);
     setActiveIdx(0);
-    if (!next) onChange("");
+  };
+
+  const moveTo = (idx: number) => {
+    touchedRef.current = true;
+    setActiveIdx(Math.min(Math.max(idx, 0), options.length - 1));
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     stopCardActivation(e);
-    if (!showDropdown) {
-      if (e.key === "Escape") setOpen(false);
-      return;
-    }
-    if (e.key === "ArrowDown") {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (e.key === "Enter") {
       e.preventDefault();
-      setActiveIdx((idx) => Math.min(idx + 1, listOptions.length - 1));
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setActiveIdx((idx) => Math.max(idx - 1, 0));
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      const picked = durationOptionsRef.current[activeIdxRef.current];
-      if (picked) commit(picked.serialized);
+      e.currentTarget.blur();
     } else if (e.key === "Escape") {
       e.preventDefault();
-      setOpen(false);
+      touchedRef.current = false;
+      setDraft(saved?.amount ?? value.trim());
+      setListOpen(false);
+    } else if (showDropdown && e.key === "ArrowDown") {
+      e.preventDefault();
+      moveTo(activeIdx + 1);
+    } else if (showDropdown && e.key === "ArrowUp") {
+      e.preventDefault();
+      moveTo(activeIdx - 1);
     }
   };
 
+  const label = formatDurationLabel(value);
+
   return (
     <div
-      ref={wrapperRef}
-      className="relative w-[5.75rem] shrink-0"
+      className="relative w-[6.5rem] shrink-0"
       onClick={stopCardActivation}
       onKeyDown={stopCardActivation}
     >
       <input
+        ref={inputRef}
         type="text"
-        inputMode="numeric"
-        value={open ? draft : committedLabel}
+        value={draft ?? label}
         onChange={handleChange}
         onFocus={handleFocus}
-        onClick={() => {
-          if (!disabled) handleFocus();
+        onClick={(e) => {
+          // A first click selects what is there, so typing replaces it.
+          if (justFocusedRef.current) e.currentTarget.select();
+          justFocusedRef.current = false;
         }}
-        onBlur={() => {
-          window.setTimeout(() => setOpen(false), 120);
-        }}
+        onBlur={handleBlur}
         onKeyDown={handleKeyDown}
         placeholder="Duration"
+        title={label || undefined}
+        maxLength={60}
+        autoComplete="off"
         disabled={disabled}
         aria-label="Duration"
         aria-expanded={showDropdown}
@@ -462,15 +464,17 @@ function InlineDurationCombo({
         role="combobox"
         className={`${INLINE_CARD_CONTROL_CLASS} placeholder:text-muted-foreground/70`}
       />
-      {showDropdown ? (
+      {listStyle ? (
         <InlineCardDropdownList
           id={listId}
-          options={listOptions}
+          style={listStyle}
+          options={options}
           activeIdx={activeIdx}
           onActiveIdxChange={setActiveIdx}
           onSelect={(idx) => {
-            const picked = durationOptions[idx];
-            if (picked) commit(picked.serialized);
+            save(choices[idx] ?? "");
+            // Leave the box: typing on would land inside "4 Months".
+            inputRef.current?.blur();
           }}
           optionRefs={optionRefs}
         />
@@ -683,7 +687,8 @@ function ComplaintSummaryRow({
   parsedCue,
   onRefine,
 }: ComplaintCardSummaryProps) {
-  const associatedNames = listAssociatedComplaintNames(value);
+  const associatedNames = listAssociatedNamesToShow(value);
+  const mismatches = readOnly ? [] : titleMismatches(value);
   const displayName =
     formatComplaintDisplayName(value.name) ||
     (depth === 1 ? "Associated symptom" : "Untitled complaint");
@@ -856,10 +861,10 @@ function ComplaintSummaryRow({
           </div>
 
           <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 items-baseline text-sm font-medium leading-tight">
-              <span className="min-w-0 truncate">{displayName}</span>
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-1 text-sm font-medium leading-tight">
+              <span className="min-w-0 max-w-full break-words">{displayName}</span>
               {parsedCue ? (
-                <span className="ml-1 shrink-0 self-center">{parsedCue}</span>
+                <span className="shrink-0 self-center">{parsedCue}</span>
               ) : null}
               {associatedNames.length > 0 ? (
                 <ComplaintAssociatedNamesInline names={associatedNames} />
@@ -878,6 +883,16 @@ function ComplaintSummaryRow({
                 {hasNotes ? <ComplaintCollapsedNote text={notesText} /> : null}
               </div>
             ) : null}
+            {mismatches.map((mismatch) => (
+              <p
+                key={mismatch}
+                data-testid="complaint-card-mismatch"
+                className="mt-0.5 flex items-center gap-1 text-xs text-amber-800 dark:text-amber-200"
+              >
+                <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden />
+                {mismatch}
+              </p>
+            ))}
           </div>
         </div>
 
@@ -1782,6 +1797,51 @@ function ComplaintCardCollapseLip({
 }
 
 /**
+ * Which details are open, worked out from the title. The doctor can pick
+ * another type; the first choice goes back to what the app understood.
+ */
+function DetailsForField({
+  id,
+  complaint,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  complaint: Complaint;
+  disabled?: boolean;
+  onChange: (category: ComplaintCategory | null) => void;
+}) {
+  const understood = understandComplaint(complaint.name).category;
+  const chosen = isDetailsKindChosen(complaint.name, complaint.category)
+    ? complaint.category!
+    : "";
+  return (
+    <div className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+      <label htmlFor={id} className="shrink-0">
+        Details for
+      </label>
+      <select
+        id={id}
+        value={chosen}
+        disabled={disabled}
+        onChange={(e) => {
+          const next = e.target.value;
+          onChange(isComplaintCategory(next) ? next : null);
+        }}
+        className="h-7 min-w-0 max-w-[14rem] cursor-pointer truncate rounded-md border border-transparent bg-transparent px-1 font-medium text-foreground hover:border-border focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50"
+      >
+        <option value="">{detailsForLabel(complaint.name, null)}</option>
+        {COMPLAINT_KINDS.filter((kind) => kind !== understood).map((kind) => (
+          <option key={kind} value={kind}>
+            {complaintKindLabel(kind)}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+/**
  * Keep the heavy expanded body mounted while open *and* through the close fold,
  * then unmount it — so the collapse animates (the body is still there as it folds)
  * without leaving every collapsed complaint's editor (autocomplete, media strip,
@@ -1838,12 +1898,9 @@ export function ComplaintCard({
       resolveComplaintAttributeFields({
         complaintName: value.name,
         category: resolvedCategory,
+        laterality: value.laterality,
       }),
-    [value.name, resolvedCategory]
-  );
-  const attributeKeys = useMemo(
-    () => attributeFields.map((field) => field.key),
-    [attributeFields]
+    [value.name, value.laterality, resolvedCategory]
   );
   const expandedFields = useMemo(
     () =>
@@ -1880,49 +1937,6 @@ export function ComplaintCard({
     [attributeFields]
   );
   const suggestions = EMPTY_ATTRIBUTE_SUGGESTIONS;
-
-  // Name-derived fill, applied once per recognised name (mirrors the capture
-  // parse so editing a card's name re-parses trailing detail — subj-13 §2).
-  // Precedence: parsed free-text > name-default prefill. Both fill EMPTY fields
-  // only, so a doctor's entry is never overwritten. The catalog/typed name is
-  // left untouched here (no rename on manual edit); only field slots are filled.
-  const appliedNameDefaultsForRef = useRef<string | null>(null);
-  useEffect(() => {
-    const trimmed = value.name.trim();
-    if (!trimmed) {
-      appliedNameDefaultsForRef.current = null;
-      return;
-    }
-    const nameKey = trimmed.toLowerCase();
-    if (appliedNameDefaultsForRef.current === nameKey) return;
-    appliedNameDefaultsForRef.current = nameKey;
-
-    const nameDefaults = resolveComplaintNameFieldDefaults(value.name);
-    const parsed = parseComplaintText(value.name);
-    const patch: Partial<Complaint> = {};
-    for (const fieldKey of attributeKeys) {
-      const parsedValue = (parsed.patch as Record<string, unknown>)[fieldKey];
-      const implied =
-        typeof parsedValue === "string" && parsedValue
-          ? parsedValue
-          : nameDefaults[fieldKey];
-      if (typeof implied !== "string" || !implied) continue;
-      const current = value[fieldKey];
-      if (typeof current === "string" && current.trim()) continue;
-      if (
-        fieldKey === "laterality" &&
-        !isLateralityValidForComplaint(
-          value.name,
-          value.category ?? undefined,
-          implied
-        )
-      ) {
-        continue;
-      }
-      (patch as Record<string, string>)[fieldKey] = implied;
-    }
-    if (Object.keys(patch).length > 0) onPatch(index, patch);
-  }, [value, attributeKeys, index, onPatch]);
 
   const associatedSuggestionChips = useMemo(
     () =>
@@ -1970,10 +1984,7 @@ export function ComplaintCard({
   const bodyMounted = useExpandedBodyMounted(expanded);
 
   const handlePatch = (patch: Partial<Complaint>) => {
-    let nextPatch =
-      typeof patch.name === "string"
-        ? { ...patch, name: formatComplaintDisplayName(patch.name) }
-        : patch;
+    let nextPatch = patch;
     const nextMeasuredBy =
       nextPatch.measuredBy !== undefined
         ? nextPatch.measuredBy
@@ -1995,47 +2006,26 @@ export function ComplaintCard({
     depth === 1 && parentName
       ? `Finish and collapse associated symptom ${index + 1} of ${parentName}`
       : `Finish and collapse complaint ${index + 1}`;
+  // Boxes the old title filled follow the new one; the doctor's own stay.
+  const handleNameChange = (typed: string) => {
+    const name = typed.charAt(0).toUpperCase() + typed.slice(1);
+    handlePatch(followTitle(value, { name }));
+  };
+  const handleNameFinished = () => {
+    const patch = finishTitle(value);
+    if (Object.keys(patch).length > 0) handlePatch(patch);
+  };
   const handleComplaintSelect = (complaint: ComplaintMasterRow) => {
     const nextCategory = isComplaintCategory(complaint.category)
       ? complaint.category
       : undefined;
-    handlePatch({ name: complaint.name, category: nextCategory });
+    handlePatch(pickTitle(value, complaint.name, nextCategory));
     if (token) {
       void recordNoteFavoriteUse(token, {
         fieldKey: "complaint_name",
         value: complaint.name,
       });
     }
-  };
-
-  const handleAddAssociated = ({
-    name,
-    category,
-    rawText,
-  }: ComplaintCapturePayload) => {
-    if (!dispatch) return;
-    // Parse typed detail off the original text; keep the catalog name when one
-    // matched. Children are one level deep, so nested `associated` is ignored.
-    const parsed = parseComplaintText(rawText?.trim() || name);
-    const childName = formatComplaintDisplayName(
-      (rawText ? name.trim() : parsed.name) || name.trim()
-    );
-    const child = createEmptyComplaint();
-    child.name = childName;
-    if (category) child.category = category;
-    Object.assign(child, parsed.patch);
-    if (
-      !isLateralityValidForComplaint(
-        child.name,
-        child.category ?? undefined,
-        child.laterality
-      )
-    ) {
-      delete child.laterality;
-    }
-    // Children are one level deep, so any nested `associated` is dropped here.
-    recordParsedFields(child.id, buildParsedCueItems(child, parsed.patch, []));
-    dispatch({ type: "ADD_COMPLAINT", complaint: child, parentId: value.id });
   };
 
   const resolveChildPromoteBlockedReason = (
@@ -2104,13 +2094,13 @@ export function ComplaintCard({
             <ComplaintAutocomplete
               inputId={`complaint-name-${value.id}`}
               value={value.name}
-              onChange={(name) => handlePatch({ name })}
+              onChange={handleNameChange}
               onSelect={handleComplaintSelect}
+              onFinish={handleNameFinished}
               token={token}
               disabled={rowDisabled}
               inputRef={nameInputRef}
               ariaLabel="Complaint name"
-              className="min-h-9 [&_input]:min-h-9 [&_input]:py-1.5 [&_input]:text-sm"
             />
           ) : (
             <input
@@ -2118,7 +2108,8 @@ export function ComplaintCard({
               ref={nameInputRef}
               type="text"
               value={value.name}
-              onChange={(e) => handlePatch({ name: e.target.value })}
+              onChange={(e) => handleNameChange(e.target.value)}
+              onBlur={handleNameFinished}
               placeholder="e.g. Headache"
               disabled={rowDisabled}
               className={COMPLAINT_CARD_COMPACT_INPUT}
@@ -2126,6 +2117,12 @@ export function ComplaintCard({
               aria-label="Complaint name"
             />
           )}
+          <DetailsForField
+            id={`complaint-details-for-${value.id}`}
+            complaint={value}
+            disabled={rowDisabled}
+            onChange={(category) => handlePatch(followTitle(value, { category }))}
+          />
         </div>
 
         <PrescriptionMediaStrip
@@ -2157,7 +2154,13 @@ export function ComplaintCard({
             setActiveChildId={setActiveChildId}
             disabled={rowDisabled}
             token={token}
-            onAddChild={handleAddAssociated}
+            onAddChild={(child) =>
+              dispatch({
+                type: "ADD_COMPLAINT",
+                complaint: child,
+                parentId: value.id,
+              })
+            }
             onPatchChild={(childIndex, patch) =>
               dispatch({
                 type: "UPDATE_COMPLAINT",
@@ -2304,6 +2307,7 @@ export function ComplaintCard({
       )}
       onKeyDown={(e) => {
         if (e.key === "Escape" && isComplaintComplete(value)) {
+          if (expanded) handleNameFinished();
           onRequestCollapse?.(index, "explicit");
         }
       }}

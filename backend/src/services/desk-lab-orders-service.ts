@@ -4,7 +4,8 @@
  * Staff read `{ orderId, label, kind, status, … }` only — never the
  * prescription (DVP-DL-11). Orders appear after attest (DVP-DL-12).
  * Pending is derived; closed rows live on visit_lab_order_fulfillments
- * (DVP-DL-13). Service-role reads because prescription RLS is doctor-only.
+ * (DVP-DL-13). A package opens into its tests so each one can be closed
+ * (INV-D12). Service-role reads because prescription RLS is doctor-only.
  * Logs: appointment id + counts. No test names, no reasons, no patient
  * identifiers.
  */
@@ -14,6 +15,7 @@ import { logger } from '../config/logger';
 import { handleSupabaseError } from '../utils/db-helpers';
 import { logAuditEvent } from '../utils/audit-logger';
 import { InternalError, NotFoundError, ValidationError } from '../utils/errors';
+import { investigationTestLines } from '../utils/investigation-test-lines';
 import type { Sex } from '../types/database';
 
 export const PENDING_LAB_WINDOW_DAYS = 60;
@@ -155,19 +157,17 @@ export function isSupersededRow(supersededById: unknown): boolean {
   return typeof supersededById === 'string' && supersededById.length > 0;
 }
 
-export function projectInvestigationOrders(raw: unknown): DeskLabOrder[] {
-  if (!Array.isArray(raw)) return [];
-  const orders: DeskLabOrder[] = [];
-  for (const item of raw) {
-    if (!item || typeof item !== 'object') continue;
-    const rec = item as Record<string, unknown>;
-    const orderId = typeof rec.id === 'string' ? rec.id.trim() : '';
-    const label = typeof rec.label === 'string' ? rec.label.trim() : '';
-    const kind = typeof rec.kind === 'string' ? rec.kind.trim() : '';
-    if (!orderId || !label || !kind) continue;
-    orders.push({ orderId, label, kind, ...emptyFulfillment() });
-  }
-  return orders;
+/**
+ * One order per test. A package already closed under its own id stays one line,
+ * so it does not come back as pending tests. Undo removes that row and opens it.
+ */
+export function projectInvestigationOrders(
+  raw: unknown,
+  closedIds: ReadonlySet<string> = new Set()
+): DeskLabOrder[] {
+  return investigationTestLines(raw, closedIds)
+    .filter((line) => line.id && line.kind)
+    .map(({ id, label, kind }) => ({ orderId: id, label, kind, ...emptyFulfillment() }));
 }
 
 export function isLabNotDoneReasonCode(value: string): value is LabNotDoneReasonCode {
@@ -303,10 +303,17 @@ function patientDemographics(row: PendingAppointmentRow): {
   };
 }
 
-function ordersFromCurrentRx(rows: readonly PrescriptionOrderRow[]): DeskLabOrder[] {
+function ordersFromCurrentRx(
+  rows: readonly PrescriptionOrderRow[],
+  fulfillments: readonly FulfillmentRow[] = []
+): DeskLabOrder[] {
   const current = pickCurrentPrescription(rows);
   if (!current || !isAttestedStamp(current.attested_at)) return [];
-  return projectInvestigationOrders(current.investigations_orders_json);
+  const closedIds = new Set(fulfillments.map((row) => row.order_id));
+  return applyLabOrderFulfillments(
+    projectInvestigationOrders(current.investigations_orders_json, closedIds),
+    fulfillments
+  );
 }
 
 function chunkIds(ids: readonly string[], size = POSTGREST_IN_CHUNK): string[][] {
@@ -363,13 +370,12 @@ export async function listLabOrdersForAppointment(
 
   if (rxError) handleSupabaseError(rxError, correlationId);
 
-  const baseOrders = ordersFromCurrentRx((rxRows ?? []) as PrescriptionOrderRow[]);
   const fulfillments = await listFulfillmentsForAppointments(
     [appointmentId],
     doctorId,
     correlationId
   );
-  const orders = applyLabOrderFulfillments(baseOrders, fulfillments);
+  const orders = ordersFromCurrentRx((rxRows ?? []) as PrescriptionOrderRow[], fulfillments);
 
   await logAuditEvent({
     correlationId,
@@ -418,13 +424,9 @@ export async function listPendingLabAppointments(
     rxByAppointment.set(row.appointment_id, list);
   }
 
-  const orderedByAppointment = new Map<string, DeskLabOrder[]>();
-  for (const [appointmentId, rows] of rxByAppointment) {
-    const orders = ordersFromCurrentRx(rows);
-    if (orders.length > 0) orderedByAppointment.set(appointmentId, orders);
-  }
-
-  const candidateIds = [...orderedByAppointment.keys()];
+  const candidateIds = [...rxByAppointment]
+    .filter(([, rows]) => ordersFromCurrentRx(rows).length > 0)
+    .map(([appointmentId]) => appointmentId);
   if (candidateIds.length === 0) {
     return emptyPendingAudit(actorId, doctorId, correlationId);
   }
@@ -487,8 +489,8 @@ export async function listPendingLabAppointments(
   const items: DeskPendingLabItem[] = [];
   for (const appointment of inWindow) {
     const docs = docsByAppointment.get(appointment.id) ?? [];
-    const orders = applyLabOrderFulfillments(
-      orderedByAppointment.get(appointment.id) ?? [],
+    const orders = ordersFromCurrentRx(
+      rxByAppointment.get(appointment.id) ?? [],
       fulfillmentsByAppointment.get(appointment.id) ?? []
     );
     if (orders.length === 0) continue;
@@ -606,12 +608,16 @@ export async function upsertLabOrderFulfillments(
 
   if (rxError) handleSupabaseError(rxError, correlationId);
 
-  const baseOrders = ordersFromCurrentRx((rxRows ?? []) as PrescriptionOrderRow[]);
-  if (baseOrders.length === 0) {
+  const prescriptions = (rxRows ?? []) as PrescriptionOrderRow[];
+  const listed = ordersFromCurrentRx(
+    prescriptions,
+    await listFulfillmentsForAppointments([appointmentId], doctorId, correlationId)
+  );
+  if (listed.length === 0) {
     throw new ValidationError('No tests on this visit yet.');
   }
 
-  const allowed = new Set(baseOrders.map((order) => order.orderId));
+  const allowed = new Set(listed.map((order) => order.orderId));
   for (const update of unique) {
     if (!allowed.has(update.orderId)) {
       throw new ValidationError('That test is not on this visit.');
@@ -732,7 +738,7 @@ export async function upsertLabOrderFulfillments(
     doctorId,
     correlationId
   );
-  const orders = applyLabOrderFulfillments(baseOrders, fulfillments);
+  const orders = ordersFromCurrentRx(prescriptions, fulfillments);
 
   await logAuditEvent({
     correlationId,

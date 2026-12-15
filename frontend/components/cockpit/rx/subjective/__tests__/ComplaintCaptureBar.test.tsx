@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ComplaintCaptureBar } from "@/components/cockpit/rx/subjective/ComplaintCaptureBar";
+import { searchComplaints } from "@/lib/api/complaint-master";
 
 vi.mock("@/lib/api/complaint-master", () => ({
   searchComplaints: vi.fn().mockResolvedValue({
@@ -57,29 +58,76 @@ describe("ComplaintCaptureBar hint", () => {
     expect(screen.queryByText(/plain text|negation|vernacular|one complaint/i)).not.toBeInTheDocument();
   });
 
-  it("warns on negation without committing AI", () => {
+  it("keeps a line with a denied symptom as typed", () => {
     const onCapture = vi.fn();
     render(<ComplaintCaptureBar onCapture={onCapture} />);
     const input = screen.getByLabelText(/Add chief complaint/i);
     fireEvent.change(input, { target: { value: "no fever but cough" } });
-    expect(
-      screen.getByText(/negation isn't understood — it will stay in the name/i),
-    ).toBeInTheDocument();
+    expect(screen.queryByText(/↵/)).not.toBeInTheDocument();
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onCapture).toHaveBeenCalledWith(
       expect.objectContaining({ name: "no fever but cough" }),
     );
   });
 
-  it("warns that a long bare list adds as one complaint", () => {
+  it("says how many cards a line will add", () => {
     renderBar();
+    typeDraft("fever, cough, cold 3 days");
+    expect(screen.getByText(/adds 3 cards/i).textContent).toBe(
+      "↵ adds 3 cards: Fever × 3 days · Cough × 3 days · Cold × 3 days. Shift+↵ keeps one card",
+    );
     typeDraft("fever cough loose motions body ache weakness");
-    expect(
-      screen.getByText(/no details recognised — adds as one complaint/i),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/adds 5 cards/i)).toBeInTheDocument();
   });
 
-  it("emits the frequent habit pack on Enter", async () => {
+  it("asks for one card on Shift+Enter", () => {
+    const onCapture = vi.fn();
+    render(<ComplaintCaptureBar onCapture={onCapture} />);
+    const input = screen.getByLabelText(/Add chief complaint/i);
+    fireEvent.change(input, { target: { value: "fever, cough" } });
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+    expect(onCapture).toHaveBeenCalledWith({ name: "fever, cough", oneCard: true });
+  });
+
+  it("shows the note about the last line until the doctor types again", () => {
+    render(<ComplaintCaptureBar onCapture={vi.fn()} note="Already added: Fever." />);
+    expect(screen.getByText("Already added: Fever.")).toBeInTheDocument();
+    typeDraft("c");
+    expect(screen.queryByText("Already added: Fever.")).not.toBeInTheDocument();
+  });
+
+  it("keeps what was typed before a tapped suggestion", async () => {
+    vi.mocked(searchComplaints).mockResolvedValue({
+      success: true,
+      data: {
+        results: [
+          {
+            id: "c-cough",
+            name: "Cough",
+            synonyms: [],
+            category: "cough",
+            created_at: "",
+            updated_at: "",
+          },
+        ],
+      },
+      meta: { timestamp: "", requestId: "" },
+    });
+    const onCapture = vi.fn();
+    render(<ComplaintCaptureBar token="test-token" onCapture={onCapture} />);
+    const input = screen.getByLabelText(/Add chief complaint/i);
+    fireEvent.change(input, { target: { value: "fever 2 days, cou" } });
+    fireEvent.mouseDown(await screen.findByRole("option"));
+    expect(vi.mocked(searchComplaints).mock.lastCall?.[1]).toBe("cou");
+    expect(onCapture).toHaveBeenCalledWith({
+      name: "Cough",
+      category: "cough",
+      rawText: "cou",
+      typedBefore: "fever 2 days,",
+    });
+  });
+
+  it("emits the usual version once it is picked", async () => {
     mockUseDoctorComplaintCombos.mockReturnValue({
       combos: [
         {
@@ -107,6 +155,7 @@ describe("ComplaintCaptureBar hint", () => {
       expect(screen.getByTestId("complaint-combo-option")).toBeInTheDocument();
     });
 
+    fireEvent.keyDown(input, { key: "ArrowDown" });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onCapture).toHaveBeenCalledWith(
       expect.objectContaining({

@@ -1,24 +1,25 @@
 /**
- * Cockpit document-fullscreen. Targets `#dashboard-shell` so the
- * appointment workspace fills the monitor. VideoRoom owns a different
- * element (the stage) — do not steal that element.
+ * Cockpit document-fullscreen. Targets the document, not `#dashboard-shell`:
+ * menus, side sheets and dialogs are portaled to the body, and a full-screen
+ * shell hid them (found 13 Dec 2026). The shell only marks a dashboard page.
+ * VideoRoom owns a different element (the stage) — do not steal that element.
  */
 
 export const DASHBOARD_SHELL_ID = "dashboard-shell";
 
 export function isCockpitDocumentFullscreen(): boolean {
   if (typeof document === "undefined") return false;
-  const el = document.getElementById(DASHBOARD_SHELL_ID);
-  return Boolean(el && document.fullscreenElement === el);
+  const shell = document.getElementById(DASHBOARD_SHELL_ID);
+  return Boolean(shell && document.fullscreenElement === document.documentElement);
 }
 
 export function requestCockpitDocumentFullscreen(): void {
   if (typeof document === "undefined") return;
   if (document.fullscreenElement) return;
-  const el = document.getElementById(DASHBOARD_SHELL_ID) as
-    | (HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void })
-    | null;
-  if (!el) return;
+  if (!document.getElementById(DASHBOARD_SHELL_ID)) return;
+  const el = document.documentElement as HTMLElement & {
+    webkitRequestFullscreen?: () => Promise<void> | void;
+  };
   const req =
     el.requestFullscreen?.bind(el) ?? el.webkitRequestFullscreen?.bind(el);
   if (!req) return;

@@ -29,9 +29,7 @@ import {
   COPY_ALL_SUBJECTIVE_SELECTION,
   buildSubjectiveCarryForwardActions,
 } from "@/lib/cockpit/carry-forward-subjective";
-import {
-  buildSubjectiveTemplateApplyActions,
-} from "@/lib/cockpit/apply-subjective-template";
+import { addSubjectiveTemplate } from "@/lib/cockpit/apply-subjective-template";
 import {
   buildConfirmedDefaultsPatch,
   filterSuggestionsForEmptyFields,
@@ -113,11 +111,12 @@ describe("subj-10 close-gate · Subjective-tab integration smoke", () => {
     state = rxFormReducer(state, { type: "ADD_COMPLAINT", complaint: named("c-1", "Headache") });
     state = rxFormReducer(state, { type: "ADD_COMPLAINT", complaint: named("c-2", "Fever") });
     state = rxFormReducer(state, { type: "ADD_COMPLAINT", complaint: named("c-3", "Cough") });
-    expect(state.fields.complaints.map((c) => c.name)).toEqual(["Headache", "Fever", "Cough"]);
+    // Newest on top.
+    expect(state.fields.complaints.map((c) => c.name)).toEqual(["Cough", "Fever", "Headache"]);
 
-    // 2. Reorder — move Cough to the front.
+    // 2. Reorder — move Headache to the front.
     state = rxFormReducer(state, { type: "REORDER_COMPLAINTS", fromIndex: 2, toIndex: 0 });
-    expect(state.fields.complaints.map((c) => c.name)).toEqual(["Cough", "Headache", "Fever"]);
+    expect(state.fields.complaints.map((c) => c.name)).toEqual(["Headache", "Cough", "Fever"]);
 
     // 3. Carry-forward from last visit (copy all) replaces the working set.
     const carryActions = buildSubjectiveCarryForwardActions(
@@ -141,7 +140,7 @@ describe("subj-10 close-gate · Subjective-tab integration smoke", () => {
     expect(state.fields.familyHistory).toBe("Mother: migraine");
     expect(state.fields.socialHistoryStructured.smoking?.status).toBe("never");
 
-    // 4. Apply a subjective preset (replaces complaints + histories).
+    // 4. Apply a subjective preset: adds to what is there (TPL-D1).
     const template = {
       id: "tpl-1",
       doctor_id: "doc-1",
@@ -168,10 +167,11 @@ describe("subj-10 close-gate · Subjective-tab integration smoke", () => {
       updated_at: "2026-06-01T00:00:00Z",
     } as DoctorRxTemplate;
 
-    for (const action of buildSubjectiveTemplateApplyActions(template)) {
+    for (const action of addSubjectiveTemplate(template, state.fields).actions) {
       state = rxFormReducer(state, action);
     }
-    expect(state.fields.complaints.map((c) => c.name)).toEqual(["Sore throat"]);
+    expect(state.fields.complaints.map((c) => c.name)).toEqual(["Sore throat", "Migraine"]);
+    expect(state.fields.familyHistory).toBe("Mother: migraine");
     expect(state.fields.socialHistoryStructured.smoking?.status).toBe("never");
     expect(state.fields.socialHistory).toBe("Smoking: Non-smoker");
 
@@ -204,7 +204,8 @@ describe("subj-10 close-gate · Subjective-tab integration smoke", () => {
 
     // 6. Autosave payload derives cc/hopi from the structured complaints.
     const payload = buildRxPayload(state.fields);
-    expect(payload.cc).toBe("Sore throat");
+    expect(payload.cc).toContain("Sore throat");
+    expect(payload.cc).toContain("Migraine");
     expect(payload.hopi).toContain("Sore throat");
 
     // 7. Reload restores the structured state from the persisted row.
@@ -232,7 +233,7 @@ describe("subj-10 close-gate · Subjective-tab integration smoke", () => {
     } as PrescriptionWithRelations;
 
     const restored = rxFormFieldsFromPrescription(reloadedRow);
-    expect(restored.complaints.map((c) => c.name)).toEqual(["Sore throat"]);
+    expect(restored.complaints.map((c) => c.name)).toEqual(["Sore throat", "Migraine"]);
     expect(restored.complaints[0].duration).toBe("2d");
     expect(restored.socialHistory).toBe("Smoking: Non-smoker");
     expect(restored.socialHistoryStructured.smoking?.status).toBe("never");
@@ -316,12 +317,13 @@ describe("subj-10 close-gate · Subjective-tab integration smoke", () => {
       updated_at: "2026-06-01T00:00:00Z",
     } as DoctorRxTemplate;
 
-    for (const action of buildSubjectiveTemplateApplyActions(template)) {
+    for (const action of addSubjectiveTemplate(template, state.fields).actions) {
       state = rxFormReducer(state, action);
     }
 
     expect(state.fields.socialHistoryStructured.travel?.place).toBe("Delhi");
-    expect(state.fields.socialHistoryStructured.sleep?.hoursPerNight).toBe(7);
+    // Sleep was already written, so the template leaves it (TPL-D1).
+    expect(state.fields.socialHistoryStructured.sleep?.hoursPerNight).toBe(6);
     expect(state.fields.socialHistory).toContain("Travel: Delhi");
   });
 

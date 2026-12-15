@@ -21,6 +21,7 @@ import { RX_FIELD_INPUT_CLASS } from "@/components/cockpit/rx/sections/field-sty
 import { Badge } from "@/components/ui/badge";
 import { canEditPrescriptionDraft, type CockpitState } from "@/lib/patient-profile/state";
 import { trackCockpitV2RMiddleAssessmentLanded } from "@/lib/patient-profile/telemetry";
+import { cn } from "@/lib/utils";
 
 export interface AssessmentStripProps {
   state: CockpitState;
@@ -76,7 +77,7 @@ export function AssessmentStrip({ state, appointmentId }: AssessmentStripProps) 
         onChange={(e) => setField("provisionalDiagnosis", e.target.value)}
         disabled={!isEditable}
         placeholder="Provisional diagnosis"
-        className={`${RX_FIELD_INPUT_CLASS} mt-0 min-w-[200px] flex-1 py-1`}
+        className={cn(RX_FIELD_INPUT_CLASS, "mt-0 min-w-[200px] flex-1")}
         maxLength={500}
       />
       <span className="shrink-0 text-xs text-muted-foreground" aria-hidden>

@@ -84,7 +84,7 @@ function GcsComponentInput({
           if (!Number.isFinite(n)) return;
           onChange(n);
         }}
-        className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-7 w-12 shrink-0 py-1 text-xs sm:w-14")}
+        className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-8 w-12 shrink-0 py-1 text-xs sm:w-14")}
         aria-label={`${def.label} in ${unit.unit}`}
         data-testid={`gcs-component-${componentKey}`}
       />
@@ -203,7 +203,7 @@ export function GcsScoreSection({
                 if (!Number.isFinite(n)) return;
                 setField("vitalsGcsTotal", n);
               }}
-              className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-7 w-14 shrink-0 py-1 text-xs sm:w-16")}
+              className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-8 w-14 shrink-0 py-1 text-xs sm:w-16")}
               aria-label={`${label} in ${totalUnit.unit}`}
               data-testid="gcs-total-input"
             />

@@ -79,7 +79,7 @@ describe("CockpitPalette — Prescribe mode (pad-05)", () => {
     presets.enabledCalls = [];
   });
 
-  it("offers Consult, Prescribe and AxoAid, with no S · O · A · P buttons, and the switch", () => {
+  it("offers Consult and Prescribe, with no S · O · A · P buttons, and the switch", () => {
     render(
       <CockpitPalette
         panes={makePanes()}
@@ -95,13 +95,13 @@ describe("CockpitPalette — Prescribe mode (pad-05)", () => {
       Array.from(palette.querySelectorAll("[data-palette-pane-id]")).map((el) =>
         el.getAttribute("data-palette-pane-id"),
       ),
-    ).toEqual(["body", "prescribe", "halo-sense"]);
+    ).toEqual(["body", "prescribe"]);
     for (const glyph of ["subjective", "objective", "assessment", "plan"]) {
       expect(palette.querySelector(`[data-palette-pane-id="${glyph}"]`)).toBeNull();
     }
   });
 
-  it("puts the switch first on the row, before the describe bar and the pane buttons, so it keeps its place across modes", () => {
+  it("puts the switch after the describe bar, and the pane buttons, before Layouts", () => {
     render(
       <CockpitPalette
         panes={makePanes()}
@@ -119,13 +119,19 @@ describe("CockpitPalette — Prescribe mode (pad-05)", () => {
       ),
     ).map((el) => el.getAttribute("data-testid") ?? el.getAttribute("data-palette-pane-id"));
     expect(order).toEqual([
-      "mode-switch-slot",
       "describe-slot",
       "body",
       "prescribe",
-      "halo-sense",
+      "mode-switch-slot",
       "cockpit-v3-layouts-trigger",
     ]);
+  });
+
+  it("has no small AxoAid icon in either mode: AxoAid has its own named button", () => {
+    render(
+      <CockpitPalette panes={makePanes()} layout={makeLayout()} layoutSwitcher={makeSwitcher()} />,
+    );
+    expect(document.querySelector('[data-palette-pane-id="halo-sense"]')).toBeNull();
   });
 
   it("lists the two Prescribe layouts and no saved layouts", async () => {

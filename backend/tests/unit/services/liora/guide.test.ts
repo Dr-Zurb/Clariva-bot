@@ -15,6 +15,8 @@ describe('Halo Sense app guide', () => {
       const slice = guideSlice(page.pageKey);
       expect(slice.length).toBeLessThanOrEqual(GUIDE_SLICE_LIMIT);
       expect(slice).toContain(page.name);
+      // A guide that has grown too long drops pages from the end of this list.
+      for (const other of GUIDE) expect(slice).toContain(` — ${other.pageKey} — `);
     }
   });
 

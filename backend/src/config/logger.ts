@@ -29,6 +29,11 @@ export const logger = pino({
     : undefined, // Production: JSON output
 });
 
+/** The code in a handout link opens the page by itself, so it stays out of the log. */
+function withoutShareCode(path: string): string {
+  return path.replace(/(\/public\/handouts\/)[^/]+/, '$1:code');
+}
+
 /**
  * Helper function to create log context with standard fields
  *
@@ -46,7 +51,7 @@ export function createLogContext(
 
   return {
     ...(req?.correlationId && { correlationId: req.correlationId }),
-    ...(req?.path && { path: req.path }),
+    ...(req?.path && { path: withoutShareCode(req.path) }),
     ...(req?.method && { method: req.method }),
     ...(durationMs !== undefined && { durationMs }),
     ...additionalFields,

@@ -1,6 +1,11 @@
-/** Shared input classes — matches legacy PrescriptionForm field styling (cpv-06 tokens). */
+/**
+ * The one look for every field on the visit page that takes words: 34 px for a
+ * single line, the same as the Medications box. Do not add a height, padding or
+ * text size on top. Small number, unit and choice boxes that sit inside a line
+ * add `h-8 px-2 py-1 text-xs` (32 px). Table cells are smaller still.
+ */
 export const RX_FIELD_INPUT_CLASS =
-  "mt-1 w-full rounded-md border border-border px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:bg-muted/30";
+  "mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:bg-muted/30";
 
 export const RX_FIELD_LABEL_CLASS = "block text-sm font-medium text-foreground/80";
 

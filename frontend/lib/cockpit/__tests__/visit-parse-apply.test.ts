@@ -5,14 +5,14 @@ import { parseMedicineLine } from "@/lib/cockpit/medicine-line-parse";
 import { parseSetVitalCommand } from "@/lib/cockpit/command-bar-set-vital";
 import {
   appendVisitProse,
+  applyVisitProseItems,
   applyVisitVitalItems,
   applyVisitVitalOption,
-  complaintFromAiParsed,
   diagnosisFromSuggestion,
-  mergeAiParsedIntoComplaint,
   medicineFromVisitPlanItem,
   medicinesFromAiParsed,
   nextInvestigationsOrdersFromItem,
+  otherNameFromAi,
   splitVisitProposal,
 } from "@/lib/cockpit/visit-parse-apply";
 import {
@@ -27,51 +27,13 @@ import {
 } from "@/lib/telemetry/visit-describe";
 
 describe("visit-parse-apply (rfed-04)", () => {
-  it("builds a complaint card from an AI parse the capture bar would accept", () => {
-    const complaint = complaintFromAiParsed({
-      name: "Fever",
-      patch: { duration: "3 days" },
-      associated: ["Cough"],
-    });
-    expect(complaint).toEqual(
-      expect.objectContaining({
-        name: "Fever",
-        duration: "3 days",
-      })
-    );
-    expect(complaint?.associatedComplaints?.map((c) => c.name)).toEqual(["Cough"]);
-  });
-
-  it("merges AI fields into an existing card without renaming", () => {
-    const existing = complaintFromAiParsed({
-      name: "no fever but cough",
-      patch: { duration: "2 days" },
-      associated: [],
-    })!;
-    const merged = mergeAiParsedIntoComplaint(existing, {
-      name: "Cough",
-      patch: { duration: "5 days", timing: "Night" },
-      associated: ["Nausea", "no fever but cough"],
-    });
-    expect(merged.fieldPatch).toEqual({ timing: "Night" });
-    expect(merged.associatedNames).toEqual(["Nausea"]);
-    expect(merged.suggestedName).toBe("Cough");
-  });
-
-  it("omits suggestedName when the AI title matches the typed card", () => {
-    const existing = complaintFromAiParsed({
-      name: "Cough",
-      patch: {},
-      associated: ["Nausea"],
-    })!;
-    const merged = mergeAiParsedIntoComplaint(existing, {
-      name: "cough",
-      patch: { duration: "3 days" },
-      associated: ["Nausea", "Vomiting"],
-    });
-    expect(merged.suggestedName).toBeNull();
-    expect(merged.fieldPatch).toEqual({ duration: "3 days" });
-    expect(merged.associatedNames).toEqual(["Vomiting"]);
+  it("offers AxoAid's name only when it says something else than the title", () => {
+    const nameFor = (title: string, name: string) =>
+      otherNameFromAi({ id: "c-1", name: title }, { name, patch: {}, associated: [] });
+    expect(nameFor("No fever but cough", "cough")).toBe("Cough");
+    expect(nameFor("Cough", "cough")).toBeNull();
+    expect(nameFor("Cough", "cough for 3 days")).toBeNull();
+    expect(nameFor("Cough", " ")).toBeNull();
   });
 
   it("maps AI medicines through rxMedicineFromAiMedicine", () => {
@@ -86,6 +48,62 @@ describe("visit-parse-apply (rfed-04)", () => {
         dosage: "500 mg",
       })
     );
+  });
+});
+
+describe("exam text from Describe visit", () => {
+  const exam = (text: string) => ({ source: "deterministic" as const, target: "exam" as const, text });
+
+  it("goes to the exam cards, next to what is already there", () => {
+    const setField = vi.fn();
+    applyVisitProseItems(
+      setField,
+      {
+        examFindings: [{ systemId: "general", status: "normal" }],
+        examinationFindings: "",
+        advice: "",
+        clinicalNotes: "",
+      },
+      [exam("chest b/l wheeze"), exam("throat congested"), exam("left breast lump")],
+    );
+    expect(setField).toHaveBeenCalledTimes(1);
+    expect(setField).toHaveBeenCalledWith("examFindings", [
+      { systemId: "general", status: "normal" },
+      expect.objectContaining({
+        systemId: "resp",
+        findings: [{ findingId: "wheeze", attributes: { site: "Bilateral" } }],
+      }),
+      expect.objectContaining({
+        systemId: "ent",
+        findings: [{ findingId: "throat_congested", attributes: {} }],
+      }),
+      expect.objectContaining({ systemId: "additional_notes", notes: "left breast lump" }),
+    ]);
+  });
+
+  it("calls only the doctor's own cards normal", () => {
+    const setField = vi.fn();
+    applyVisitProseItems(
+      setField,
+      { examFindings: [], examinationFindings: "", advice: "", clinicalNotes: "" },
+      [exam("pallor+, rest normal")],
+      ["skin", "general"],
+    );
+    expect(setField).toHaveBeenCalledWith("examFindings", [
+      expect.objectContaining({ systemId: "general", status: "abnormal" }),
+      expect.objectContaining({ systemId: "skin", status: "normal" }),
+    ]);
+  });
+
+  it("keeps text that is too long for a card in the notes", () => {
+    const setField = vi.fn();
+    const long = `breast ${"red ".repeat(300)}`.trim();
+    applyVisitProseItems(
+      setField,
+      { examFindings: [], examinationFindings: "", advice: "", clinicalNotes: "" },
+      [exam(long)],
+    );
+    expect(setField.mock.calls).toEqual([["clinicalNotes", long]]);
   });
 });
 

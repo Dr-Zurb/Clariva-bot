@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { createEmptyRxFormFields } from "@/components/cockpit/rx/RxFormContext";
 import {
+  createEmptyRxFormFields,
+  rxFormReducer,
+  type RxFormFields,
+  type RxFormState,
+} from "@/components/cockpit/rx/RxFormContext";
+import {
+  addAssessmentTemplate,
   buildAssessmentClearAllActions,
-  buildAssessmentTemplateApplyActions,
   buildAssessmentTemplateSavePayload,
   assessmentScopeHasContent,
   defaultAssessmentSaveName,
@@ -54,6 +59,15 @@ function makeTemplate(overrides: Partial<DoctorRxTemplate> = {}): DoctorRxTempla
   };
 }
 
+const stateWith = (fields: RxFormFields): RxFormState => ({
+  fields,
+  isDirty: false,
+  isSaving: false,
+  isSubmitting: false,
+  lastSavedAt: null,
+  submitError: null,
+});
+
 describe("apply-assessment-template", () => {
   it("saves diagnoses into assessment_json", () => {
     const fields = createEmptyRxFormFields();
@@ -85,35 +99,56 @@ describe("apply-assessment-template", () => {
     expect(payload.assessment?.assessmentNote).toBe("Notes");
   });
 
-  it("apply diagnoses replaces form diagnoses with fresh ids", () => {
-    const actions = buildAssessmentTemplateApplyActions(
+  it("adds a template's diagnoses with fresh ids", () => {
+    const { actions, added } = addAssessmentTemplate(
       "diagnoses",
-      makeTemplate({
-        assessment_json: { diagnoses: [PRIMARY] },
-      }),
+      makeTemplate({ assessment_json: { diagnoses: [{ ...PRIMARY, conditionId: "cond-1" }] } }),
+      createEmptyRxFormFields(),
     );
-    expect(actions).toHaveLength(1);
-    expect(actions[0]).toMatchObject({ type: "SET_DIAGNOSES" });
+    expect(added).toBe(1);
+    expect(actions[0]).toMatchObject({
+      type: "SET_DIAGNOSES",
+      diagnoses: [{ label: "Viral URI", conditionId: null }],
+    });
     if (actions[0]?.type === "SET_DIAGNOSES") {
-      expect(actions[0].diagnoses[0]?.label).toBe("Viral URI");
       expect(actions[0].diagnoses[0]?.id).not.toBe("dx-1");
-      expect(actions[0].diagnoses[0]?.conditionId).toBeNull();
     }
   });
 
-  it("apply assessment_notes sets note + acuity", () => {
-    const actions = buildAssessmentTemplateApplyActions(
-      "assessment_notes",
-      makeTemplate({
-        assessment_json: {
-          assessmentNote: "Rest",
-          assessmentAcuity: "stable",
-        },
-      }),
-    );
-    expect(actions).toEqual([
+  it("keeps the doctor's diagnosis as the primary and skips one already there (TPL-D1)", () => {
+    const fields = createEmptyRxFormFields();
+    fields.diagnoses = [{ ...PRIMARY, id: "mine", label: "Dengue" }];
+    const template = makeTemplate({
+      assessment_json: {
+        diagnoses: [PRIMARY, { ...PRIMARY, id: "dx-2", label: "dengue", kind: "secondary" }],
+      },
+    });
+    const { actions, added, skipped } = addAssessmentTemplate("diagnoses", template, fields);
+    expect([added, skipped]).toEqual([1, 1]);
+
+    const next = actions.reduce(rxFormReducer, stateWith(fields)).fields;
+    expect(next.diagnoses.map((d) => [d.label, d.kind])).toEqual([
+      ["Dengue", "primary"],
+      ["Viral URI", "secondary"],
+    ]);
+  });
+
+  it("adds notes, and fills acuity only when it is blank", () => {
+    const template = makeTemplate({
+      assessment_json: { assessmentNote: "Rest", assessmentAcuity: "stable" },
+    });
+    expect(
+      addAssessmentTemplate("assessment_notes", template, createEmptyRxFormFields()).actions,
+    ).toEqual([
       { type: "SET_FIELD", key: "assessmentNote", value: "Rest" },
       { type: "SET_FIELD", key: "assessmentAcuity", value: "stable" },
+    ]);
+
+    const fields = createEmptyRxFormFields();
+    fields.assessmentNote = "Likely viral";
+    fields.assessmentAcuity = "worsening";
+    expect(addAssessmentTemplate("assessment_notes", template, fields).actions).toEqual([
+      { type: "SET_FIELD", key: "assessmentNote", value: "Likely viral\nRest" },
     ]);
   });
 

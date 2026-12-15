@@ -20,6 +20,10 @@ import {
   type ImagingOrderDefinition,
   type LabPanelDefinition,
 } from "@/lib/cockpit/lab-test-library";
+import {
+  splitInvestigationMembers,
+  unwrapInvestigationMember,
+} from "@/components/cockpit/rx/inputs/investigations-orders-format";
 import type {
   InvestigationImagingContrast,
   InvestigationImagingRequisition,
@@ -39,6 +43,12 @@ export interface InvestigationOrderCatalogEntry {
   label: string;
   searchText: string;
 }
+
+/** Most orders one prescription, or tests one set, can hold. The save API drops any past this. */
+export const MAX_INVESTIGATION_ORDERS = 40;
+
+/** The save API drops an order whose id (`custom:` + title) is over 64 characters. */
+const SET_TITLE_MAX = 64 - "custom:".length;
 
 function normalizeKey(raw: string): string {
   return raw.trim().toLowerCase().replace(/\s+/g, " ");
@@ -102,15 +112,23 @@ const PANEL_ALIASES: Readonly<Record<string, readonly string[]>> = {
   autoimmune: ["autoimmune panel", "ana panel", "connective tissue panel"],
 };
 
+/** Names and aliases of one catalog row, without the generic words every row of its kind shares. */
+export function orderCatalogEntryTerms(
+  entry: InvestigationOrderCatalogEntry,
+): string[] {
+  const terms = entry.searchText
+    .split(" | ")
+    .map((term) => term.trim())
+    .filter((term) => term.length > 0 && term !== "panel" && term !== "package" && term !== "imaging");
+  return Array.from(new Set(terms));
+}
+
 /** Labels and search terms for the visit agent's trace-back. Same rows as the catalog. */
 export function orderCatalogTraceEntries(): { label: string; terms: string[] }[] {
-  return INVESTIGATION_ORDER_CATALOG.map((entry) => {
-    const terms = entry.searchText
-      .split(" | ")
-      .map((term) => term.trim())
-      .filter((term) => term.length > 0 && term !== "panel" && term !== "package" && term !== "imaging");
-    return { label: entry.label, terms: [...new Set(terms)] };
-  });
+  return INVESTIGATION_ORDER_CATALOG.map((entry) => ({
+    label: entry.label,
+    terms: orderCatalogEntryTerms(entry),
+  }));
 }
 
 export const INVESTIGATION_ORDER_CATALOG: readonly InvestigationOrderCatalogEntry[] =
@@ -176,11 +194,10 @@ export const INVESTIGATION_QUICK_PICK_ENTRIES: readonly InvestigationOrderCatalo
 export function filterInvestigationOrderCatalog(
   options: readonly { value: string; label: string }[],
   query: string,
-  extras: readonly InvestigationOrderCatalogEntry[] = [],
 ): { value: string; label: string }[] {
   const q = normalizeKey(query);
   const byValue = new Map(
-    [...extras, ...INVESTIGATION_ORDER_CATALOG].map((e) => [e.value, e] as const),
+    INVESTIGATION_ORDER_CATALOG.map((e) => [e.value, e] as const),
   );
   const filtered = options.filter((opt) => {
     if (!q) return true;
@@ -195,17 +212,16 @@ export function filterInvestigationOrderCatalog(
 
 export function resolveInvestigationOrderCatalog(
   query: string,
-  extras: readonly InvestigationOrderCatalogEntry[] = [],
 ): string | undefined {
   const trimmed = normalizeKey(query);
   if (!trimmed) return undefined;
 
-  const catalog = [...extras, ...INVESTIGATION_ORDER_CATALOG];
-
-  const exactLabel = catalog.find((e) => normalizeKey(e.label) === trimmed);
+  const exactLabel = INVESTIGATION_ORDER_CATALOG.find(
+    (e) => normalizeKey(e.label) === trimmed,
+  );
   if (exactLabel) return exactLabel.value;
 
-  const exactAlias = catalog.find((e) =>
+  const exactAlias = INVESTIGATION_ORDER_CATALOG.find((e) =>
     e.searchText.split(" | ").some((term) => term === trimmed),
   );
   return exactAlias?.value;
@@ -325,38 +341,28 @@ export function imagingViewOptions(order: ImagingOrderDefinition): {
 
 export function findOrderCatalogEntryByValue(
   value: string,
-  extras: readonly InvestigationOrderCatalogEntry[] = [],
 ): InvestigationOrderCatalogEntry | undefined {
-  return (
-    extras.find((e) => e.value === value) ??
-    INVESTIGATION_ORDER_CATALOG.find((e) => e.value === value)
-  );
+  return INVESTIGATION_ORDER_CATALOG.find((e) => e.value === value);
 }
 
 export function findOrderCatalogEntryByLabel(
   label: string,
-  extras: readonly InvestigationOrderCatalogEntry[] = [],
 ): InvestigationOrderCatalogEntry | undefined {
   const key = normalizeKey(label);
-  return (
-    extras.find((e) => normalizeKey(e.label) === key) ??
-    INVESTIGATION_ORDER_CATALOG.find((e) => normalizeKey(e.label) === key)
-  );
+  return INVESTIGATION_ORDER_CATALOG.find((e) => normalizeKey(e.label) === key);
 }
 
 /** Match preferred label or any catalog alias / id term. */
 export function resolveOrderCatalogEntryFromLabel(
   label: string,
-  extras: readonly InvestigationOrderCatalogEntry[] = [],
 ): InvestigationOrderCatalogEntry | undefined {
   const key = normalizeKey(label);
   if (!key) return undefined;
 
-  const exact = findOrderCatalogEntryByLabel(label, extras);
+  const exact = findOrderCatalogEntryByLabel(label);
   if (exact) return exact;
 
-  const catalog = [...extras, ...INVESTIGATION_ORDER_CATALOG];
-  return catalog.find((e) =>
+  return INVESTIGATION_ORDER_CATALOG.find((e) =>
     e.searchText.split(" | ").some((term) => term === key),
   );
 }
@@ -522,16 +528,15 @@ export function suggestInvestigationOrders(
   query: string,
   occupied: ReadonlySet<string> = new Set(),
   limit = 5,
-  extras: readonly InvestigationOrderCatalogEntry[] = [],
 ): InvestigationOrderCatalogEntry[] {
   const trimmed = query.trim();
   if (trimmed.length < 2) return [];
 
   // Exact catalog hit → caller should commit directly (no suggest panel).
-  if (resolveInvestigationOrderCatalog(trimmed, extras)) return [];
+  if (resolveInvestigationOrderCatalog(trimmed)) return [];
 
   const scored: { entry: InvestigationOrderCatalogEntry; score: number }[] = [];
-  for (const entry of [...extras, ...INVESTIGATION_ORDER_CATALOG]) {
+  for (const entry of INVESTIGATION_ORDER_CATALOG) {
     if (isEntryOccupied(entry, occupied)) continue;
     const score = scoreCatalogEntry(entry, trimmed);
     if (score < 40) continue;
@@ -553,31 +558,6 @@ export function suggestInvestigationOrders(
   });
 
   return scored.slice(0, limit).map((row) => row.entry);
-}
-
-/**
- * Convert doctor-saved custom orders into combobox catalog entries.
- */
-export function doctorCustomOrdersToCatalogEntries(
-  customs: readonly {
-    id: string;
-    label: string;
-  }[],
-): InvestigationOrderCatalogEntry[] {
-  return customs.map((order) => {
-    const id = order.id.startsWith("custom:")
-      ? order.id.slice("custom:".length)
-      : order.id;
-    const value = encodeOrderCatalogValue("custom", id);
-    const label = order.label.trim();
-    return {
-      kind: "custom" as const,
-      id,
-      value,
-      label,
-      searchText: buildSearchText(label, [], ["my order", "custom"]),
-    };
-  });
 }
 
 /**
@@ -635,9 +615,7 @@ export function createImagingBasket(
   };
 }
 
-/**
- * Seed a free-text named basket (always expandable — add any tests inside).
- */
+/** A test the doctor typed that is not in the catalog. */
 export function createCustomBasket(label: string): InvestigationOrder {
   const trimmed = label.trim();
   return {
@@ -782,9 +760,46 @@ function formatOrderForFlat(order: InvestigationOrder): string {
   if (order.kind === "custom") {
     const members = order.members ?? [];
     if (members.length === 0) return order.label;
-    return `${order.label}: ${members.map((m) => m.label).join(", ")}`;
+    return `${order.label}: ${members.map(formatPackageMember).join(", ")}`;
   }
   return order.label;
+}
+
+/** Text that cannot end the bracket, the order, or the title it sits in. */
+function safeInsidePackage(text: string): string {
+  const clean = text.replace(/;/g, ",").replace(/—/g, "-").trim();
+  let depth = 0;
+  for (const ch of clean) {
+    if (ch === "(") depth += 1;
+    else if (ch === ")") depth -= 1;
+    if (depth < 0) break;
+  }
+  return depth === 0 ? clean : clean.replace(/[()]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/** The picked tests, views, and scan details of one package member, in print order. */
+export function packageMemberDetails(member: InvestigationOrderMember): string[] {
+  const req = member.requisition;
+  const indication = req?.indication?.trim();
+  return [
+    req?.contrast ? CONTRAST_FLAT[req.contrast] : "",
+    req?.site ?? "",
+    req?.urgency ?? "",
+    ...(member.members ?? []).map((m) => m.label),
+    indication ? `for ${indication}` : "",
+  ]
+    .map(safeInsidePackage)
+    .filter(Boolean);
+}
+
+/** "KFT / RFT", or "CBC (Hb, TLC)" when only some of it was picked (INV-D12). */
+function formatPackageMember(member: InvestigationOrderMember): string {
+  const label = safeInsidePackage(member.label);
+  const details = packageMemberDetails(member);
+  if (details.length > 0) return `${label} (${details.join(", ")})`;
+  if (splitInvestigationMembers(label).length < 2) return label;
+  // A typed name with a comma. Brackets of its own go, so the outer pair can hold it.
+  return `(${label.replace(/\s*[()]\s*/g, " ").replace(/ +,/g, ",").trim()})`;
 }
 
 /** Serialize structured orders to the flat investigations_orders TEXT (INV-D8/D11). */
@@ -920,27 +935,8 @@ function parseBasketSegment(segment: string): InvestigationOrder | null {
     return null;
   }
 
-  const memberLabels = rest
-    ? rest
-        .split(",")
-        .map((p) => p.trim())
-        .filter(Boolean)
-    : [];
-
-  const members = memberLabels.map((raw) => {
-    const view = lookupImagingViewByAlias(raw);
-    if (view) {
-      return { id: view.id, label: view.name, kind: "custom" as const };
-    }
-    const entry = resolveOrderCatalogEntryFromLabel(raw);
-    if (entry) return memberFromCatalogEntry(entry);
-    const label = raw.trim();
-    return {
-      id: `custom:${normalizeKey(label)}`,
-      label,
-      kind: "custom" as const,
-    };
-  });
+  const memberLabels = splitInvestigationMembers(rest);
+  const members = memberLabels.map(flatMember);
 
   const source = resolveOrderCatalogEntryFromLabel(title);
   if (source?.kind === "imaging") {
@@ -956,7 +952,11 @@ function parseBasketSegment(segment: string): InvestigationOrder | null {
       };
     }
   }
-  if (source?.kind === "panel") {
+  // "Fever workup: CBC, ESR" only shares an alias with a panel. It is a set.
+  if (
+    source?.kind === "panel" &&
+    (members.length === 0 || normalizeKey(title) === normalizeKey(source.label))
+  ) {
     return {
       id: source.id,
       label: title,
@@ -965,16 +965,129 @@ function parseBasketSegment(segment: string): InvestigationOrder | null {
       members,
     };
   }
-  // Freeform / renamed package → custom expandable basket.
+  // A package, or a renamed X-ray. Brackets here are part of the name.
+  const isRenamedScan = memberLabels.some((raw) => lookupImagingViewByAlias(raw));
   return {
-    id: `custom:${normalizeKey(title)}`,
-    label: title,
+    id: `custom:${normalizeKey(titleRaw)}`,
+    label: titleRaw,
     kind: "custom",
-    members,
+    members: isRenamedScan
+      ? members
+      : memberLabels.map((raw) => orderToPackageMember(packageMemberFromText(raw))),
   };
 }
 
-function orderFromCatalogOrCustom(label: string): InvestigationOrder {
+/** A member that is only a name: an analyte, a view, or a typed test. */
+function flatMember(raw: string): InvestigationOrderMember {
+  const view = lookupImagingViewByAlias(raw);
+  if (view) return { id: view.id, label: view.name, kind: "custom" };
+  const entry = resolveOrderCatalogEntryFromLabel(raw);
+  if (entry) return memberFromCatalogEntry(entry);
+  const label = raw.trim();
+  return { id: `custom:${normalizeKey(label)}`, label, kind: "custom" };
+}
+
+/** "CBC (Hb, TLC)" → its name and what is in the last bracket. */
+function splitTrailingBracket(text: string): { head: string; inner: string } | null {
+  if (!text.endsWith(")")) return null;
+  let depth = 0;
+  for (let i = text.length - 1; i > 0; i -= 1) {
+    if (text[i] === ")") depth += 1;
+    else if (text[i] === "(") depth -= 1;
+    if (depth === 0) {
+      const head = text.slice(0, i).trim();
+      return head ? { head, inner: text.slice(i + 1, -1) } : null;
+    }
+  }
+  return null;
+}
+
+/** Reverse of `formatPackageMember`. Anything it does not know stays a typed test. */
+function packageMemberFromText(raw: string): InvestigationOrder {
+  const text = unwrapInvestigationMember(raw);
+  // "SGOT (AST)" is a name of its own, not SGOT with a test picked.
+  const bracket = resolveOrderCatalogEntryFromLabel(text) ? null : splitTrailingBracket(text);
+  if (!bracket) return orderFromCatalogOrCustom(text);
+
+  const parts = splitInvestigationMembers(bracket.inner);
+  const source = resolveOrderCatalogEntryFromLabel(bracket.head);
+  const basket =
+    source?.kind === "panel"
+      ? createPanelBasket(source.id)
+      : source?.kind === "imaging"
+        ? createImagingBasket(source.id)
+        : null;
+  if (basket?.kind === "panel" && parts.length > 0) {
+    return { ...basket, members: parts.map(flatMember) };
+  }
+  const imaging = basket ? getImagingOrderById(basket.id) : undefined;
+  if (basket && imaging && imagingOrderIsExpandable(imaging)) {
+    const picked: InvestigationOrderMember[] = [];
+    const site: string[] = [];
+    const requisition: InvestigationImagingRequisition = {
+      contrast: null,
+      site: null,
+      urgency: null,
+      indication: null,
+    };
+    for (let i = 0; i < parts.length; i += 1) {
+      const part = parts[i]!;
+      const contrast = contrastFromFlatToken(part);
+      const key = normalizeKey(part);
+      if (key.startsWith("for ")) {
+        requisition.indication = parts.slice(i).join(", ").slice(4).trim();
+        break;
+      }
+      if (contrast) requisition.contrast = contrast;
+      else if (key === "urgent" || key === "routine") requisition.urgency = key;
+      else if (
+        !imaging.requiresRequisition ||
+        lookupImagingViewByAlias(part) ||
+        resolveOrderCatalogEntryFromLabel(part)
+      ) {
+        picked.push(flatMember(part));
+      } else site.push(part);
+    }
+    requisition.site = site.join(", ") || null;
+    return {
+      ...basket,
+      ...(picked.length > 0 ? { members: picked } : {}),
+      ...(requisitionHasContent(requisition) ? { requisition } : {}),
+    };
+  }
+  if (!source && parts.length > 0 && parts.every((part) => lookupImagingViewByAlias(part))) {
+    return { ...createCustomBasket(bracket.head), members: parts.map(flatMember) };
+  }
+  return orderFromCatalogOrCustom(text);
+}
+
+/** An order as one entry of a package. Picks are kept only when they differ from the whole. */
+export function orderToPackageMember(order: InvestigationOrder): InvestigationOrderMember {
+  const picked = order.members ?? [];
+  return {
+    id: order.id,
+    label: order.label,
+    kind: order.kind,
+    ...(isBasketCustomized(order) && picked.length > 0
+      ? { members: picked.map(({ id, label, kind }) => ({ id, label, kind })) }
+      : {}),
+    ...(requisitionHasContent(order.requisition) ? { requisition: order.requisition } : {}),
+  };
+}
+
+/** One entry of a package as an order of its own, so it opens and edits like one. */
+export function packageMemberToOrder(member: InvestigationOrderMember): InvestigationOrder {
+  const whole = orderFromCatalogOrCustom(member.label);
+  if (!member.members?.length && !member.requisition) return whole;
+  return {
+    ...whole,
+    members: member.members?.length ? member.members : whole.members,
+    ...(member.requisition ? { requisition: member.requisition } : {}),
+  };
+}
+
+/** The catalog order this names, or a typed test under that name. */
+export function orderFromCatalogOrCustom(label: string): InvestigationOrder {
   const entry = resolveOrderCatalogEntryFromLabel(label);
   if (entry?.kind === "panel") {
     return createPanelBasket(entry.id) ?? {
@@ -1000,6 +1113,13 @@ function orderFromCatalogOrCustom(label: string): InvestigationOrder {
   return createCustomBasket(label);
 }
 
+function parseOrderSegment(segment: string): InvestigationOrder {
+  return (
+    parseBasketSegment(segment) ??
+    orderFromCatalogOrCustom(canonicalizeOrderLabel(segment) || segment)
+  );
+}
+
 /**
  * Parse flat investigations_orders TEXT into structured orders (including
  * customized baskets encoded as `Title: a, b, c`).
@@ -1018,14 +1138,216 @@ export function parseInvestigationOrdersFromFlat(
   const seen = new Set<string>();
 
   for (const segment of segments) {
-    const basket = parseBasketSegment(segment);
-    const order = basket ?? orderFromCatalogOrCustom(canonicalizeOrderLabel(segment) || segment);
+    const order = parseOrderSegment(segment);
     const key = `${order.kind}:${order.id.toLowerCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(order);
   }
   return out;
+}
+
+/**
+ * "Routine test 2: CBC, ESR" — a template's name holding its tests (INV-D12).
+ * A renamed X-ray ("My film: PA, Lateral") holds views, not tests.
+ */
+export function isNamedSet(order: InvestigationOrder): boolean {
+  const members = order.members ?? [];
+  return (
+    order.kind === "custom" &&
+    members.length > 0 &&
+    !members.some((m) => !m.members?.length && lookupImagingViewByAlias(m.label))
+  );
+}
+
+/**
+ * The tests in a package. A typed "MRI: knee" has the same shape but no test the
+ * catalog knows, and "knee" alone would lose what was asked, so it stays whole.
+ */
+function testsInSet(order: InvestigationOrder): InvestigationOrder[] {
+  const members = order.members ?? [];
+  const holdsTests = members.some((m) => m.kind !== "custom" || m.members?.length);
+  return holdsTests ? members.map(packageMemberToOrder) : [order];
+}
+
+function isSameOrder(a: { kind: string; id: string }, b: { kind: string; id: string }): boolean {
+  return a.kind === b.kind && a.id.toLowerCase() === b.id.toLowerCase();
+}
+
+/** Ids of everything an order asks for. A panel with nothing picked asks for all of it. */
+function idsAskedFor(order: InvestigationOrder): Set<string> {
+  const picked = (order.members ?? []).map((m) => m.id);
+  if (order.kind !== "panel" || picked.length > 0) return new Set(picked);
+  return new Set(getLabPanelById(order.sourcePanelId ?? order.id)?.analyteIds ?? []);
+}
+
+/** True when `row` already asks for all of `order`. A trimmed CBC does not cover a whole one. */
+function coversOrder(row: InvestigationOrder, order: InvestigationOrder): boolean {
+  const has = idsAskedFor(row);
+  if (order.kind === "analyte" && row.kind === "panel") return has.has(order.id);
+  return isSameOrder(row, order) && Array.from(idsAskedFor(order)).every((id) => has.has(id));
+}
+
+/** Two requests for one panel or scan, as a single row that loses neither. */
+function mergeSameOrder(a: InvestigationOrder, b: InvestigationOrder): InvestigationOrder {
+  if (coversOrder(a, b)) return a;
+  if (coversOrder(b, a)) return b;
+  const has = new Set((a.members ?? []).map((m) => m.id));
+  return {
+    ...a,
+    members: [...(a.members ?? []), ...(b.members ?? []).filter((m) => !has.has(m.id))],
+  };
+}
+
+/** Replace each package with its tests, for counting and for saving a template. */
+export function splitNamedSets(
+  orders: readonly InvestigationOrder[],
+): InvestigationOrder[] {
+  const out: InvestigationOrder[] = [];
+  for (const order of orders) {
+    for (const row of isNamedSet(order) ? testsInSet(order) : [order]) {
+      const at = out.findIndex((kept) => isSameOrder(kept, row));
+      if (at < 0) out.push(row);
+      else out[at] = mergeSameOrder(out[at]!, row);
+    }
+  }
+  return out;
+}
+
+/** `splitNamedSets` on the stored text. Text with no package in it comes back unchanged. */
+export function splitNamedSetsInFlat(value: string): string {
+  const orders = parseInvestigationOrdersFromFlat(value);
+  if (!orders.some(isNamedSet)) return value;
+  return serializeInvestigationOrdersToFlat(splitNamedSets(orders));
+}
+
+/** The row that already has this test: the test itself, or a package with it inside. */
+export function findRowWithOrder(
+  order: InvestigationOrder,
+  orders: readonly InvestigationOrder[],
+): InvestigationOrder | undefined {
+  return (
+    orders.find((row) => isSameOrder(row, order)) ??
+    orders.find(
+      (row) => isNamedSet(row) && (row.members ?? []).some((m) => isSameOrder(m, order)),
+    )
+  );
+}
+
+/**
+ * A template name as a set title. It has to survive `Title: a, b` in the stored
+ * text, and must not pass for a catalog order ("LFT" becomes "LFT set").
+ */
+function setTitleFromName(name: string): string {
+  const fit = (raw: string, max: number) => raw.slice(0, max).trim();
+  const clean = name
+    .replace(/[:;,]/g, " ")
+    .replace(/—/g, "-")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!clean) return "Template";
+  const title = fit(clean, SET_TITLE_MAX);
+  const isOwnName =
+    !findOrderCatalogEntryByLabel(title) &&
+    isNamedSet(parseOrderSegment(`${title}: CBC, ESR`));
+  return isOwnName ? title : `${fit(title, SET_TITLE_MAX - 4)} set`;
+}
+
+export interface AddInvestigationSetResult {
+  value: string;
+  /** The name the tests went under. Null when they were added on their own. */
+  title: string | null;
+  added: number;
+  /** Tests the list already had on their own, or in this same set. */
+  alreadyListed: number;
+  /** Tests that did not fit under the limit. */
+  leftOut: number;
+  /** Other sets that also ask for some of the tests just added. */
+  sharedWith: { title: string; count: number }[];
+}
+
+/**
+ * Add a saved list as one package (INV-D12). Nothing already on the list is
+ * removed or changed. A test listed on its own is skipped. One that sits in a
+ * different package is still added, so removing either package never drops a
+ * test the other one shows.
+ */
+export function addInvestigationSetToFlat(
+  current: string,
+  name: string,
+  incoming: string,
+): AddInvestigationSetResult {
+  const orders = parseInvestigationOrdersFromFlat(current);
+  const tests = splitNamedSets(parseInvestigationOrdersFromFlat(incoming));
+  const title = setTitleFromName(name);
+  const setIndex = orders.findIndex(
+    (o) => o.kind === "custom" && o.id === `custom:${normalizeKey(title)}`,
+  );
+  const set: InvestigationOrder =
+    setIndex >= 0 ? orders[setIndex]! : createCustomBasket(title);
+  /** As it will read back, so adding the same template again finds it. */
+  const asMember = (test: InvestigationOrder) =>
+    orderToPackageMember(packageMemberFromText(formatPackageMember(orderToPackageMember(test))));
+  // A name over a single test says nothing the test does not.
+  const keepTogether = isNamedSet(set) || tests.length > 1;
+  const otherSets = orders.filter((o) => o !== set && isNamedSet(o));
+  const listed = orders.filter((o) => o !== set && !isNamedSet(o));
+
+  const members = [...(set.members ?? [])];
+  const beside: InvestigationOrder[] = [];
+  const addedTests: InvestigationOrder[] = [];
+  let alreadyListed = 0;
+  let leftOut = 0;
+  for (const test of tests) {
+    const member = asMember(test);
+    if (
+      members.some((m) => isSameOrder(m, member) || coversOrder(packageMemberToOrder(m), test)) ||
+      listed.some((row) => coversOrder(row, test))
+    ) {
+      alreadyListed += 1;
+      continue;
+    }
+    // A bare view name ("PA") would make the whole package read as an X-ray.
+    const inside = keepTogether && !lookupImagingViewByAlias(test.label);
+    const needsRow = !inside || (setIndex < 0 && members.length === 0);
+    const rows =
+      orders.length + beside.length + (setIndex < 0 && members.length > 0 ? 1 : 0);
+    if (
+      (needsRow && rows >= MAX_INVESTIGATION_ORDERS) ||
+      (inside && members.length >= MAX_INVESTIGATION_ORDERS)
+    ) {
+      leftOut += 1;
+      continue;
+    }
+    if (inside) members.push(member);
+    else beside.push(test);
+    addedTests.push(test);
+  }
+
+  const next = [...orders];
+  if (members.length > 0) {
+    const filled = { ...set, members };
+    if (setIndex >= 0) next[setIndex] = filled;
+    else next.push(filled);
+  }
+  next.push(...beside);
+
+  return {
+    value: addedTests.length > 0 ? serializeInvestigationOrdersToFlat(next) : current,
+    title: members.length > 0 ? set.label : null,
+    added: addedTests.length,
+    alreadyListed,
+    leftOut,
+    sharedWith: otherSets
+      .map((other) => {
+        const held = testsInSet(other);
+        return {
+          title: other.label,
+          count: addedTests.filter((test) => held.some((row) => coversOrder(row, test))).length,
+        };
+      })
+      .filter((row) => row.count > 0),
+  };
 }
 
 /**
@@ -1069,7 +1391,11 @@ export function occupiedKeysFromOrders(
       for (const m of order.members ?? []) {
         keys.add(`${m.kind}:${m.id}`);
         if (order.kind === "imaging") keys.add(`view:${m.id}`);
-        if (m.kind === "analyte") keys.add(`analyte:${m.id}`);
+        // A panel inside a set covers its own tests, as it does on its own.
+        const panel = m.kind === "panel" ? getLabPanelById(m.id) : undefined;
+        for (const analyteId of panel?.analyteIds ?? []) {
+          keys.add(`analyte:${analyteId}`);
+        }
       }
     }
   }

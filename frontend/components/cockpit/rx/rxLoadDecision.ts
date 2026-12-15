@@ -134,6 +134,7 @@ export function applySubjectiveCarrySeed(
     ...destination,
     cc: from.cc,
     hopi: from.hopi,
+    hopiManualOverride: from.hopiManualOverride,
     complaints: from.complaints,
     familyHistory: from.familyHistory,
     familyHistoryStructured: from.familyHistoryStructured,

@@ -4,7 +4,7 @@
  * This module never logs the snapshot.
  */
 
-import type { RxFormFields } from "@/components/cockpit/rx/RxFormContext";
+import { examinationTextOf, type RxFormFields } from "@/components/cockpit/rx/RxFormContext";
 import {
   parseInvestigationOrdersFromFlat,
 } from "@/lib/cockpit/investigation-order-catalog";
@@ -94,7 +94,7 @@ export function buildChartDraftSnapshot(fields: RxFormFields): ChartDraftSnapsho
       (order) => ({ itemId: order.id, label: order.label })
     ),
     vitals,
-    examination: fields.examinationFindings,
+    examination: examinationTextOf(fields),
     advice: fields.advice,
     clinicalNotes: fields.clinicalNotes,
     referral: fields.referral,

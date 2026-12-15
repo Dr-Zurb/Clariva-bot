@@ -143,8 +143,8 @@ describe("nested hopi derivation", () => {
     expect(deriveCcFromComplaints([parent])).toBe("Chest pain");
     expect(formatComplaintHopiBlock(parent)).toBe(
       [
-        "Chest pain — Severity: severe",
-        "  • Associated: Breathlessness — Duration: 2 days; When: on exertion",
+        "Chest pain — Severity: Severe",
+        "  • Associated: Breathlessness × 2 days — When: on exertion",
       ].join("\n"),
     );
     expect(deriveHopiFromComplaints([parent])).toBe(formatComplaintHopiBlock(parent));

@@ -15,6 +15,9 @@ import {
   resolveDiagnosisWithAI,
   type DiagnosisResolveSuggestion,
 } from "@/lib/api/diagnosis-parse";
+import { TemplateNoticeLine } from "@/components/cockpit/rx/templates/TemplateNoticeLine";
+import { useTemplateSearch } from "@/hooks/useTemplateSearch";
+import { addAssessmentTemplate } from "@/lib/cockpit/apply-assessment-template";
 import { ChartPillToggle } from "@/components/ehr/chart/ChartPillToggle";
 import {
   RX_EXAM_FIELD_LABEL_CLASS,
@@ -154,6 +157,11 @@ export function DiagnosisRowsList({
   const { appointmentId, state, dispatch, token, patientId } = useRxForm();
   const diagnoses = state.fields.diagnoses;
   const [capture, setCapture] = useState("");
+  const { suggestions: templates, pickTemplate } = useTemplateSearch(
+    "diagnoses",
+    capture,
+    (template, fields) => addAssessmentTemplate("diagnoses", template, fields),
+  );
   const captureRef = useRef<HTMLInputElement | null>(null);
   const [openId, setOpenId] = usePersistedOpenId(appointmentId, "diagnoses");
   const seededOpenRef = useRef(false);
@@ -412,10 +420,13 @@ export function DiagnosisRowsList({
             disabled={disabled}
             ariaLabel="Add diagnosis"
             placeholder="Add diagnosis — search ICD or type and press Enter"
+            templates={templates}
+            onPickTemplate={pickTemplate}
             inputRef={(el) => {
               captureRef.current = el;
             }}
           />
+          <TemplateNoticeLine scope="diagnoses" />
         </div>
 
         {aiStatus !== "idle" ? (
@@ -525,7 +536,7 @@ export function DiagnosisRowsList({
                         onChange={(e) =>
                           updateRow(row.id, { label: e.target.value })
                         }
-                        className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-9 py-1.5")}
+                        className={cn(RX_FIELD_INPUT_CLASS, "mt-0")}
                         placeholder="Diagnosis label"
                         maxLength={500}
                         disabled={disabled}
@@ -585,7 +596,7 @@ export function DiagnosisRowsList({
                             }
                             className={cn(
                               RX_FIELD_INPUT_CLASS,
-                              "mt-0 h-9 py-1.5"
+                              "mt-0"
                             )}
                             placeholder="Optional note"
                             maxLength={2000}
@@ -637,7 +648,7 @@ export function DiagnosisRowsList({
                             }
                             className={cn(
                               RX_FIELD_INPUT_CLASS,
-                              "mt-0 h-9 py-1.5"
+                              "mt-0"
                             )}
                             placeholder="Optional note"
                             maxLength={2000}

@@ -28,6 +28,7 @@ import { getFacebookPageAccessTokenForDoctor } from './facebook-connect-service'
 import { getDoctorSettings } from './doctor-settings-service';
 import { logAuditEvent } from '../utils/audit-logger';
 import { toStaticLocale, type ConversationLanguage } from '../utils/conversation-language';
+import { rxPdfTemplate, visitTemplate, whatsappTemplateLanguage } from '../utils/whatsapp-templates';
 import { getConversationLanguage } from './conversation-service';
 import {
   buildAppointmentReminder24hDm,
@@ -712,21 +713,23 @@ export async function sendPrescriptionToPatient(
   const pdfMode =
     env.WHATSAPP_RX_MODE === 'pdf' && env.WHATSAPP_RX_PDF_COUNSEL_CLEARED === true;
   if (optedIn && patientPhone && isWhatsappTemplateSendingConfigured() && (publicLink || (pdfMode && pdfSignedUrl))) {
-    const language = toStaticLocale(
+    const locale = toStaticLocale(
       await resolveLanguageForConversation(appointment.conversation_id, correlationId).catch(() => 'en' as const)
     );
+    const language = whatsappTemplateLanguage(locale);
+    const rxPdf = rxPdfTemplate(locale, practiceName);
     const filename = `prescription-${new Date().toISOString().slice(0, 10)}.pdf`;
+    let sentTemplate: string = rxPdf.templateName;
     let wa = pdfMode && pdfSignedUrl
       ? await sendWhatsappTemplate({
           to: patientPhone,
-          templateName: 'rx_ready_pdf',
-          language,
-          bodyValues: [practiceName],
+          ...rxPdf,
           documentHeader: { link: pdfSignedUrl, filename },
           correlationId,
         })
       : { outcome: 'rejected' as const, errorCode: null, reason: 'use_link' };
     if (wa.outcome !== 'accepted' && publicLink) {
+      sentTemplate = 'rx_ready_link';
       wa = await sendWhatsappTemplate({
         to: patientPhone,
         templateName: 'rx_ready_link',
@@ -745,7 +748,7 @@ export async function sendPrescriptionToPatient(
       moment: 'prescription_ready',
       kind: 'visit',
       channel: 'whatsapp',
-      templateName: pdfMode && whatsappSent && wa.outcome === 'accepted' ? 'rx_ready_pdf' : 'rx_ready_link',
+      templateName: sentTemplate,
       templateLanguage: language,
       status: whatsappSent ? 'accepted' : 'failed',
       providerErrorCode: wa.outcome === 'rejected' ? wa.errorCode : null,
@@ -1614,9 +1617,7 @@ export async function sendConsultationReadyToPatient(input: {
     moment: 'consultation_ready',
     appointmentId: session.appointment_id,
     whatsapp: {
-      templateName: 'visit_starting',
-      language: readyLanguage,
-      bodyValues: [channels.practiceName, 'now'],
+      ...visitTemplate('visit_starting', readyLanguage, channels.practiceName, 'now'),
       buttonValue: buttonPath(patientJoinUrl),
     },
   });
@@ -1950,9 +1951,7 @@ export async function sendPrevisitNotifyToPatient(input: {
     moment: stage,
     appointmentId,
     whatsapp: {
-      templateName,
-      language: templateLanguage,
-      bodyValues: [channels.practiceName, whenLabel],
+      ...visitTemplate(templateName, templateLanguage, channels.practiceName, whenLabel),
       buttonValue: joinUrl ? buttonPath(joinUrl) : undefined,
     },
   });
@@ -3096,9 +3095,7 @@ export async function sendDeskBookingConfirmationToPatient(
       moment: 'booking_confirmed',
       appointmentId,
       whatsapp: {
-        templateName: 'visit_booked',
-        language: toStaticLocale(language),
-        bodyValues: [channels.practiceName, whenLabel],
+        ...visitTemplate('visit_booked', toStaticLocale(language), channels.practiceName, whenLabel),
         buttonValue: visitUrl ? buttonPath(visitUrl) : undefined,
       },
     });

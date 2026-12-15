@@ -632,6 +632,8 @@ function PrescriptionFormBody({
    */
   const buildPreviewViewModel = (): PatientRxViewModel => {
     const meta = doctorMetaRef.current;
+    // As the save writes them: both are built from the complaint cards.
+    const { cc, hopi } = buildPayload();
     return {
       doctorName: meta?.doctorName ?? "Doctor",
       doctorSpecialty: meta?.doctorSpecialty ?? null,
@@ -677,8 +679,8 @@ function PrescriptionFormBody({
       // we'd rather show nothing than a wrong/stale value. The real
       // share page (T3.16) will render the actual appointment date.
       visitDateLabel: null,
-      cc: fields.cc.trim() || null,
-      hopi: fields.hopi.trim() || null,
+      cc: cc ?? null,
+      hopi: hopi ?? null,
       provisionalDiagnosis: fields.provisionalDiagnosis.trim() || null,
       investigations: fields.investigationsOrders.trim() || null,
       advice: fields.advice.trim() || null,

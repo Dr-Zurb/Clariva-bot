@@ -502,7 +502,25 @@ describe('getClinicalMix', () => {
           },
           {
             diagnoses_json: [{ id: '4', label: 'Hypertension' }],
-            investigations_orders_json: [{ id: 'i4', label: 'ECG' }],
+            investigations_orders_json: [
+              { id: 'i4', label: 'ECG' },
+              {
+                id: 'custom:annual check',
+                label: 'Annual check',
+                kind: 'custom',
+                members: [
+                  {
+                    id: 'ct',
+                    label: 'CT brain',
+                    kind: 'imaging',
+                    members: [{ id: 'v1', label: 'Picked view', kind: 'custom' }],
+                    requisition: { indication: 'patient coughs a lot' },
+                  },
+                  // Already listed on its own, so it counts once.
+                  { id: 'i4', label: 'ECG', kind: 'imaging' },
+                ],
+              },
+            ],
           },
         ],
         error: null,
@@ -545,6 +563,7 @@ describe('getClinicalMix', () => {
     expect(result.topInvestigations).toEqual([
       { label: 'ECG', count: 2 },
       { label: 'HbA1c', count: 2 },
+      { label: 'CT brain', count: 1 },
     ]);
 
     // De-identified: no notes / indications / patient fields.

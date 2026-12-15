@@ -33,6 +33,25 @@ export function deskLabLoopProgress(
   return { total, closed, complete: total > 0 && closed === total };
 }
 
+const SCAN_NAME =
+  /\b(x[\s-]?rays?|radiograph\w*|usg|ultraso\w*|sonogra\w*|doppler|ncct|cect|hrct|mri|mrcp|mra|pet|scans?|echo(cardio\w*)?|ecg|ekg|mammo\w*|angiogra\w*|dexa|hsg|opg|tiffa|barium|pft|spirometry)\b/i;
+const CT_NAME = /\bct\b/i;
+/** "BT CT" and "Clotting time (CT)" are blood tests. */
+const CLOTTING_NAME = /\b(bt|time)\b/i;
+
+/**
+ * A scan, X-ray, ECG or similar, which is never on a lab report. Catalog orders
+ * carry the kind. A typed one ("X-ray foot") only has its name to go by.
+ */
+export function isScanOrder(order: { label: string; kind: string }): boolean {
+  if (order.kind === "imaging") return true;
+  if (order.kind === "panel" || order.kind === "analyte") return false;
+  return (
+    SCAN_NAME.test(order.label) ||
+    (CT_NAME.test(order.label) && !CLOTTING_NAME.test(order.label))
+  );
+}
+
 export function formatDeskLabOrderLabels(
   orders: ReadonlyArray<{ label: string; status?: string | null }>
 ): string {

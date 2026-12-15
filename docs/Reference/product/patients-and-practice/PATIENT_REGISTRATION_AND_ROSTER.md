@@ -47,9 +47,32 @@ Manual “add patient” from the doctor UI is **out of scope** until roster rul
 
 ---
 
+## Large lists (thousands of patients)
+
+*Added 13 Dec 2026.* The list must load in about 2 to 3 seconds for a clinic with 10,000 rows. Rules that keep it that way:
+
+- **Who is on the list:** patients registered under the doctor, plus patients linked to the doctor by an appointment or a conversation. The desk lookup (`lean=true` with `q` or an identity field) covers only patients registered under the doctor, so do not use it where the full list is expected.
+- **Reading many rows:** use `fetchAllPages` in `backend/src/utils/bulk-reads.ts`. It reads 1,000 rows at a time, the pages after the first together. Give every paged query a unique sort column.
+- **Never put every patient id in one request.** Over a few hundred ids the request fails. Read the doctor's rows and match in memory, or split the ids with `idChunks` and `mapLimited`.
+- **Patients page:** one request loads the first 200 patients (latest visit first), which fills pages 1 to 4. Later pages, searches and filters ask the server.
+- **Top search (Cmd-K):** sends the typed text as `q` after a short pause and asks for 8 patients.
+- **When it fails:** the page retries once, or stops waiting after 25 seconds, then shows the error with Retry. The top search says it did not load. It must never say "No results" after a failure, because the clinic could then register the patient twice.
+
+## Tiles on the Patients page
+
+*Added 13 Dec 2026.* Each tile shows the number of patients that its filter lists. The tile and the filter use one rule and leave out the same people: archived, merged, unregistered, and not linked to the doctor. Two things to know:
+
+- **Archived patients are never counted,** even if they are overdue or have an unfinished consult. Restore the patient to see them in a tile again.
+- **Follow-up overdue:** a prescription asked the patient back by a date, that date has passed, and the patient has no appointment with the doctor on or after it. A cancelled or missed appointment does not count, so the patient stays overdue. One that is booked ahead does count. The tile, the filter and the badge on the row all use `overdueFollowUps` in `backend/src/utils/follow-up-overdue.ts`.
+
+---
+
 ## Implementation pointers (code)
 
-- `listPatientsForDoctor` — `backend/src/services/patient-service.ts`
+- `listPatientsForDoctor`, `listPatientsForDoctorFiltered` — `backend/src/services/patient-service.ts`
+- Tile counts — `computePatientsKpis` in `backend/src/services/patient-overview-service.ts`
+- Patients page data — `frontend/hooks/queries/usePatientsListQuery.ts`
+- Top search — `frontend/lib/search/patients.ts`
 - `assignMrnAfterPayment` / `ensurePatientMrnIfEligible` — `backend/src/services/patient-service.ts`
 - Payment webhook MRN — `backend/src/workers/webhook-worker.ts`
 - Zero-amount slot completion — `backend/src/services/slot-selection-service.ts`
@@ -61,4 +84,4 @@ Manual “add patient” from the doctor UI is **out of scope** until roster rul
 
 ---
 
-**Last updated:** 2026-04-15
+**Last updated:** 2026-12-13

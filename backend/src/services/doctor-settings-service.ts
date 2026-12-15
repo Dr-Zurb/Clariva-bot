@@ -48,6 +48,7 @@ import {
   visitWritingModeSchema,
   prescribeSectionOrderSchema,
   prescribeSectionHiddenSchema,
+  examCardsSchema,
   assessmentSectionOrderSchema,
   assessmentSectionCollapsedSchema,
   assessmentSectionHiddenSchema,
@@ -75,6 +76,7 @@ import {
   sanitizeAssessmentSectionCollapsed,
   sanitizeAssessmentSectionHidden,
 } from '../types/assessment-section-order';
+import { sanitizeExamCards } from '../types/exam-cards';
 import { sanitizeVitalsHidden } from '../types/vitals-hidden';
 import {
   DEFAULT_VISIT_WRITING_MODE,
@@ -155,6 +157,8 @@ const SELECT_COLUMNS =
   'visit_writing_mode, ' +
   'prescribe_section_order, ' +
   'prescribe_section_hidden, ' +
+  // exam cards (migration 305): the cards kept on the Examination section.
+  'exam_cards, ' +
   // assessment-plan-custom-sections (migration 178): per-doctor default custom sections.
   'assessment_custom_sections, ' +
   'plan_custom_sections, ' +
@@ -180,6 +184,18 @@ const SELECT_COLUMNS =
   'logo_size, patient_identity_preset, show_patient_phone, show_patient_guardian, ' +
   'show_patient_mrn, show_patient_address, letterhead_footer_line, hide_halo_credit, ' +
   'created_at, updated_at';
+
+/**
+ * A column the database does not have yet fails the whole read, and the pad,
+ * booking and messages with it. So until migration 305 has run, the settings
+ * are read without `exam_cards`.
+ */
+async function withSettingsColumns<T extends { error: { code?: string } | null }>(
+  run: (columns: string) => PromiseLike<T>
+): Promise<T> {
+  const result = await run(SELECT_COLUMNS);
+  return result.error?.code === '42703' ? run(SELECT_COLUMNS.replace('exam_cards, ', '')) : result;
+}
 
 /** Default values when no row exists (for API GET response). */
 const DEFAULT_SETTINGS: DoctorSettingsRow = {
@@ -243,6 +259,8 @@ const DEFAULT_SETTINGS: DoctorSettingsRow = {
   visit_writing_mode: DEFAULT_VISIT_WRITING_MODE,
   prescribe_section_order: [],
   prescribe_section_hidden: [],
+  // exam cards: empty = the starting cards for the speciality.
+  exam_cards: [],
   // assessment-plan-custom-sections: empty arrays are the DB-side defaults (no seed).
   assessment_custom_sections: [],
   plan_custom_sections: [],
@@ -370,11 +388,9 @@ export async function getDoctorSettings(doctorId: string): Promise<DoctorSetting
     return null;
   }
 
-  const { data, error } = await supabase
-    .from('doctor_settings')
-    .select(SELECT_COLUMNS)
-    .eq('doctor_id', doctorId)
-    .maybeSingle();
+  const { data, error } = await withSettingsColumns((columns) =>
+    supabase.from('doctor_settings').select(columns).eq('doctor_id', doctorId).maybeSingle()
+  );
 
   if (error) {
     return null;
@@ -470,11 +486,9 @@ export async function getDoctorSettingsForUser(
     throw new InternalError('Database not available');
   }
 
-  const { data, error } = await supabase
-    .from('doctor_settings')
-    .select(SELECT_COLUMNS)
-    .eq('doctor_id', doctorId)
-    .maybeSingle();
+  const { data, error } = await withSettingsColumns((columns) =>
+    supabase.from('doctor_settings').select(columns).eq('doctor_id', doctorId).maybeSingle()
+  );
 
   if (error) {
     handleSupabaseError(error, correlationId);
@@ -705,6 +719,11 @@ function normalizePrescribePadInRow(row: DoctorSettingsRow): DoctorSettingsRow {
   };
 }
 
+/** Exam cards: a stored entry that is not a card id is dropped. */
+function normalizeExamCardsInRow(row: DoctorSettingsRow): DoctorSettingsRow {
+  return { ...row, exam_cards: sanitizeExamCards((row as { exam_cards?: unknown }).exam_cards) };
+}
+
 function normalizeObjectiveCustomSectionsInRow(row: DoctorSettingsRow): DoctorSettingsRow {
   const raw = (row as { objective_custom_sections?: unknown }).objective_custom_sections;
   if (!Array.isArray(raw)) {
@@ -785,7 +804,9 @@ async function attachBrandingPreviewUrls(
 }
 
 function normalizeDoctorSettingsApiRow(row: DoctorSettingsRow): DoctorSettingsRow {
-  return normalizePrescribePadInRow(normalizeDoctorSettingsApiRowBase(row));
+  return normalizeExamCardsInRow(
+    normalizePrescribePadInRow(normalizeDoctorSettingsApiRowBase(row))
+  );
 }
 
 function normalizeDoctorSettingsApiRowBase(row: DoctorSettingsRow): DoctorSettingsRow {
@@ -1241,6 +1262,8 @@ export interface UpdateDoctorSettingsPayload {
   prescribe_section_order?: string[];
   /** prescribe-pad: Prescribe page hidden sections (replaces entire array). */
   prescribe_section_hidden?: string[];
+  /** Exam cards kept on the Examination section, in order (replaces entire array). */
+  exam_cards?: string[];
   /** assessment-plan-custom-sections: per-doctor default custom Assessment sections (replaces entire array). */
   assessment_custom_sections?: CustomSubsection[];
   /** assessment-plan-custom-sections: per-doctor default custom Plan sections (replaces entire array). */
@@ -1561,6 +1584,15 @@ export async function updateDoctorSettings(
     payload.prescribe_section_hidden = parsed.data;
   }
 
+  if (payload.exam_cards !== undefined) {
+    const parsed = examCardsSchema.safeParse(payload.exam_cards);
+    if (!parsed.success) {
+      const first = parsed.error.issues[0];
+      throw new ValidationError(first?.message ?? 'Invalid exam_cards');
+    }
+    payload.exam_cards = parsed.data;
+  }
+
   if (payload.objective_custom_sections !== undefined) {
     const parsed = objectiveCustomSectionsSchema.safeParse(payload.objective_custom_sections);
     if (!parsed.success) {
@@ -1710,6 +1742,7 @@ export async function updateDoctorSettings(
     'visit_writing_mode',
     'prescribe_section_order',
     'prescribe_section_hidden',
+    'exam_cards',
     'assessment_custom_sections',
     'plan_custom_sections',
     'vitals_custom',
@@ -1887,12 +1920,14 @@ export async function updateDoctorSettings(
   let result: DoctorSettingsRow;
 
   if (existing) {
-    const { data: updated, error } = await supabase
-      .from('doctor_settings')
-      .update(updateData)
-      .eq('doctor_id', doctorId)
-      .select(SELECT_COLUMNS)
-      .single();
+    const { data: updated, error } = await withSettingsColumns((columns) =>
+      supabase
+        .from('doctor_settings')
+        .update(updateData)
+        .eq('doctor_id', doctorId)
+        .select(columns)
+        .single()
+    );
 
     if (error) {
       handleSupabaseError(error, correlationId);
@@ -1910,11 +1945,9 @@ export async function updateDoctorSettings(
         : {}),
       ...updateData,
     };
-    const { data: inserted, error } = await supabase
-      .from('doctor_settings')
-      .insert(insertData)
-      .select(SELECT_COLUMNS)
-      .single();
+    const { data: inserted, error } = await withSettingsColumns((columns) =>
+      supabase.from('doctor_settings').insert(insertData).select(columns).single()
+    );
 
     if (error) {
       handleSupabaseError(error, correlationId);

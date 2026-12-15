@@ -88,6 +88,71 @@ describe("PrescriptionPatientPreview", () => {
     window.localStorage.removeItem(RX_ALSO_PRINT_STORAGE_KEY);
   });
 
+  it("shows where the QR code for the given guides prints, and nothing without guides", () => {
+    const { unmount } = renderCommitPreview();
+    expect(screen.queryByText("Scan for your guides")).toBeNull();
+    unmount();
+
+    renderCommitPreview({ viewModel: { ...viewModel, guideTitles: ["BP at home"] } });
+    expect(screen.getAllByText("Scan for your guides").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("BP at home").length).toBeGreaterThan(0);
+  });
+
+  it("lists the guides that can be printed, with their pages", () => {
+    const onPick = vi.fn();
+    const guides = [
+      { id: "g1", title: "Sugar diary", pages: 1, picked: false },
+      { id: "g2", title: "Diet", pages: 4, picked: true },
+      { id: "g3", title: "Old scan", pages: null, picked: true },
+    ];
+    const { unmount } = renderCommitPreview({ guidesOnPaper: { guides, onPick } });
+    expect(screen.getByRole("checkbox", { name: "Diet, 4 pages" })).toBeChecked();
+    const locked = screen.getByRole("checkbox", { name: /Old scan, locked file/ });
+    expect(locked).toBeDisabled();
+    expect(locked).not.toBeChecked();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Sugar diary, 1 page" }));
+    expect(onPick).toHaveBeenCalledWith("g1", true);
+    expect(screen.queryByRole("button", { name: "Print guides" })).toBeNull();
+    unmount();
+
+    const onPrintApart = vi.fn();
+    renderCommitPreview({ guidesOnPaper: { guides, onPick, onPrintApart } });
+    fireEvent.click(screen.getByRole("button", { name: "Print guides" }));
+    expect(onPrintApart).toHaveBeenCalled();
+  });
+
+  it("ticks every guide at once, and none again", () => {
+    const onPick = vi.fn();
+    const guide = (id: string, picked: boolean, pages: number | null = 1) => ({
+      id,
+      title: id,
+      pages,
+      picked,
+    });
+    const all = () => screen.getByRole("checkbox", { name: /^Print all/ });
+    const show = (guides: ReturnType<typeof guide>[]) =>
+      renderCommitPreview({ guidesOnPaper: { guides, onPick } }).unmount;
+
+    let unmount = show([guide("g1", false), guide("g2", true), guide("g3", false, null)]);
+    expect(all()).toHaveAttribute("aria-checked", "mixed");
+    fireEvent.click(all());
+    expect(onPick.mock.calls).toEqual([["g1", true]]);
+    unmount();
+
+    onPick.mockClear();
+    unmount = show([guide("g1", true), guide("g2", true), guide("g3", false, null)]);
+    expect(all()).toBeChecked();
+    fireEvent.click(all());
+    expect(onPick.mock.calls).toEqual([
+      ["g1", false],
+      ["g2", false],
+    ]);
+    unmount();
+
+    show([guide("g1", false), guide("g3", false, null)]);
+    expect(screen.queryByRole("checkbox", { name: /^Print all/ })).toBeNull();
+  });
+
   it("joins food timing and notes into medicine instructions", () => {
     const model = letterheadPreviewModelFromRx({
       ...viewModel,

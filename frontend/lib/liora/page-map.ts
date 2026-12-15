@@ -45,6 +45,11 @@ export const HALO_SENSE_PAGES: readonly HaloSensePage[] = [
     kind: "app",
   },
   {
+    pattern: "/dashboard/settings/practice-setup/handouts",
+    name: "Practice setup → My handouts",
+    kind: "app",
+  },
+  {
     pattern: "/dashboard/settings/practice-setup/services-catalog",
     name: "Practice setup → Pricing",
     kind: "app",

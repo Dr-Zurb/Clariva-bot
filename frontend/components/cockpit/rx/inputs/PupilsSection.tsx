@@ -72,7 +72,7 @@ function PupilSizeInput({ sizeKey }: { sizeKey: PupilSizeKey }): JSX.Element {
         if (!Number.isFinite(n)) return;
         setField(sizeKey, n);
       }}
-      className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-7 w-14 shrink-0 py-1 text-xs sm:w-16")}
+      className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-8 w-14 shrink-0 py-1 text-xs sm:w-16")}
       aria-label={`${def.label} in ${unit.unit}`}
       data-testid={`pupil-size-${sizeKey}`}
     />

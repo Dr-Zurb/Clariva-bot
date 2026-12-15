@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 import { BookmarkPlus, LayoutTemplate } from "lucide-react";
-import { useRxForm, type RxMedicine } from "@/components/cockpit/rx/RxFormContext";
+import { useRxForm } from "@/components/cockpit/rx/RxFormContext";
+import { useSaveRxTemplate } from "@/components/cockpit/rx/templates/useSaveRxTemplate";
 import TemplatePicker from "@/components/ehr/TemplatePicker";
-import { createRxTemplate } from "@/lib/api";
+import { TemplateNoticeLine } from "@/components/cockpit/rx/templates/TemplateNoticeLine";
+import { useAddFromTemplate } from "@/hooks/useAddFromTemplate";
 import {
-  buildPlanFullMedicinesFromTemplate,
-  buildPlanTemplateApplyActions,
+  addPlanTemplate,
   buildPlanTemplateSavePayload,
   defaultPlanSaveName,
   planScopeHasContent,
@@ -36,15 +37,13 @@ export function PlanSectionTemplateButton({
   scope,
   disabled = false,
 }: PlanSectionTemplateButtonProps): JSX.Element {
-  const { token, dispatch, state } = useRxForm();
+  const { token, state } = useRxForm();
+  const addFromTemplate = useAddFromTemplate();
+  const { saving, saveTemplate, sameNameDialog } = useSaveRxTemplate(token);
   const [open, setOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
 
-  const handleApply = async (template: DoctorRxTemplate) => {
-    const actions = buildPlanTemplateApplyActions(scope, template);
-    for (const action of actions) {
-      dispatch(action);
-    }
+  const handleApply = (template: DoctorRxTemplate) => {
+    addFromTemplate(scope, template, (fields) => addPlanTemplate(scope, template, fields));
   };
 
   const handleSaveCurrent = async () => {
@@ -53,23 +52,11 @@ export function PlanSectionTemplateButton({
       return;
     }
 
-    const payload = buildPlanTemplateSavePayload(scope, state.fields);
-    const nameSeed = defaultPlanSaveName(scope, state.fields);
-    const name = window.prompt(
-      `${SAVE_PROMPT_LABELS[scope]} — enter a short name:`,
-      nameSeed,
-    );
-    if (!name?.trim()) return;
-
-    setSaving(true);
-    try {
-      await createRxTemplate(token, { name: name.trim(), ...payload });
-      setOpen(false);
-    } catch (err) {
-      window.alert(err instanceof Error ? err.message : "Failed to save template");
-    } finally {
-      setSaving(false);
-    }
+    await saveTemplate({
+      payload: buildPlanTemplateSavePayload(scope, state.fields),
+      promptText: `${SAVE_PROMPT_LABELS[scope]} — enter a short name:`,
+      nameSeed: defaultPlanSaveName(scope, state.fields),
+    });
   };
 
   return (
@@ -115,14 +102,15 @@ export function PlanSectionTemplateButton({
         scope={scope}
         onApply={handleApply}
       />
+      {sameNameDialog}
     </>
   );
 }
 
 export interface PlanWholeTemplateButtonProps {
   disabled?: boolean;
-  /** Parent regenerates medicine instance ids after a full replace. */
-  onMedicinesApplied?: (medicines: RxMedicine[]) => void;
+  /** Parent adds the whole plan, because it owns the medicine row ids. */
+  onApplyTemplate: (template: DoctorRxTemplate) => void;
 }
 
 /**
@@ -131,27 +119,11 @@ export interface PlanWholeTemplateButtonProps {
  */
 export function PlanWholeTemplateButton({
   disabled = false,
-  onMedicinesApplied,
+  onApplyTemplate,
 }: PlanWholeTemplateButtonProps): JSX.Element {
-  const { token, dispatch, state } = useRxForm();
+  const { token, state } = useRxForm();
+  const { saving, saveTemplate, sameNameDialog } = useSaveRxTemplate(token);
   const [open, setOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [applying, setApplying] = useState(false);
-
-  const handleApply = async (template: DoctorRxTemplate) => {
-    setApplying(true);
-    try {
-      const actions = buildPlanTemplateApplyActions("plan_full", template);
-      for (const action of actions) {
-        dispatch(action);
-      }
-      if (onMedicinesApplied) {
-        onMedicinesApplied(buildPlanFullMedicinesFromTemplate(template));
-      }
-    } finally {
-      setApplying(false);
-    }
-  };
 
   const handleSaveCurrent = async () => {
     if (!planScopeHasContent("plan_full", state.fields)) {
@@ -159,26 +131,14 @@ export function PlanWholeTemplateButton({
       return;
     }
 
-    const payload = buildPlanTemplateSavePayload("plan_full", state.fields);
-    const nameSeed = defaultPlanSaveName("plan_full", state.fields);
-    const name = window.prompt(
-      `${SAVE_PROMPT_LABELS.plan_full} — enter a short name:`,
-      nameSeed,
-    );
-    if (!name?.trim()) return;
-
-    setSaving(true);
-    try {
-      await createRxTemplate(token, { name: name.trim(), ...payload });
-      setOpen(false);
-    } catch (err) {
-      window.alert(err instanceof Error ? err.message : "Failed to save template");
-    } finally {
-      setSaving(false);
-    }
+    await saveTemplate({
+      payload: buildPlanTemplateSavePayload("plan_full", state.fields),
+      promptText: `${SAVE_PROMPT_LABELS.plan_full} — enter a short name:`,
+      nameSeed: defaultPlanSaveName("plan_full", state.fields),
+    });
   };
 
-  const busy = disabled || saving || applying;
+  const busy = disabled || saving;
 
   return (
     <>
@@ -215,14 +175,17 @@ export function PlanWholeTemplateButton({
         </span>
       </IconTooltipGroup>
 
+      <TemplateNoticeLine scope="plan_full" inline />
+
       <TemplatePicker
         open={open}
         onClose={() => setOpen(false)}
         token={token}
         variant="subjective"
         scope="plan_full"
-        onApply={handleApply}
+        onApply={onApplyTemplate}
       />
+      {sameNameDialog}
     </>
   );
 }

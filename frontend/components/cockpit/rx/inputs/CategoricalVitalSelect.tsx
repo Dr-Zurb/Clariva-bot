@@ -74,7 +74,7 @@ export function CategoricalVitalSelect({
           }
           className={cn(
             RX_FIELD_INPUT_CLASS,
-            "mt-0 h-7 min-w-0 max-w-full flex-1 py-1 text-xs",
+            "mt-0 h-8 min-w-0 max-w-full flex-1 py-1 text-xs",
           )}
           // Soft preference only — never force wider than the card.
           style={{ maxWidth: "100%", width: `min(100%, ${inlineSelectMinCh}ch)` }}
@@ -107,7 +107,7 @@ export function CategoricalVitalSelect({
               (e.target.value || null) as RxFormFields[keyof RxFormFields],
             )
           }
-          className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-7 min-w-0 max-w-full flex-1 py-1 text-xs")}
+          className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-8 min-w-0 max-w-full flex-1 py-1 text-xs")}
           style={{ maxWidth: "100%", width: `min(100%, ${inlineSelectMinCh}ch)` }}
           aria-label={def.label}
         >

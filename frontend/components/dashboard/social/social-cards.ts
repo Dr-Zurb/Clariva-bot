@@ -148,7 +148,7 @@ export type SocialColumn = {
 };
 const BUCKET = "social-card-files";
 const PHOTO_BYTES = 10 * 1024 * 1024;
-const VIDEO_BYTES = 100 * 1024 * 1024;
+const VIDEO_BYTES = 50 * 1024 * 1024;
 const DOCUMENT_BYTES = 10 * 1024 * 1024;
 const AUDIO_BYTES = 15 * 1024 * 1024;
 const PHOTO_MIME: Record<string, string> = {
@@ -290,7 +290,7 @@ export function socialFileIssue(file: File, postable = false): string | null {
   }
   if (kind === "photo" && file.size > PHOTO_BYTES) return "Photo is over 10 MB";
   if (kind === "video" && file.size > VIDEO_BYTES)
-    return "Video is over 100 MB";
+    return "Video is over 50 MB";
   if (kind === "audio" && file.size > AUDIO_BYTES) return "Audio is over 15 MB";
   if (kind === "document" && file.size > DOCUMENT_BYTES)
     return "Document is over 10 MB";
@@ -316,7 +316,7 @@ export function cardFileIssue(
   if (!canPost(file)) return "Use a JPEG, PNG, WebP, MP4, or MOV";
   if (kind === "photo" && file.size > PHOTO_BYTES) return "Photo is over 10 MB";
   if (kind === "video" && file.size > VIDEO_BYTES)
-    return "Video is over 100 MB";
+    return "Video is over 50 MB";
   return null;
 }
 

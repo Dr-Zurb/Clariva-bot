@@ -518,7 +518,7 @@ exports[`CockpitHeader snapshots > renders terminal state with cancelled status 
           class="inline-flex items-center justify-center whitespace-nowrap font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 bg-primary text-primary-foreground shadow hover:bg-primary/90 h-8 rounded-md px-3 text-xs gap-1.5"
           type="button"
         >
-          Reschedule
+          Book again
         </button>
         <button
           aria-expanded="false"
@@ -597,7 +597,7 @@ exports[`CockpitHeader snapshots > renders terminal state — single subdued row
           class="inline-flex items-center justify-center whitespace-nowrap font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 bg-primary text-primary-foreground shadow hover:bg-primary/90 h-8 rounded-md px-3 text-xs gap-1.5"
           type="button"
         >
-          Reschedule
+          Book again
         </button>
         <button
           aria-expanded="false"

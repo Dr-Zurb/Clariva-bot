@@ -71,6 +71,13 @@ describe("plan-quick-picks (plan-p2)", () => {
       clearNotes: true,
     });
     expect(isFollowUpQuickPickSelected(clear!, null, null)).toBe(true);
+    expect(isFollowUpQuickPickSelected(clear!, null, "as_needed")).toBe(false);
+  });
+
+  it("leaves as needed to the follow-up unit chips, so it shows once", () => {
+    expect(
+      PLAN_FOLLOW_UP_QUICK_PICKS.some((p) => /as needed/i.test(p.label)),
+    ).toBe(false);
   });
 
   it("compiles referral chips into parts without forced for-sentence", () => {

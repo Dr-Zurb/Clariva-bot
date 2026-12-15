@@ -45,7 +45,6 @@ import type {
 import {
   PATIENT_LIST_SORT_IDS,
   PATIENT_SEGMENT_IDS,
-  PRESCRIPTION_FOLLOW_UP_VALUE_SUPPORTED,
 } from '../services/patient-list-segment-sql';
 import { PAST_SURGICAL_CATALOG_PROCEDURE_SLUGS, REVISION_REASONS } from '../types/prescription';
 import { RX_TEMPLATE_SCOPE_VALUES } from '../types/rx-template';
@@ -73,6 +72,7 @@ import {
   sanitizeAssessmentSectionCollapsed,
   sanitizeAssessmentSectionHidden,
 } from '../types/assessment-section-order';
+import { EXAM_CARDS_MAX, isExamCardId, sanitizeExamCards } from '../types/exam-cards';
 import { VITALS_HIDDEN_MAX, sanitizeVitalsHidden } from '../types/vitals-hidden';
 import {
   PRESCRIBE_SECTION_ORDER_MAX,
@@ -1674,6 +1674,15 @@ export const prescribeSectionHiddenSchema = prescribeSectionNamesBase
   })
   .transform((names) => sanitizePrescribeSectionNames(names));
 
+/** Exam cards the doctor keeps on the Examination section, in order (migration 305). */
+export const examCardsSchema = z
+  .array(z.string())
+  .max(EXAM_CARDS_MAX, { message: `exam_cards holds at most ${EXAM_CARDS_MAX} cards` })
+  .refine((ids) => ids.every((id) => isExamCardId(id)), {
+    message: 'exam_cards contains a name that is not an exam card',
+  })
+  .transform((ids) => sanitizeExamCards(ids));
+
 /**
  * vit-07: per-doctor hidden vitals set (delta array of registry vital-key strings).
  * Tolerant: drops unknown ids + dedupes rather than rejecting (a stale/removed id
@@ -1885,6 +1894,8 @@ export const patchDoctorSettingsSchema = z
     prescribe_section_order: prescribeSectionOrderSchema.optional(),
     /** prescribe-pad: Prescribe page hidden sections (tab-qualified names). */
     prescribe_section_hidden: prescribeSectionHiddenSchema.optional(),
+    /** Exam cards the doctor keeps on the Examination section, in order. */
+    exam_cards: examCardsSchema.optional(),
     /** assessment-plan-custom-sections: per-doctor default custom Assessment sections template. */
     assessment_custom_sections: objectiveCustomSectionsSchema.optional(),
     /** assessment-plan-custom-sections: per-doctor default custom Plan sections template. */
@@ -2122,8 +2133,10 @@ export function validateDeleteBlockedTimeParams(params: unknown): DeleteBlockedT
 // Prescription Schemas (Prescription V1)
 // ============================================================================
 
-const PRESCRIPTION_CC_MAX = 500;
-const PRESCRIPTION_HOPI_MAX = 2000;
+// Both texts are built from the complaint cards (up to 20, titles up to 200
+// characters), so they must hold a full set of cards or the visit cannot save.
+const PRESCRIPTION_CC_MAX = 10_000;
+const PRESCRIPTION_HOPI_MAX = 20_000;
 const PRESCRIPTION_DIAGNOSIS_MAX = 500;
 const PRESCRIPTION_FIELD_MAX = 1000;
 const PRESCRIPTION_SOAP_TEXT_MAX = 5000;
@@ -2495,7 +2508,7 @@ const INVESTIGATION_ORDER_LABEL_MAX = 200;
 const INVESTIGATION_ORDERS_MAX = 40;
 const INVESTIGATION_ORDER_KIND_VALUES = ['panel', 'analyte', 'imaging', 'custom'] as const;
 
-const investigationOrderMemberSchema = z
+const investigationOrderLeafSchema = z
   .object({
     id: z.string().trim().min(1).max(INVESTIGATION_ORDER_ID_MAX),
     label: z.string().trim().min(1).max(INVESTIGATION_ORDER_LABEL_MAX),
@@ -2524,6 +2537,32 @@ const investigationImagingRequisitionSchema = z
     const urgency = r.urgency ?? null;
     if (!contrast && !site && !indication && !urgency) return null;
     return { contrast, site, indication, urgency };
+  });
+
+/** A package member may be a panel or scan with its own picks (INV-D12), one level deep. */
+const investigationOrderMemberSchema = z
+  .object({
+    id: z.string().trim().min(1).max(INVESTIGATION_ORDER_ID_MAX),
+    label: z.string().trim().min(1).max(INVESTIGATION_ORDER_LABEL_MAX),
+    kind: z.enum(INVESTIGATION_ORDER_KIND_VALUES).optional().nullable().catch('custom'),
+    members: z
+      .array(investigationOrderLeafSchema.nullable().catch(null))
+      .max(INVESTIGATION_ORDERS_MAX)
+      .optional()
+      .nullable()
+      .catch(null),
+    requisition: investigationImagingRequisitionSchema.optional().nullable().catch(null),
+  })
+  .transform((r) => {
+    const members = (r.members ?? []).filter((m): m is NonNullable<typeof m> => m !== null);
+    const requisition = r.requisition ?? null;
+    return {
+      id: r.id,
+      label: r.label,
+      kind: r.kind ?? 'custom',
+      ...(members.length > 0 ? { members } : {}),
+      ...(requisition ? { requisition } : {}),
+    };
   });
 
 const investigationOrderRowSchema = z
@@ -5259,13 +5298,6 @@ export function validatePatientListQuery(
     PATIENT_SEGMENT_IDS,
     'invalid_segment'
   );
-
-  if (segment === 'at-risk-followup' && !PRESCRIPTION_FOLLOW_UP_VALUE_SUPPORTED) {
-    throw new PatientListQueryError(
-      'segment_unsupported_on_current_schema',
-      'The at-risk-followup segment requires follow_up_value on prescriptions'
-    );
-  }
 
   const ageRaw = pick('age');
   const age =

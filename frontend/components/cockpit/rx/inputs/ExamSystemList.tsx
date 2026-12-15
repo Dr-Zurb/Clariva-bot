@@ -1,16 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   scrollExamSystemCardIntoView,
   scrollObjectiveExamSectionToTop,
 } from "@/lib/cockpit/exam-card-scroll";
+import { ExamCaptureBar } from "@/components/cockpit/rx/inputs/ExamCaptureBar";
+import { ExamCardsMenu } from "@/components/cockpit/rx/inputs/ExamCardsMenu";
 import { ExamSystemCard } from "@/components/cockpit/rx/inputs/ExamSystemCard";
+import { useExamCards } from "@/components/cockpit/rx/inputs/useExamCards";
 import { ClearAllConfirmDialog } from "@/components/cockpit/rx/ClearAllConfirmDialog";
+import { SoapTabExpandCollapseClearButtons } from "@/components/cockpit/rx/SoapTabChromeActions";
 import { useRxForm } from "@/components/cockpit/rx/RxFormContext";
 import { LastVisitExamStrip } from "@/components/cockpit/rx/last-visit/LastVisitParchiStrips";
 import { RX_FIELD_LABEL_CLASS } from "@/components/cockpit/rx/sections/field-styles";
-import { EXAM_CORE_SYSTEM_ORDER, listExamSystems } from "@/lib/cockpit/exam-schema";
+import { ALL_EXAM_CARDS, stepExamCard } from "@/lib/cockpit/exam-cards-page";
+import { EXAM_ADDITIONAL_NOTES_SYSTEM, resolveExamSystem } from "@/lib/cockpit/exam-schema";
 import type { ExamSystemFinding } from "@/types/prescription";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
@@ -27,9 +32,30 @@ function findExamFinding(
 
 export function ExamSystemList({ disabled = false }: ExamSystemListProps) {
   const { state, dispatch, focusExamSystemRequest } = useRxForm();
-  const systems = listExamSystems();
   const examFindings = state.fields.examFindings;
+  const { kept, specialty, save, saveFailed, retrySave } = useExamCards();
   const [openIds, setOpenIds] = useState<ReadonlySet<string>>(() => new Set());
+  /** Cards the doctor added for this visit only. */
+  const [addedIds, setAddedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [announcement, setAnnouncement] = useState("");
+  const cardsButtonRef = useRef<HTMLButtonElement | null>(null);
+  const writtenIds = useMemo(
+    () => new Set(examFindings.map((finding) => finding.systemId)),
+    [examFindings],
+  );
+  /**
+   * The cards that can be normal or abnormal, so not Additional notes. A card
+   * the doctor does not keep is below theirs while it has something written,
+   * was added for this visit, or is open.
+   */
+  const examined = useMemo(() => {
+    const others = ALL_EXAM_CARDS.filter(
+      ({ systemId: id }) =>
+        !kept.includes(id) && (writtenIds.has(id) || addedIds.has(id) || openIds.has(id)),
+    );
+    return [...kept.map(resolveExamSystem), ...others];
+  }, [addedIds, kept, openIds, writtenIds]);
+  const systems = useMemo(() => [...examined, EXAM_ADDITIONAL_NOTES_SYSTEM], [examined]);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
 
   // Accordion: manual open keeps one system card expanded; expand/collapse-all are
@@ -50,9 +76,79 @@ export function ExamSystemList({ disabled = false }: ExamSystemListProps) {
   useEffect(() => {
     if (!focusExamSystemRequest) return;
     const { systemId } = focusExamSystemRequest;
-    if (!systems.some((s) => s.systemId === systemId)) return;
+    const known = [...ALL_EXAM_CARDS, EXAM_ADDITIONAL_NOTES_SYSTEM];
+    if (!known.some((system) => system.systemId === systemId)) return;
     setOpen(systemId, true);
-  }, [focusExamSystemRequest, setOpen, systems]);
+  }, [focusExamSystemRequest, setOpen]);
+
+  /** An empty card the doctor does not keep leaves the page when it is closed. */
+  function closeCard(systemId: string) {
+    setOpen(systemId, false);
+    const stays =
+      kept.includes(systemId) || addedIds.has(systemId) || writtenIds.has(systemId);
+    if (stays || systemId === EXAM_ADDITIONAL_NOTES_SYSTEM.systemId) return;
+    requestAnimationFrame(() => cardsButtonRef.current?.focus({ preventScroll: true }));
+  }
+
+  function setAddedForVisit(systemId: string, added: boolean) {
+    setAddedIds((prev) => {
+      const next = new Set(prev);
+      if (added) next.add(systemId);
+      else next.delete(systemId);
+      return next;
+    });
+  }
+
+  function saveCards(next: readonly string[], said: string) {
+    save([...next]);
+    setAnnouncement(said);
+  }
+
+  const nameOf = (systemId: string) => resolveExamSystem(systemId).label;
+
+  function stepCard(systemId: string, direction: "up" | "down") {
+    const next = stepExamCard(kept, systemId, direction);
+    if (!next) return;
+    saveCards(
+      next,
+      `${nameOf(systemId)} moved to place ${next.indexOf(systemId) + 1} of ${next.length}.`,
+    );
+  }
+
+  function hideCard(systemId: string) {
+    if (kept.length === 1) return;
+    setOpen(systemId, false);
+    saveCards(
+      kept.filter((id) => id !== systemId),
+      writtenIds.has(systemId)
+        ? `${nameOf(systemId)} hidden. It stays on this visit's page because something is written.`
+        : `${nameOf(systemId)} hidden.`,
+    );
+  }
+
+  function keepCard(systemId: string) {
+    setAddedForVisit(systemId, false);
+    saveCards([...kept, systemId], `${nameOf(systemId)} added to your page.`);
+  }
+
+  function addCardForVisit(systemId: string) {
+    setAddedForVisit(systemId, true);
+    setOpen(systemId, true);
+    setAnnouncement(`${nameOf(systemId)} added for this visit.`);
+  }
+
+  function removeCardFromVisit(systemId: string) {
+    setAddedForVisit(systemId, false);
+    setOpen(systemId, false);
+    setAnnouncement(`${nameOf(systemId)} removed.`);
+  }
+
+  function goToCard(systemId: string) {
+    scrollExamSystemCardIntoView(systemId);
+    document
+      .querySelector<HTMLButtonElement>(`[data-testid="exam-toggle-${systemId}"]`)
+      ?.focus({ preventScroll: true });
+  }
 
   function expandAll() {
     setOpenIds(new Set(systems.map((s) => s.systemId)));
@@ -66,7 +162,7 @@ export function ExamSystemList({ disabled = false }: ExamSystemListProps) {
     if (disabled) return;
     dispatch({
       type: "MARK_ALL_EXAM_NORMAL",
-      systemIds: [...EXAM_CORE_SYSTEM_ORDER],
+      systemIds: examined.map((system) => system.systemId),
     });
     collapseAll();
   }
@@ -81,14 +177,14 @@ export function ExamSystemList({ disabled = false }: ExamSystemListProps) {
   const counts = useMemo(() => {
     let normal = 0;
     let abnormal = 0;
-    for (const systemId of EXAM_CORE_SYSTEM_ORDER) {
+    for (const { systemId } of examined) {
       const finding = findExamFinding(examFindings, systemId);
       if (finding?.status === "normal") normal += 1;
       else if (finding?.status === "abnormal") abnormal += 1;
     }
-    const notExamined = EXAM_CORE_SYSTEM_ORDER.length - normal - abnormal;
+    const notExamined = examined.length - normal - abnormal;
     return { normal, abnormal, notExamined };
-  }, [examFindings]);
+  }, [examFindings, examined]);
 
   const hasDocumentedExam =
     counts.normal + counts.abnormal > 0 ||
@@ -100,6 +196,9 @@ export function ExamSystemList({ disabled = false }: ExamSystemListProps) {
     <TooltipProvider delayDuration={300}>
       <div className="space-y-2" data-testid="exam-system-list">
       <LastVisitExamStrip disabled={disabled} />
+      {disabled ? null : (
+        <ExamCaptureBar keptCards={kept} onOpenSystem={(systemId) => setOpen(systemId, true)} />
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-col">
           <span className={RX_FIELD_LABEL_CLASS}>Structured examination</span>
@@ -110,32 +209,34 @@ export function ExamSystemList({ disabled = false }: ExamSystemListProps) {
             {summaryLabel}
           </span>
         </div>
-        <div className="flex flex-wrap items-center gap-1">
-          <button
-            type="button"
-            onClick={expandAll}
-            className="rounded-md border border-border px-2 py-1 text-xs font-medium text-muted-foreground hover:border-primary/60 hover:text-foreground"
-            data-testid="exam-expand-all"
-          >
-            Expand all
-          </button>
-          <button
-            type="button"
-            onClick={collapseAll}
-            className="rounded-md border border-border px-2 py-1 text-xs font-medium text-muted-foreground hover:border-primary/60 hover:text-foreground"
-            data-testid="exam-collapse-all"
-          >
-            Collapse all
-          </button>
-          <button
-            type="button"
-            disabled={disabled || !hasDocumentedExam}
-            onClick={() => setClearConfirmOpen(true)}
-            className="rounded-md border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground hover:border-primary/60 hover:text-foreground disabled:opacity-50"
-            data-testid="exam-clear-all"
-          >
-            Clear all
-          </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <SoapTabExpandCollapseClearButtons
+            expandTestId="exam-expand-all"
+            collapseTestId="exam-collapse-all"
+            clearTestId="exam-clear-all"
+            onExpandAll={expandAll}
+            onCollapseAll={collapseAll}
+            onClearAll={() => setClearConfirmOpen(true)}
+            clearDisabled={disabled || !hasDocumentedExam}
+          />
+          {disabled ? null : (
+            <ExamCardsMenu
+              kept={kept}
+              added={addedIds}
+              written={writtenIds}
+              specialty={specialty}
+              onStep={stepCard}
+              onHide={hideCard}
+              onKeep={keepCard}
+              onAddForVisit={addCardForVisit}
+              onRemoveFromVisit={removeCardFromVisit}
+              onReset={() => saveCards([], "Your page is back to its starting cards.")}
+              onGoToCard={goToCard}
+              saveFailed={saveFailed}
+              onRetrySave={retrySave}
+              triggerRef={cardsButtonRef}
+            />
+          )}
           <button
             type="button"
             disabled={disabled}
@@ -155,10 +256,16 @@ export function ExamSystemList({ disabled = false }: ExamSystemListProps) {
             finding={findExamFinding(examFindings, definition.systemId)}
             disabled={disabled}
             open={openIds.has(definition.systemId)}
-            onOpenChange={(open) => setOpen(definition.systemId, open)}
+            isForVisitOnly={addedIds.has(definition.systemId)}
+            onOpenChange={(open) =>
+              open ? setOpen(definition.systemId, true) : closeCard(definition.systemId)
+            }
           />
         ))}
       </div>
+      <p className="sr-only" aria-live="polite" data-testid="exam-cards-announcement">
+        {announcement}
+      </p>
       <ClearAllConfirmDialog
         open={clearConfirmOpen}
         onOpenChange={setClearConfirmOpen}

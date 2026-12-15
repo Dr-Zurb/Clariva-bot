@@ -63,21 +63,43 @@ export function templateMedicineToRxMedicine(
   };
 }
 
-/** Replace the current medicines list with the template (scoped replace). */
-export function buildMedicinesFromTemplate(
+function routeKey(m: RxMedicine): string {
+  return (m.routeCode ?? m.route).trim().toLowerCase();
+}
+
+/**
+ * The same medicine at another strength still counts as the same, so a template
+ * never doubles it. Another route does not: a gel sits beside the tablet.
+ */
+function isSameMedicine(a: RxMedicine, b: RxMedicine): boolean {
+  const name = (m: RxMedicine) => m.medicineName.trim().toLowerCase().replace(/\s+/g, " ");
+  const sameDrug =
+    name(a) === name(b) || (a.drugMasterId !== null && a.drugMasterId === b.drugMasterId);
+  const routes = [routeKey(a), routeKey(b)];
+  return sameDrug && (routes.includes("") || routes[0] === routes[1]);
+}
+
+/**
+ * The template's medicines that are not on the list yet, in the template's
+ * order. One listed twice in the template (a taper) is added twice. The caller
+ * places them, because it also owns the row ids.
+ */
+export function medicinesToAddFromTemplate(
   template: DoctorRxTemplate,
-): RxMedicine[] {
-  const meds = (template.medicines_json ?? [])
+  current: readonly RxMedicine[],
+): { medicines: RxMedicine[]; skipped: number } {
+  const offered = (template.medicines_json ?? [])
     .slice()
     .sort(
       (a, b) =>
         (a.sortOrder ?? Number.MAX_SAFE_INTEGER) -
         (b.sortOrder ?? Number.MAX_SAFE_INTEGER),
     )
-    .map(templateMedicineToRxMedicine);
-
-  if (meds.length === 0) return [{ ...EMPTY_RX_MEDICINE }];
-  return meds;
+    .map(templateMedicineToRxMedicine)
+    .filter((m) => m.medicineName.trim());
+  const listed = current.filter((m) => m.medicineName.trim());
+  const medicines = offered.filter((m) => !listed.some((row) => isSameMedicine(row, m)));
+  return { medicines, skipped: offered.length - medicines.length };
 }
 
 export function buildMedicinesTemplateSavePayload(

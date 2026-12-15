@@ -29,6 +29,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     patchDoctorSettings: (...args: unknown[]) => mockPatchDoctorSettings(...args),
     updatePrescription: (...args: unknown[]) => mockUpdatePrescription(...args),
     createPrescription: vi.fn(),
+    listRxTemplates: vi.fn(async () => ({ data: { templates: [] } })),
   };
 });
 
@@ -146,6 +147,14 @@ async function waitForSettingsLoaded() {
   });
 }
 
+/** Sections stay closed until the saved open/closed state is in, then take it. */
+async function waitForSectionsOpened() {
+  await waitForSettingsLoaded();
+  await waitFor(() =>
+    expect(getCollapseToggle("Toggle chief complaints")).toHaveAttribute("aria-expanded", "true"),
+  );
+}
+
 describe("SubjectiveSection collapse persistence (subj-31)", () => {
   beforeEach(() => {
     mockGetDoctorSettings.mockReset();
@@ -174,7 +183,7 @@ describe("SubjectiveSection collapse persistence (subj-31)", () => {
 
   it("autosaves delta-only overrides after collapsing top-level sections", async () => {
     renderWithRxForm(<SubjectiveSection heading={null} />);
-    await waitForSettingsLoaded();
+    await waitForSectionsOpened();
 
     const chiefToggle = getCollapseToggle("Toggle chief complaints");
     expect(chiefToggle).toHaveAttribute("aria-expanded", "true");
@@ -206,7 +215,7 @@ describe("SubjectiveSection collapse persistence (subj-31)", () => {
     const savedMap = { chief_complaints: false, free_text_notes: true };
 
     const first = renderWithRxForm(<SubjectiveSection heading={null} />);
-    await waitForSettingsLoaded();
+    await waitForSectionsOpened();
 
     fireEvent.click(getCollapseToggle("Toggle chief complaints"));
     fireEvent.click(getCollapseToggle("Toggle additional notes"));
@@ -292,7 +301,7 @@ describe("SubjectiveSection collapse persistence (subj-31)", () => {
     });
 
     renderWithRxForm(<SubjectiveSection heading={null} />);
-    await waitForSettingsLoaded();
+    await waitForSectionsOpened();
 
     const socialToggle = getCollapseToggle("Toggle Social / personal history");
     expect(socialToggle).toHaveAttribute("aria-expanded", "false");
@@ -391,7 +400,7 @@ describe("SubjectiveSection collapse persistence (subj-31)", () => {
 
   it("keeps a collapsed section closed after autosave echoes storedSectionCollapsed", async () => {
     renderWithRxForm(<SubjectiveSection heading={null} />);
-    await waitForSettingsLoaded();
+    await waitForSectionsOpened();
 
     const chiefToggle = getCollapseToggle("Toggle chief complaints");
     expect(chiefToggle).toHaveAttribute("aria-expanded", "true");
@@ -417,7 +426,7 @@ describe("SubjectiveSection collapse persistence (subj-31)", () => {
     ];
 
     renderWithRxForm(<SubjectiveSection heading={null} />, fields);
-    await waitForSettingsLoaded();
+    await waitForSectionsOpened();
 
     const customToggle = getCollapseToggle("Toggle Travel history");
     fireEvent.click(customToggle);
@@ -448,7 +457,7 @@ describe("SubjectiveSection collapse persistence (subj-31)", () => {
 
   it("expands and collapses all visible sections via toolbar controls", async () => {
     renderWithRxForm(<SubjectiveSection heading={null} />);
-    await waitForSettingsLoaded();
+    await waitForSectionsOpened();
 
     expect(getCollapseToggle("Toggle chief complaints")).toHaveAttribute("aria-expanded", "true");
     expect(getCollapseToggle("Toggle Social / personal history")).toHaveAttribute(
@@ -482,7 +491,7 @@ describe("SubjectiveSection collapse persistence (subj-31)", () => {
     };
 
     renderWithRxForm(<SubjectiveSection heading={null} />, fields);
-    await waitForSettingsLoaded();
+    await waitForSectionsOpened();
 
     expect(screen.getByTestId("subjective-clear-all")).not.toBeDisabled();
     fireEvent.click(screen.getByTestId("subjective-expand-all"));
@@ -508,7 +517,7 @@ describe("SubjectiveSection collapse persistence (subj-31)", () => {
     fields.hopi = "Keep me";
 
     renderWithRxForm(<SubjectiveSection heading={null} />, fields);
-    await waitForSettingsLoaded();
+    await waitForSectionsOpened();
 
     fireEvent.click(screen.getByTestId("subjective-clear-all"));
     expect(screen.getByTestId("subjective-clear-all-dialog")).toBeInTheDocument();

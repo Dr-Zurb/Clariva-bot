@@ -71,6 +71,12 @@ import {
   serializeEdemaSites,
 } from "@/lib/cockpit/edema-sites";
 import { listExamSystemChips, resolveExamSystem } from "@/lib/cockpit/exam-schema";
+import {
+  describeExtraExamFinding,
+  isUnfinishedPlace,
+  resolveExtraExamCard,
+  resolveExtraExamFinding,
+} from "@/lib/cockpit/extra-exam-cards";
 import type { ExamFindingEntry, ExamSystemFinding } from "@/types/prescription";
 
 const GENERAL_FINDING_ORDER = GENERAL_EXAM_SUBSECTIONS.flatMap((subsection) => {
@@ -815,7 +821,23 @@ export function renderFindingEntry(
   if (systemId === "resp") return renderRespFindingEntry(entry);
   if (systemId === "abd") return renderAbdFindingEntry(entry);
   if (systemId === "cns") return renderCnsFindingEntry(entry);
+  const extra = resolveExtraExamFinding(systemId, entry.findingId);
+  if (extra) {
+    const { name, details } = describeExtraExamFinding(extra, entry.attributes ?? {});
+    return details.length > 0 ? `${name} (${details.join(", ")})` : name;
+  }
   return renderDefaultFindingEntry(systemId, entry);
+}
+
+/** The order of the buttons on the card, whatever order they were tapped in. */
+function sortExtraEntries(systemId: string, entries: ExamFindingEntry[]): ExamFindingEntry[] {
+  const order = resolveExtraExamCard(systemId)?.findings.map((def) => def.findingId);
+  if (!order) return [...entries];
+  const rank = (entry: ExamFindingEntry) => {
+    const at = order.indexOf(entry.findingId);
+    return at === -1 ? order.length : at;
+  };
+  return [...entries].sort((a, b) => rank(a) - rank(b));
 }
 
 function sortCvsEntries(entries: ExamFindingEntry[]): ExamFindingEntry[] {
@@ -873,10 +895,17 @@ function sortGeneralEntries(entries: ExamFindingEntry[]): ExamFindingEntry[] {
   });
 }
 
-/** Render the abnormal-finding body for one exam system row (derived text). */
+/**
+ * Render the abnormal-finding body for one exam system row (derived text).
+ * Empty when all it has are joints with nothing said about them.
+ */
 export function renderExamSystemFindingBody(finding: ExamSystemFinding): string {
-  const entries = finding.findings ?? [];
-  if (entries.length === 0) return "Abnormal";
+  const all = finding.findings ?? [];
+  if (all.length === 0) return "Abnormal";
+  const entries = all.filter((entry) => {
+    const def = resolveExtraExamFinding(finding.systemId, entry.findingId);
+    return !def || !isUnfinishedPlace(def, entry.attributes ?? {});
+  });
   const sorted =
     finding.systemId === "general"
       ? sortGeneralEntries(entries)
@@ -888,8 +917,26 @@ export function renderExamSystemFindingBody(finding: ExamSystemFinding): string 
             ? sortAbdEntries(entries)
             : finding.systemId === "cns"
               ? sortCnsEntries(entries)
-              : [...entries];
+              : sortExtraEntries(finding.systemId, entries);
   return sorted.map((e) => renderFindingEntry(finding.systemId, e)).join("; ");
+}
+
+/** One finding as its card shows it when collapsed: "Wheeze — Bilateral". */
+export function examFindingPreview(systemId: string, entry: ExamFindingEntry): string {
+  switch (systemId) {
+    case "general":
+      return generalFindingEntryPreview(entry);
+    case "cvs":
+      return cvsFindingEntryPreview(entry);
+    case "resp":
+      return respFindingEntryPreview(entry);
+    case "abd":
+      return abdFindingEntryPreview(entry);
+    case "cns":
+      return cnsFindingEntryPreview(entry);
+    default:
+      return renderFindingEntry(systemId, entry);
+  }
 }
 
 /** Collapsed system-card preview for abnormal general (and other) systems. */
@@ -898,8 +945,9 @@ export function examSystemPreviewText(finding: ExamSystemFinding | undefined): s
   if (finding.systemId === "additional_notes" || finding.systemId === "objective_notes") {
     return finding.notes?.trim() || null;
   }
+  const notes = finding.notes?.trim();
   if (finding.status === "normal") {
-    return resolveExamSystem(finding.systemId).normalLine;
+    return notes || resolveExamSystem(finding.systemId).normalLine;
   }
   const entries = finding.findings ?? [];
   if (entries.length > 0) {
@@ -914,24 +962,12 @@ export function examSystemPreviewText(finding: ExamSystemFinding | undefined): s
               ? sortAbdEntries(entries)
               : finding.systemId === "cns"
                 ? sortCnsEntries(entries)
-                : [...entries];
-    return sorted
-      .map((e) =>
-        finding.systemId === "general"
-          ? generalFindingEntryPreview(e)
-          : finding.systemId === "cvs"
-            ? cvsFindingEntryPreview(e)
-            : finding.systemId === "resp"
-              ? respFindingEntryPreview(e)
-              : finding.systemId === "abd"
-                ? abdFindingEntryPreview(e)
-                : finding.systemId === "cns"
-                  ? cnsFindingEntryPreview(e)
-                  : renderFindingEntry(finding.systemId, e),
-      )
+                : sortExtraEntries(finding.systemId, entries);
+    return [...sorted.map((e) => examFindingPreview(finding.systemId, e)), notes]
+      .filter(Boolean)
       .join(" · ");
   }
-  return finding.notes?.trim() || "Abnormal";
+  return notes || "Abnormal";
 }
 
 export function createEmptyFindingEntry(findingId: string): ExamFindingEntry {

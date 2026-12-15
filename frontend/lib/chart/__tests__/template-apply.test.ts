@@ -277,7 +277,6 @@ describe("usePmhTemplateApply orchestration", () => {
       async (m): Promise<ApplyRowResult> => (m.drugName === "GoodMed" ? "created" : "error"),
     );
     const reload = vi.fn(async () => undefined);
-    const onSummary = vi.fn();
 
     const { result } = renderHook(() =>
       usePmhTemplateApply({
@@ -285,24 +284,29 @@ describe("usePmhTemplateApply orchestration", () => {
         createCondition,
         createMedication,
         reload,
-        onSummary,
       }),
     );
 
-    await result.current(template);
+    const applied = await result.current(template);
 
     // "Existing" deduped at plan time → createCondition only called for NewCond.
     expect(createCondition).toHaveBeenCalledTimes(1);
     expect(createMedication).toHaveBeenCalledTimes(2);
     // GoodMed created, BadMed failed → reload once.
     expect(reload).toHaveBeenCalledTimes(1);
-    expect(onSummary).toHaveBeenCalledWith({ created: 2, skipped: 1, failed: 1 });
+    expect(applied).toEqual({
+      created: 2,
+      skipped: 1,
+      failed: 1,
+      // By name, so Undo takes off the same rows.
+      createdConditions: ["NewCond"],
+      createdMedications: ["GoodMed"],
+    });
   });
 
   it("does not resync when every row succeeds or is skipped", async () => {
     const template = makeTemplate({ pmh_json: { conditions: [{ condition: "Only" }] } });
     const reload = vi.fn(async () => undefined);
-    const onSummary = vi.fn();
 
     const { result } = renderHook(() =>
       usePmhTemplateApply({
@@ -310,33 +314,12 @@ describe("usePmhTemplateApply orchestration", () => {
         createCondition: async () => "created",
         createMedication: async () => "created",
         reload,
-        onSummary,
       }),
     );
 
-    await result.current(template);
+    const applied = await result.current(template);
     expect(reload).not.toHaveBeenCalled();
-    expect(onSummary).toHaveBeenCalledWith({ created: 1, skipped: 0, failed: 0 });
-  });
-
-  it("per-call onSummary overrides the hook default (subj-18 full bundle)", async () => {
-    const template = makeTemplate({ pmh_json: { conditions: [{ condition: "Only" }] } });
-    const hookSummary = vi.fn();
-    const callSummary = vi.fn();
-
-    const { result } = renderHook(() =>
-      usePmhTemplateApply({
-        getExisting: () => ({ conditions: [], medications: [] }),
-        createCondition: async () => "created",
-        createMedication: async () => "created",
-        reload: async () => undefined,
-        onSummary: hookSummary,
-      }),
-    );
-
-    await result.current(template, { onSummary: callSummary });
-    expect(callSummary).toHaveBeenCalledWith({ created: 1, skipped: 0, failed: 0 });
-    expect(hookSummary).not.toHaveBeenCalled();
+    expect(applied).toMatchObject({ created: 1, skipped: 0, failed: 0 });
   });
 });
 

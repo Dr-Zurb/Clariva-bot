@@ -178,7 +178,7 @@ describe("CollapsibleContainer", () => {
     expect(subsectionDots[0]?.className).toContain("h-2");
     expect(subsectionDots[0]?.className).toContain("bg-muted-foreground/40");
     expect(subsectionDots[1]?.className).toContain("h-2");
-    expect(subsectionDots[1]?.className).toContain("bg-primary");
+    expect(subsectionDots[1]?.className).toContain("bg-soap-subjective");
   });
 
   it("uses square dots on L3 leaf subsections and solid circles on L2 clusters", () => {
@@ -208,7 +208,7 @@ describe("CollapsibleContainer", () => {
     expect(clusterDot?.className).toContain("rounded-full");
     expect(leafDot?.className).toContain("h-1.5");
     expect(leafDot?.className).toContain("rounded-sm");
-    expect(leafDot?.className).toContain("bg-primary");
+    expect(leafDot?.className).toContain("bg-soap-subjective");
   });
 
   it("paints opaque bg-background on every sticky header (depth-tone wells included)", () => {

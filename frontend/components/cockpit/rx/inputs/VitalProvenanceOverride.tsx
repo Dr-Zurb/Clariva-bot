@@ -50,7 +50,7 @@ function ProvenanceOverrideSelect<T extends string>({
         }
         onChange(raw as T);
       }}
-      className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-8 w-full min-w-[8rem] text-xs")}
+      className={cn(RX_FIELD_INPUT_CLASS, "mt-0 min-w-[8rem]")}
       aria-label={ariaLabel}
     >
       <option value="">{defaultLabel}</option>

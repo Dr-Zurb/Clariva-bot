@@ -1,0 +1,604 @@
+[
+  {
+    "name": "rx_ready_pdf_hindi",
+    "language": "hi",
+    "category": "UTILITY",
+    "status": "APPROVED",
+    "components": [
+      {
+        "type": "HEADER",
+        "format": "DOCUMENT"
+      },
+      {
+        "type": "BODY",
+        "text": "आपका प्रिस्क्रिप्शन {{1}} से जुड़ा है। इसे फार्मेसी और अगली विज़िट के लिए रखें।",
+        "example": {
+          "body_text": [
+            [
+              "Demo Clinic"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "FOOTER",
+        "text": "Visit updates by Axolem. Reply STOP to stop."
+      }
+    ]
+  },
+  {
+    "name": "rx_ready_pdf",
+    "language": "en",
+    "category": "UTILITY",
+    "status": "APPROVED",
+    "components": [
+      {
+        "type": "HEADER",
+        "format": "DOCUMENT"
+      },
+      {
+        "type": "BODY",
+        "text": "Your prescription from {{1}} is attached. Keep it for your pharmacy and your next visit.",
+        "example": {
+          "body_text": [
+            [
+              "Demo Clinic"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "FOOTER",
+        "text": "Visit updates by Axolem. Reply STOP to stop."
+      }
+    ]
+  },
+  {
+    "name": "visit_booked_hindi",
+    "language": "en",
+    "category": "UTILITY",
+    "status": "APPROVED",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "आपकी विज़िट {{1}} के साथ {{2}} के लिए बुक हो गई है। विज़िट देखने के लिए नीचे दिया बटन दबाएँ।",
+        "example": {
+          "body_text": [
+            [
+              "Demo Clinic",
+              "Mon, 2 Dec, 4:30 pm"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "FOOTER",
+        "text": "Visit updates by Axolem. Reply STOP to stop."
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "विज़िट देखें",
+            "url": "https://axolem.com/%7B%7B1%7D%7D{{1}}",
+            "example": [
+              "https://axolem.com/my-visit?token=demo"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "visit_booked_prep_hindi",
+    "language": "hi",
+    "category": "UTILITY",
+    "status": "APPROVED",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "आपकी विज़िट {{1}} के साथ {{2}} के लिए बुक हो गई है। डॉक्टर के तैयार रहने के लिए विज़िट से पहले छोटा फॉर्म भर दें।",
+        "example": {
+          "body_text": [
+            [
+              "Demo Clinic",
+              "Mon, 2 Dec, 4:30 pm"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "फॉर्म भरें",
+            "url": "https://axolem.com/%7B%7B1%7D%7D{{1}}",
+            "example": [
+              "https://axolem.com/book/prep?t=demo"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "visit_booked_prep",
+    "language": "en",
+    "category": "UTILITY",
+    "status": "APPROVED",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Your visit with {{1}} is booked for {{2}}. Fill in the short form before your visit so the doctor is ready.",
+        "example": {
+          "body_text": [
+            [
+              "Demo Clinic",
+              "Mon, 2 Dec, 4:30 pm"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "FOOTER",
+        "text": "Visit updates by Axolem. Reply STOP to stop."
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "Fill the form",
+            "url": "https://axolem.com/%7B%7B1%7D%7D{{1}}",
+            "example": [
+              "https://axolem.com/book/prep?t=demo"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "visit_booked",
+    "language": "en",
+    "category": "UTILITY",
+    "status": "PENDING",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Your visit with {{1}} is booked for {{2}}. Use the button below to see your visit details.",
+        "example": {
+          "body_text": [
+            [
+              "Demo Clinic",
+              "Mon, 2 Dec, 4:30 pm"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "FOOTER",
+        "text": "Visit updates by Axolem. Reply STOP to stop."
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "View visit",
+            "url": "https://axolem.com/{{1}}",
+            "example": [
+              "https://axolem.com/my-visit?token=demo"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "visit_booked",
+    "language": "hi",
+    "category": "UTILITY",
+    "status": "PENDING",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "आपकी विज़िट {{1}} के साथ {{2}} के लिए बुक हो गई है। विज़िट देखने के लिए नीचे दिया बटन दबाएँ।",
+        "example": {
+          "body_text": [
+            [
+              "Demo Clinic",
+              "Mon, 2 Dec, 4:30 pm"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "FOOTER",
+        "text": "Visit updates by Axolem. Reply STOP to stop."
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "विज़िट देखें",
+            "url": "https://axolem.com/{{1}}",
+            "example": [
+              "https://axolem.com/my-visit?token=demo"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "visit_checkin_hindi",
+    "language": "en",
+    "category": "UTILITY",
+    "status": "APPROVED",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Your visit with {{1}} is at {{2}}. Open the waiting room now so you are ready when the doctor starts.",
+        "example": {
+          "body_text": [
+            [
+              "Demo Clinic",
+              "Mon, 2 Dec, 4:30 pm"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "Open waiting room",
+            "url": "https://axolem.com/%7B%7B1%7D%7D{{1}}",
+            "example": [
+              "https://axolem.com/my-visit?token=demo"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "visit_checkin_hindi",
+    "language": "hi",
+    "category": "UTILITY",
+    "status": "APPROVED",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "आपकी विज़िट {{1}} के साथ {{2}} पर है। डॉक्टर के शुरू करने से पहले वेटिंग रूम खोल लें।",
+        "example": {
+          "body_text": [
+            [
+              "Demo Clinic",
+              "Mon, 2 Dec, 4:30 pm"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "वेटिंग रूम खोलें",
+            "url": "https://axolem.com/%7B%7B1%7D%7D{{1}}",
+            "example": [
+              "https://axolem.com/my-visit?token=demo"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "visit_checkin",
+    "language": "en",
+    "category": "UTILITY",
+    "status": "PENDING",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Your visit with {{1}} is at {{2}}. Open the waiting room now so you are ready when the doctor starts.",
+        "example": {
+          "body_text": [
+            [
+              "Demo Clinic",
+              "Mon, 2 Dec, 4:30 pm"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "FOOTER",
+        "text": "Visit updates by Axolem. Reply STOP to stop."
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "Open waiting room",
+            "url": "https://axolem.com/{{1}}",
+            "example": [
+              "https://axolem.com/my-visit?token=demo"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "visit_checkin",
+    "language": "hi",
+    "category": "UTILITY",
+    "status": "PENDING",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "आपकी विज़िट {{1}} के साथ {{2}} पर है। डॉक्टर के शुरू करने से पहले वेटिंग रूम खोल लें।",
+        "example": {
+          "body_text": [
+            [
+              "Demo Clinic",
+              "Mon, 2 Dec, 4:30 pm"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "FOOTER",
+        "text": "Visit updates by Axolem. Reply STOP to stop."
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "वेटिंग रूम खोलें",
+            "url": "https://axolem.com/{{1}}",
+            "example": [
+              "https://axolem.com/my-visit?token=demo"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "visit_reminder_hindi",
+    "language": "hi",
+    "category": "UTILITY",
+    "status": "APPROVED",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "रिमाइंडर: {{1}} के साथ आपकी विज़िट {{2}} पर है। आप आ रहे हैं तो Confirm दबाएँ।",
+        "example": {
+          "body_text": [
+            [
+              "Demo Clinic",
+              "Mon, 2 Dec, 4:30 pm"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "FOOTER",
+        "text": "Visit updates by Axolem. Reply STOP to stop."
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "विज़िट देखें",
+            "url": "https://axolem.com/%7B%7B1%7D%7D{{1}}",
+            "example": [
+              "https://axolem.com/my-visit?token=demo"
+            ]
+          },
+          {
+            "type": "QUICK_REPLY",
+            "text": "Confirm"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "visit_reminder",
+    "language": "en",
+    "category": "UTILITY",
+    "status": "PENDING",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Reminder: your visit with {{1}} is on {{2}}. Tap Confirm if you are coming.",
+        "example": {
+          "body_text": [
+            [
+              "Demo Clinic",
+              "Mon, 2 Dec, 4:30 pm"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "FOOTER",
+        "text": "Visit updates by Axolem. Reply STOP to stop."
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "View visit",
+            "url": "https://axolem.com/{{1}}",
+            "example": [
+              "https://axolem.com/my-visit?token=demo"
+            ]
+          },
+          {
+            "type": "QUICK_REPLY",
+            "text": "Confirm"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "visit_reminder",
+    "language": "hi",
+    "category": "UTILITY",
+    "status": "PENDING",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "रिमाइंडर: {{1}} के साथ आपकी विज़िट {{2}} पर है। आप आ रहे हैं तो Confirm दबाएँ।",
+        "example": {
+          "body_text": [
+            [
+              "Demo Clinic",
+              "Mon, 2 Dec, 4:30 pm"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "FOOTER",
+        "text": "Visit updates by Axolem. Reply STOP to stop."
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "विज़िट देखें",
+            "url": "https://axolem.com/{{1}}",
+            "example": [
+              "https://axolem.com/my-visit?token=demo"
+            ]
+          },
+          {
+            "type": "QUICK_REPLY",
+            "text": "Confirm"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "visit_starting_hindi",
+    "language": "hi",
+    "category": "UTILITY",
+    "status": "APPROVED",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "आपकी विज़िट {{1}} के साथ अभी शुरू हो रही है। जुड़ने के लिए वेटिंग रूम खोलें।",
+        "example": {
+          "body_text": [
+            [
+              "Demo Clinic"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "अभी जुड़ें",
+            "url": "https://axolem.com/%7B%7B1%7D%7D{{1}}",
+            "example": [
+              "https://axolem.com/my-visit?token=demo"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "visit_starting",
+    "language": "en",
+    "category": "UTILITY",
+    "status": "PENDING",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "Your visit with {{1}} is starting now. Open the waiting room to join.",
+        "example": {
+          "body_text": [
+            [
+              "Demo Clinic"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "FOOTER",
+        "text": "Visit updates by Axolem. Reply STOP to stop."
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "Join now",
+            "url": "https://axolem.com/{{1}}",
+            "example": [
+              "https://axolem.com/my-visit?token=demo"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "visit_starting",
+    "language": "hi",
+    "category": "UTILITY",
+    "status": "PENDING",
+    "components": [
+      {
+        "type": "BODY",
+        "text": "आपकी विज़िट {{1}} के साथ अभी शुरू हो रही है। जुड़ने के लिए वेटिंग रूम खोलें।",
+        "example": {
+          "body_text": [
+            [
+              "Demo Clinic"
+            ]
+          ]
+        }
+      },
+      {
+        "type": "FOOTER",
+        "text": "Visit updates by Axolem. Reply STOP to stop."
+      },
+      {
+        "type": "BUTTONS",
+        "buttons": [
+          {
+            "type": "URL",
+            "text": "अभी जुड़ें",
+            "url": "https://axolem.com/{{1}}",
+            "example": [
+              "https://axolem.com/my-visit?token=demo"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

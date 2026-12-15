@@ -9,11 +9,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
 } from "react";
-import {
-  createEmptyComplaint,
-  useRxForm,
-  type Complaint,
-} from "@/components/cockpit/rx/RxFormContext";
+import { useRxForm, type Complaint } from "@/components/cockpit/rx/RxFormContext";
 import { ComplaintCard } from "@/components/cockpit/rx/subjective/ComplaintCard";
 import { CollapsibleContainer } from "@/components/ui/CollapsibleContainer";
 import {
@@ -22,10 +18,20 @@ import {
 } from "@/components/cockpit/rx/sections/section-chrome";
 import { usePersistedOpenId } from "@/lib/cockpit/use-persisted-entry-open";
 import { SectionReorderLeadingAction } from "@/components/cockpit/rx/subjective/SortableSectionShell";
+import { ComplaintCaptureBar } from "@/components/cockpit/rx/subjective/ComplaintCaptureBar";
+import { TemplateNoticeLine } from "@/components/cockpit/rx/templates/TemplateNoticeLine";
+import { useAddFromTemplate } from "@/hooks/useAddFromTemplate";
+import { countTemplateUse } from "@/hooks/useSectionTemplates";
+import { addScopedTemplate } from "@/lib/cockpit/apply-subjective-template";
+import type { DoctorRxTemplate } from "@/types/rx-template";
 import {
-  ComplaintCaptureBar,
+  aiDetailsToAdd,
+  captureAiComplaints,
+  captureChanges,
+  captureComplaints,
+  type CaptureResult,
   type ComplaintCapturePayload,
-} from "@/components/cockpit/rx/subjective/ComplaintCaptureBar";
+} from "@/lib/cockpit/complaint-capture";
 import {
   MAIN_COMPLAINT_DRAG_MIME,
   reorderInsertAfterIndex,
@@ -44,20 +50,8 @@ import {
   type ComplaintCollapseSource,
 } from "@/lib/cockpit/complaint-card-scroll";
 import { COLLAPSE_CLOSE_MS } from "@/lib/cockpit/collapse-scroll";
-import { formatComplaintDisplayName } from "@/lib/cockpit/complaint-display";
-import { complaintNamesEquivalent } from "@/lib/cockpit/complaint-search-normalize";
-import {
-  isLateralityValidForComplaint,
-  parseComplaintText,
-} from "@/lib/cockpit/parse-complaint-text";
-import {
-  buildParsedCueItems,
-  recordParsedFields,
-} from "@/lib/cockpit/parsed-fields-signal";
-import {
-  isComplaintCategory,
-  resolveComplaintAttributeFields,
-} from "@/lib/cockpit/complaint-schema";
+import { resolveComplaintAttributeFields } from "@/lib/cockpit/complaint-schema";
+import { followTitle } from "@/lib/cockpit/complaint-title-details";
 import {
   parseComplaintWithAI,
   type AiParsedComplaint,
@@ -68,10 +62,7 @@ import {
 } from "@/components/cockpit/rx/subjective/AiRefineProposal";
 import { SubjectiveSectionTemplateButton } from "@/components/cockpit/rx/subjective/SubjectiveSectionTemplateButton";
 import { SubjectiveOtherPhotosStrip } from "@/components/cockpit/rx/subjective/SubjectiveOtherPhotosStrip";
-import {
-  complaintFromAiParsed,
-  mergeAiParsedIntoComplaint,
-} from "@/lib/cockpit/visit-parse-apply";
+import { otherNameFromAi } from "@/lib/cockpit/visit-parse-apply";
 import { LastVisitComplaintsStrip } from "@/components/cockpit/rx/last-visit/LastVisitComplaintsStrip";
 
 export interface ComplaintListProps {
@@ -82,24 +73,6 @@ export interface ComplaintListProps {
 
 function nextInstanceIds(count: number, start: number): string[] {
   return Array.from({ length: count }, (_, i) => `complaint-${start + i}`);
-}
-
-/** Turn parsed associated-symptom names into mini-card children (deduped, ≠ parent). */
-function buildAssociatedChildren(
-  names: string[],
-  parentName: string
-): Complaint[] {
-  const children: Complaint[] = [];
-  for (const raw of names) {
-    const name = formatComplaintDisplayName(raw.trim());
-    if (!name) continue;
-    if (complaintNamesEquivalent(name, parentName)) continue;
-    if (children.some((c) => complaintNamesEquivalent(c.name, name))) continue;
-    const child = createEmptyComplaint();
-    child.name = name;
-    children.push(child);
-  }
-  return children;
 }
 
 interface DropTargetState {
@@ -141,6 +114,14 @@ export function ComplaintList({
       setInstanceIds((prev) => prev.slice(0, complaints.length));
     }
   }, [complaints.length, instanceIds.length]);
+
+  // A new card is drawn once before the effect above gives it an id. It gets the
+  // same id here, or an older card lends its own and stays on screen twice.
+  const waiting = Math.max(0, complaints.length - instanceIds.length);
+  const rowIds = [
+    ...nextInstanceIds(waiting, instanceSeqRef.current),
+    ...instanceIds,
+  ];
 
   useLayoutEffect(() => {
     const prev = prevActiveInstanceIdRef.current;
@@ -188,126 +169,18 @@ export function ComplaintList({
 
   useEffect(() => () => aiAbortRef.current?.abort(), []);
 
-  /** Build a card from a capture payload (deterministic fill + associated + cue). */
-  const commitCapture = useCallback(
-    ({ name, category, rawText, combo }: ComplaintCapturePayload) => {
-      if (combo) {
-        const finalName = combo.complaintName.trim() || name.trim();
-        const duplicateIndex = complaints.findIndex((c) =>
-          complaintNamesEquivalent(c.name, finalName)
-        );
-        if (duplicateIndex >= 0) {
-          const existingId =
-            instanceIds[duplicateIndex] ?? complaints[duplicateIndex]!.id;
-          setActiveInstanceId(existingId);
-          return;
-        }
+  const [captureNote, setCaptureNote] = useState<string | null>(null);
 
-        const complaint = createEmptyComplaint();
-        complaint.name = formatComplaintDisplayName(finalName);
-        const comboCategory =
-          combo.category && isComplaintCategory(combo.category)
-            ? combo.category
-            : category;
-        if (comboCategory) complaint.category = comboCategory;
-        if (
-          combo.severityBand === "mild" ||
-          combo.severityBand === "moderate" ||
-          combo.severityBand === "severe" ||
-          combo.severityBand === "very_severe"
-        ) {
-          complaint.severity = combo.severityBand;
-        }
-        if (combo.laterality) complaint.laterality = combo.laterality;
-        if (combo.character) complaint.character = combo.character;
-        if (
-          !isLateralityValidForComplaint(
-            complaint.name,
-            complaint.category ?? undefined,
-            complaint.laterality
-          )
-        ) {
-          delete complaint.laterality;
-        }
-
-        const children = buildAssociatedChildren(
-          combo.associatedNames,
-          complaint.name
-        );
-        if (children.length > 0) complaint.associatedComplaints = children;
-
-        recordParsedFields(
-          complaint.id,
-          buildParsedCueItems(
-            complaint,
-            {
-              ...(complaint.severity != null ? { severity: complaint.severity } : {}),
-              ...(complaint.laterality ? { laterality: complaint.laterality } : {}),
-              ...(complaint.character ? { character: complaint.character } : {}),
-            },
-            children.map((child) => child.name)
-          )
-        );
-
-        dispatch({ type: "ADD_COMPLAINT", complaint });
-        return;
+  /** Put it in the note. When nothing is new, open the card that already says it. */
+  const applyCapture = useCallback(
+    (result: CaptureResult) => {
+      captureChanges(result).forEach((change) => dispatch(change));
+      const [existing] = result.matched;
+      if (existing && result.added.length === 0) {
+        setActiveInstanceId(instanceIds[existing.index]!);
       }
-
-      // Parse the doctor's original typed text for structured detail. When a
-      // catalog row matched, `name` is the canonical catalog name and `rawText`
-      // is what they typed — keep the catalog name as the title but still pull
-      // fields + associated symptoms out of the full sentence.
-      const parsed = parseComplaintText(rawText?.trim() || name);
-      const finalName = (rawText ? name.trim() : parsed.name) || name.trim();
-
-      const duplicateIndex = complaints.findIndex((c) =>
-        complaintNamesEquivalent(c.name, finalName)
-      );
-      if (duplicateIndex >= 0) {
-        const existingId =
-          instanceIds[duplicateIndex] ?? complaints[duplicateIndex]!.id;
-        setActiveInstanceId(existingId);
-        return;
-      }
-
-      const complaint = createEmptyComplaint();
-      complaint.name = formatComplaintDisplayName(finalName);
-      if (category) complaint.category = category;
-      Object.assign(complaint, parsed.patch);
-
-      // Laterality was derived from the typed residue name; drop it if the final
-      // (catalog) schema doesn't model it.
-      if (
-        !isLateralityValidForComplaint(
-          complaint.name,
-          complaint.category ?? undefined,
-          complaint.laterality
-        )
-      ) {
-        delete complaint.laterality;
-      }
-
-      // "...associated with nausea, vomiting" → associated-symptom mini-cards.
-      const children = buildAssociatedChildren(
-        parsed.associated,
-        complaint.name
-      );
-      if (children.length > 0) complaint.associatedComplaints = children;
-
-      // Transparency cue (subj-13 §3): record what was auto-filled so the new
-      // card can show a brief "Auto-filled: …" summary when it mounts.
-      recordParsedFields(
-        complaint.id,
-        buildParsedCueItems(
-          complaint,
-          parsed.patch,
-          children.map((child) => child.name)
-        )
-      );
-
-      dispatch({ type: "ADD_COMPLAINT", complaint });
     },
-    [complaints, instanceIds, dispatch]
+    [instanceIds, dispatch, setActiveInstanceId]
   );
 
   const resetAiPanel = useCallback(() => {
@@ -324,9 +197,9 @@ export function ComplaintList({
     : -1;
   const refiningComplaint =
     refiningIndex >= 0 ? complaints[refiningIndex] : undefined;
-  const refineMerge =
+  const otherName =
     refiningComplaint && aiComplaints[0]
-      ? mergeAiParsedIntoComplaint(refiningComplaint, aiComplaints[0])
+      ? otherNameFromAi(refiningComplaint, aiComplaints[0])
       : null;
 
   const runAiParse = useCallback(
@@ -367,20 +240,33 @@ export function ComplaintList({
     [token, disabled]
   );
 
+  const addFromTemplate = useAddFromTemplate();
+  const handlePickTemplate = useCallback(
+    (template: DoctorRxTemplate) => {
+      setCaptureNote(null);
+      addFromTemplate("chief_complaints", template, (fields) =>
+        addScopedTemplate("chief_complaints", template, fields),
+      );
+      countTemplateUse(token, template);
+    },
+    [addFromTemplate, token],
+  );
+
   const handleCapture = useCallback(
     (payload: ComplaintCapturePayload) => {
       if (disabled) return;
-      commitCapture(payload);
+      const result = captureComplaints(payload, complaints);
+      setCaptureNote(result.note);
+      applyCapture(result);
     },
-    [disabled, commitCapture]
+    [disabled, complaints, applyCapture]
   );
 
   const handleCardRefine = useCallback(
     (index: number) => {
       const complaint = complaints[index];
       if (!complaint?.name.trim()) return;
-      const instanceId = instanceIds[index] ?? complaint.id;
-      runAiParse(complaint.name, instanceId, complaint.category);
+      runAiParse(complaint.name, instanceIds[index]!, complaint.category);
     },
     [complaints, instanceIds, runAiParse]
   );
@@ -389,30 +275,11 @@ export function ComplaintList({
     resetAiPanel();
   }, [resetAiPanel]);
 
-  /** Add one AI-detected complaint as a real card. Returns false on dup/invalid. */
-  const addAiComplaint = useCallback(
-    (parsed: AiParsedComplaint): boolean => {
-      if (disabled) return false;
-      const finalName = formatComplaintDisplayName(parsed.name);
-      if (!finalName) return false;
-
-      const duplicateIndex = complaints.findIndex((c) =>
-        complaintNamesEquivalent(c.name, finalName)
-      );
-      if (duplicateIndex >= 0) {
-        const existingId =
-          instanceIds[duplicateIndex] ?? complaints[duplicateIndex]!.id;
-        setActiveInstanceId(existingId);
-        return false;
-      }
-
-      const complaint = complaintFromAiParsed(parsed);
-      if (!complaint) return false;
-
-      dispatch({ type: "ADD_COMPLAINT", complaint });
-      return true;
+  const addAiComplaints = useCallback(
+    (read: AiParsedComplaint[]) => {
+      if (!disabled) applyCapture(captureAiComplaints(read, complaints));
     },
-    [disabled, complaints, instanceIds, dispatch]
+    [disabled, complaints, applyCapture]
   );
 
   const dropAiIndex = useCallback(
@@ -431,30 +298,19 @@ export function ComplaintList({
     (index: number) => {
       const target = aiComplaints[index];
       if (!target) return;
-      addAiComplaint(target);
+      addAiComplaints([target]);
       dropAiIndex(index);
     },
-    [aiComplaints, addAiComplaint, dropAiIndex]
+    [aiComplaints, addAiComplaints, dropAiIndex]
   );
 
+  /** Fills empty boxes only. The title stays as the doctor typed it. */
   const applyAiToRefiningCard = useCallback(
     (proposalIndex: number) => {
       const parsed = aiComplaints[proposalIndex];
       const complaint = complaints[refiningIndex];
-      if (!parsed || !complaint || refiningIndex < 0) return;
-
-      const { fieldPatch, associatedNames, suggestedName } =
-        mergeAiParsedIntoComplaint(complaint, parsed);
-      const nextName = suggestedName ?? complaint.name;
-      const children = buildAssociatedChildren(associatedNames, nextName);
-      const patch: Partial<Complaint> = { ...fieldPatch };
-      if (suggestedName) patch.name = suggestedName;
-      if (children.length > 0) {
-        patch.associatedComplaints = [
-          ...children,
-          ...(complaint.associatedComplaints ?? []),
-        ];
-      }
+      if (!parsed || !complaint) return;
+      const patch = aiDetailsToAdd(complaint, parsed);
       if (Object.keys(patch).length > 0) {
         dispatch({ type: "UPDATE_COMPLAINT", index: refiningIndex, patch });
       }
@@ -472,21 +328,21 @@ export function ComplaintList({
   );
 
   const handleRenameFromAi = useCallback(() => {
-    const suggestedName = refineMerge?.suggestedName;
-    if (!suggestedName || refiningIndex < 0) return;
+    const complaint = complaints[refiningIndex];
+    if (!otherName || !complaint) return;
     dispatch({
       type: "UPDATE_COMPLAINT",
       index: refiningIndex,
-      patch: { name: suggestedName },
+      patch: followTitle(complaint, { name: otherName }),
     });
-  }, [refineMerge?.suggestedName, refiningIndex, dispatch]);
+  }, [otherName, complaints, refiningIndex, dispatch]);
 
   const handleAddAllAi = useCallback(() => {
     if (!cardApplied && refiningIndex >= 0 && aiComplaints[0]) {
       applyAiToRefiningCard(0);
-      aiComplaints.slice(1).forEach((row) => addAiComplaint(row));
+      addAiComplaints(aiComplaints.slice(1));
     } else {
-      aiComplaints.forEach((row) => addAiComplaint(row));
+      addAiComplaints(aiComplaints);
     }
     resetAiPanel();
   }, [
@@ -494,7 +350,7 @@ export function ComplaintList({
     refiningIndex,
     aiComplaints,
     applyAiToRefiningCard,
-    addAiComplaint,
+    addAiComplaints,
     resetAiPanel,
   ]);
 
@@ -667,13 +523,18 @@ export function ComplaintList({
       <div className="space-y-2">
         <LastVisitComplaintsStrip disabled={disabled} />
         {!disabled ? (
-          <ComplaintCaptureBar
-            disabled={disabled}
-            token={token}
-            onCapture={handleCapture}
-            inputId="complaint-capture"
-            inputAriaLabel="Add chief complaint"
-          />
+          <div>
+            <ComplaintCaptureBar
+              disabled={disabled}
+              token={token}
+              onCapture={handleCapture}
+              note={captureNote}
+              inputId="complaint-capture"
+              inputAriaLabel="Add chief complaint"
+              onPickTemplate={handlePickTemplate}
+            />
+            <TemplateNoticeLine scope="chief_complaints" />
+          </div>
         ) : null}
 
         {demoteError ? (
@@ -690,7 +551,7 @@ export function ComplaintList({
         ) : (
           <div className="space-y-2" onKeyDown={handleListKeyDown}>
             {complaints.map((complaint, index) => {
-              const instanceId = instanceIds[index] ?? complaint.id;
+              const instanceId = rowIds[index]!;
               const isDropTarget = dropTarget?.index === index;
               const dropIntent = isDropTarget ? dropTarget.intent : null;
 
@@ -778,12 +639,8 @@ export function ComplaintList({
                           onAddAll={handleAddAllAi}
                           onDismiss={dismissAi}
                           onApply={cardApplied ? undefined : handleApplyAiIndex}
-                          renameTo={refineMerge?.suggestedName}
-                          onRename={
-                            refineMerge?.suggestedName
-                              ? handleRenameFromAi
-                              : undefined
-                          }
+                          renameTo={otherName}
+                          onRename={otherName ? handleRenameFromAi : undefined}
                         />
                       </div>
                     ) : null}

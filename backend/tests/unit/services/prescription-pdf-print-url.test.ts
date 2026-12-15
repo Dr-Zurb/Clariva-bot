@@ -86,6 +86,7 @@ jest.mock('../../../src/templates/prescription-pdf/page-numbers', () => ({
 import { renderToBuffer } from '@react-pdf/renderer';
 import * as database from '../../../src/config/database';
 import { invalidatePrescriptionPdfCache } from '../../../src/services/prescription-pdf-cache';
+import { resolveLetterhead } from '../../../src/services/letterhead-service';
 import { withPrescriptionMedicinesLock } from '../../../src/services/prescription-medicine-lock';
 import {
   getOrCreateSignedPdfUrl,
@@ -108,6 +109,7 @@ function mockAdmin(opts: {
   sentToPatientAt: string | null;
   signedUrl: string;
   downloadBytes?: Buffer | null;
+  user?: { email: string; user_metadata: { full_name?: string } };
 }) {
   const upload = jest.fn(async () => ({ error: null }));
   const createSignedUrl = jest.fn(async () => ({
@@ -194,7 +196,7 @@ function mockAdmin(opts: {
       from,
       auth: {
         admin: {
-          getUserById: jest.fn(async () => ({ data: { user: null }, error: null })),
+          getUserById: jest.fn(async () => ({ data: { user: opts.user ?? null }, error: null })),
         },
       },
       storage: { from: jest.fn().mockReturnValue({ upload, createSignedUrl, download }) },
@@ -254,6 +256,28 @@ describe('getPrescriptionPdfBytes', () => {
     });
     expect(adm.upload).not.toHaveBeenCalled();
     expect(adm.createSignedUrl).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the account name', { full_name: 'Asha Sharma' }, 'Clinic', 'Dr. Asha Sharma'],
+    ['no guess from the email under a clinic name', {}, 'Clinic', 'Clinic'],
+    ['the guess when there is no other title', {}, null, 'Dr. asha82'],
+  ])('puts on the letterhead %s', async (_what, user_metadata, clinicName, doctorName) => {
+    const adm = mockAdmin({
+      sentToPatientAt: null,
+      signedUrl: FRESH_URL,
+      user: { email: 'asha82@example.com', user_metadata },
+    });
+    mockedDb.getSupabaseAdminClient.mockReturnValue(adm.client as never);
+    const letterhead = await resolveLetterhead('', {} as never);
+    jest.mocked(resolveLetterhead).mockResolvedValueOnce({ ...letterhead, clinicName });
+
+    await getPrescriptionPdfBytes(RX_ID, 'corr-name');
+
+    const { data } = mockedRender.mock.calls[0]![0].props as unknown as {
+      data: { header: { doctorName: string } };
+    };
+    expect(data.header.doctorName).toBe(doctorName);
   });
 
   it('has the print fonts ready before it draws the prescription', async () => {

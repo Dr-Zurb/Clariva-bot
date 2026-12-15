@@ -40,6 +40,7 @@ import {
   getOrCreateSignedPdfUrl,
   getPrescriptionPdfBytes,
 } from '../services/prescription-pdf-service';
+import { printHandouts } from '../services/handout-print-service';
 import { mintRxToken, buildShareUrl } from '../services/prescription-token-service';
 import { env } from '../config/env';
 import {
@@ -59,6 +60,7 @@ import {
 } from '../utils/validation';
 import { validatePromoteVisitDocumentPageBody } from '../utils/visit-document-promote-validation';
 import { InternalError, ServiceUnavailableError, UnauthorizedError } from '../utils/errors';
+import { handoutIdListSchema } from '../utils/handout-validation';
 import { prescriptionPdfFilenameFromRow } from '../utils/prescription-pdf-filename';
 
 /**
@@ -470,6 +472,9 @@ export const getPrescriptionPdfUrlHandler = asyncHandler(async (req: Request, re
  * Streams the PDF bytes directly (no storage signed-URL hop). Same
  * ownership as `pdf-url`. Print does not attest (RXL-Q1 / rxl-20).
  * Binary body, not `successResponse` — same pattern as invoice PDFs.
+ *
+ * `?handouts=id,id` adds those guides after the prescription, for printing. They
+ * are not part of the prescription, so they are never stored or sent with it.
  */
 export const getPrescriptionPdfHandler = asyncHandler(async (req: Request, res: Response) => {
   const correlationId = req.correlationId || 'unknown';
@@ -478,11 +483,15 @@ export const getPrescriptionPdfHandler = asyncHandler(async (req: Request, res: 
 
   const { id } = validatePrescriptionParams(req.params);
   const medicineKey = validatePrescriptionPdfMedicineKeyHeader(req.headers['x-rx-medicine-key']);
+  const handoutIds = handoutIdListSchema.optional().parse(req.query.handouts);
   const prescription = await getPrescriptionById(id, correlationId, userId);
-  const [{ bytes }, timezone] = await Promise.all([
+  const [rx, timezone] = await Promise.all([
     getPrescriptionPdfBytes(prescription.id, correlationId, { medicineKey }),
     getDoctorTimezone(prescription.doctor_id),
   ]);
+  const bytes = handoutIds
+    ? await printHandouts(prescription.id, handoutIds, userId, correlationId, rx.bytes)
+    : rx.bytes;
   const filename = prescriptionPdfFilenameFromRow(prescription, timezone);
 
   res.setHeader('Content-Type', 'application/pdf');

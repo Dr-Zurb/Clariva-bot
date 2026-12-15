@@ -61,7 +61,7 @@ export function ExamCnsPupilsField({ disabled = false }: ExamCnsPupilsFieldProps
               onChange={(event) => setSize(key, event.target.value)}
               disabled={disabled}
               placeholder="—"
-              className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-7 w-14 py-1 text-xs")}
+              className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-8 w-14 py-1 text-xs")}
               aria-label={def.label}
               data-testid={`cns-pupil-${key}`}
             />

@@ -28,6 +28,7 @@ import {
   getPalettePaneIcon,
   isSoapPaneId,
   SOAP_PANE_DISPLAY,
+  SOAP_PANE_TEXT_CLASS,
 } from "@/lib/patient-profile/v3/foundation";
 
 export interface CompanionOption {
@@ -209,7 +210,10 @@ function SwapPaneMark({ paneId }: { paneId: string }) {
   if (isSoapPaneId(paneId)) {
     return (
       <span
-        className="select-none text-xs font-semibold leading-none tracking-tight"
+        className={cn(
+          "select-none text-xs font-semibold leading-none tracking-tight",
+          SOAP_PANE_TEXT_CLASS[paneId],
+        )}
         aria-hidden
       >
         {SOAP_PANE_DISPLAY[paneId].glyph}

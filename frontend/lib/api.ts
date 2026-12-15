@@ -4313,11 +4313,12 @@ export function encodeRxMedicineKeyHeader(key: string): string {
  * Doctor print / download — stream PDF bytes from the API (no storage hop).
  * `medicineKey` is the ordered names on screen. The server refuses the PDF
  * when the stored rows do not match, so a half-saved list is never printed.
+ * `handoutIds` are library guides to add after the prescription, for printing.
  */
 export async function fetchPrescriptionPdf(
   token: string,
   prescriptionId: string,
-  opts?: { medicineKey?: string },
+  opts?: { medicineKey?: string; handoutIds?: readonly string[] },
 ): Promise<{ blob: Blob; filename: string }> {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
@@ -4325,8 +4326,11 @@ export async function fetchPrescriptionPdf(
   if (opts?.medicineKey !== undefined) {
     headers["X-Rx-Medicine-Key"] = encodeRxMedicineKeyHeader(opts.medicineKey);
   }
+  const query = opts?.handoutIds?.length
+    ? `?handouts=${opts.handoutIds.join(",")}`
+    : "";
   const res = await fetch(
-    `${requireApiBaseUrl()}/api/v1/prescriptions/${prescriptionId}/pdf`,
+    `${requireApiBaseUrl()}/api/v1/prescriptions/${prescriptionId}/pdf${query}`,
     {
       method: "GET",
       headers,

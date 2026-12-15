@@ -164,44 +164,49 @@ export interface UsePmhTemplateApplyParams {
   createMedication: (med: RxTemplatePmhMedication) => Promise<ApplyRowResult>;
   /** Resync from the server (called only after a partial failure). */
   reload: () => Promise<unknown>;
-  /** Surface a counts-only summary to the doctor. */
-  onSummary?: (summary: TemplateApplySummary) => void;
 }
 
-export interface ApplyPmhTemplateOptions {
-  /** Override the hook-level summary callback for this apply (subj-18 full bundle). */
-  onSummary?: (summary: TemplateApplySummary) => void;
+/** What went on the chart, by name, so Undo can take the same rows off again. */
+export interface PmhApplyResult extends TemplateApplySummary {
+  createdConditions: string[];
+  createdMedications: string[];
 }
 
 /** Returns an `apply(template)` callback wired to the section's optimistic creators. */
 export function usePmhTemplateApply(params: UsePmhTemplateApplyParams) {
-  const { getExisting, createCondition, createMedication, reload, onSummary } = params;
+  const { getExisting, createCondition, createMedication, reload } = params;
   return useCallback(
-    async (template: DoctorRxTemplate, opts?: ApplyPmhTemplateOptions) => {
+    async (template: DoctorRxTemplate): Promise<PmhApplyResult> => {
       const plan = planPmhApply(template, getExisting());
-      let created = 0;
+      const createdConditions: string[] = [];
+      const createdMedications: string[] = [];
       let skipped = plan.skipped;
       let failed = 0;
 
       for (const condition of plan.conditions) {
         const result = await createCondition(condition);
-        if (result === "created") created += 1;
+        if (result === "created") createdConditions.push(condition.condition);
         else if (result === "duplicate") skipped += 1;
         else failed += 1;
       }
       for (const med of plan.medications) {
         const result = await createMedication(med);
-        if (result === "created") created += 1;
+        if (result === "created") createdMedications.push(med.drugName);
         else if (result === "duplicate") skipped += 1;
         else failed += 1;
       }
 
       // Partial failure is non-fatal: keep the successes, resync truth.
       if (failed > 0) await reload();
-      const summary = { created, skipped, failed };
-      (opts?.onSummary ?? onSummary)?.(summary);
+      return {
+        created: createdConditions.length + createdMedications.length,
+        skipped,
+        failed,
+        createdConditions,
+        createdMedications,
+      };
     },
-    [getExisting, createCondition, createMedication, reload, onSummary],
+    [getExisting, createCondition, createMedication, reload],
   );
 }
 

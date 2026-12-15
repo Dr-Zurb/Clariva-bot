@@ -100,7 +100,7 @@ export function ExamCnsGcsField({ disabled = false }: ExamCnsGcsFieldProps) {
               onChange={(event) => setComponent(key, event.target.value)}
               disabled={disabled}
               placeholder="—"
-              className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-7 w-12 py-1 text-xs")}
+              className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-8 w-12 py-1 text-xs")}
               aria-label={def.label}
               data-testid={`cns-gcs-${key}`}
             />
@@ -121,7 +121,7 @@ export function ExamCnsGcsField({ disabled = false }: ExamCnsGcsFieldProps) {
           onChange={(event) => setTotal(event.target.value)}
           disabled={disabled}
           placeholder="—"
-          className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-7 w-14 py-1 text-xs")}
+          className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-8 w-14 py-1 text-xs")}
           aria-label={totalDef.label}
           data-testid="cns-gcs-total"
         />

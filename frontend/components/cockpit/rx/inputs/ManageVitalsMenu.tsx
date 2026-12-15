@@ -40,9 +40,9 @@ import {
   type VitalVisibilityKey,
 } from "@/lib/cockpit/vitals-visibility";
 import { cn } from "@/lib/utils";
+import { RX_FIELD_INPUT_CLASS } from "@/components/cockpit/rx/sections/field-styles";
 
-const FIELD_CLASS =
-  "h-8 w-full rounded-md border border-border bg-background px-2 text-sm outline-none transition-colors focus-visible:ring-1 focus-visible:ring-primary";
+const FIELD_CLASS = cn(RX_FIELD_INPUT_CLASS, "mt-0");
 
 interface CustomVitalDraft {
   label: string;
@@ -361,7 +361,7 @@ export function ManageVitalsMenu({
               placeholder="Search vitals…"
               aria-label="Search vitals"
               data-testid="vitals-manager-search"
-              className="h-8 w-full rounded-md border border-border bg-background pl-8 pr-2.5 text-sm outline-none transition-colors placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-primary"
+              className={cn(FIELD_CLASS, "pl-8")}
             />
           </div>
         </div>

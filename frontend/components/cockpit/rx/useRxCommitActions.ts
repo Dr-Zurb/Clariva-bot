@@ -7,7 +7,7 @@
  * survive Plan-tab removal. Reads shared draft state from RxFormProvider.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -36,9 +36,14 @@ import { sanitizeCustomSubsectionsForOutput } from "@/lib/cockpit/custom-subsect
 import { resolveFollowUpForOutput } from "@/lib/cockpit/follow-up-format";
 import {
   formatAllergiesForOutput,
+  formatSocialHistoryForOutput,
   formatVitalsForOutput,
 } from "@/lib/cockpit/rx-output-format";
 import { usePatientAllergiesQuery } from "@/hooks/queries/usePatientAllergiesQuery";
+import { givenHandoutsPrintKey } from "@/hooks/queries/useHandoutQueries";
+import { useGuidesOnPaper } from "@/components/cockpit/rx/useGuidesOnPaper";
+import type { GuidesOnPaperProps } from "@/components/cockpit/rx/GuidesOnPaper";
+import { fetchHandoutsPdf } from "@/lib/api/handouts";
 import {
   computePreSendWarnings,
   focusTargetFor,
@@ -138,6 +143,8 @@ export function rxPdfWarmMedicineKey(
 }
 
 const PRINT_MEDICINE_ATTEMPTS = 4;
+/** A few ticks in a row make one new file. */
+const GUIDE_PICK_SETTLE_MS = 400;
 
 function isRxMedicineMismatch(err: unknown): boolean {
   return (
@@ -498,6 +505,7 @@ export interface UseRxCommitActionsResult {
   printBusy: boolean;
   previewOpen: boolean;
   previewVM: PatientRxViewModel | null;
+  guidesOnPaper: Omit<GuidesOnPaperProps, "busy">;
   closePreview: () => void;
   preSendWarnings: ReadonlyArray<PreSendWarning> | null;
   onPreSendCancel: () => void;
@@ -660,7 +668,11 @@ export function useRxCommitActions({
 
   const buildPreviewViewModel = useCallback((): PatientRxViewModel => {
     const meta = doctorMetaRef.current;
-    const payload = buildRxPayload(fields);
+    // Same options as the save, so the preview shows the text that will print
+    // (a remote visit words its normal examination differently).
+    const payload = buildRxPayload(fields, {
+      consultationType: rxState.consultationType,
+    });
     return {
       doctorName: meta?.doctorName ?? "Doctor",
       doctorSpecialty: meta?.doctorSpecialty ?? null,
@@ -733,7 +745,10 @@ export function useRxCommitActions({
         note: payload.vitalsJson?.sectionNote ?? null,
       }),
       examinationFindings: payload.examinationFindings?.trim() || null,
-      socialHistory: payload.socialHistory,
+      socialHistory: formatSocialHistoryForOutput(
+        payload.socialHistory,
+        payload.socialHistoryStructured
+      ),
       provisionalDiagnosis: payload.provisionalDiagnosis,
       investigations: payload.investigations,
       advice: payload.advice,
@@ -774,6 +789,7 @@ export function useRxCommitActions({
     };
   }, [
     fields,
+    rxState.consultationType,
     patientName,
     patientIdentity,
     patientId,
@@ -798,10 +814,17 @@ export function useRxCommitActions({
               | { full_name?: string; name?: string }
               | null
               | undefined) ?? {};
+          // A guess from the email is for a slip with no clinic name only:
+          // it must not print as the doctor's name under the clinic's.
+          const hasClinicName = Boolean(
+            settingsRes?.data?.settings?.practice_name?.trim(),
+          );
           const rawName =
             (typeof meta.full_name === "string" && meta.full_name.trim()) ||
             (typeof meta.name === "string" && meta.name.trim()) ||
-            (userResp.user?.email ? userResp.user.email.split("@")[0] : "") ||
+            (!hasClinicName && userResp.user?.email
+              ? userResp.user.email.split("@")[0]
+              : "") ||
             "";
           const doctorName = rawName
             ? rawName.toLowerCase().startsWith("dr")
@@ -1003,12 +1026,30 @@ export function useRxCommitActions({
     if (resend || reprint) setDeliveryPrompt({ resend, reprint });
   }, []);
 
+  const {
+    given: previewHandouts,
+    guides: guidesToPrint,
+    setPicked: pickGuideToPrint,
+    loadPicked: loadPickedGuides,
+  } = useGuidesOnPaper(token, shell?.prescription?.id, previewOpen);
+
+  /** Guides that go on the same paper. On the clinic's own pad they do not. */
+  const guidesWithRx = useCallback(
+    async (rxId: string): Promise<string[] | undefined> => {
+      if (doctorMetaRef.current?.letterheadPreset === "preprinted") return undefined;
+      const picked = await loadPickedGuides(rxId);
+      return picked.length > 0 ? picked : undefined;
+    },
+    [loadPickedGuides],
+  );
+
   const loadPdfObjectUrl = useCallback(
-    (rxId: string, medicineKey: string): Promise<string> =>
-      fetchPrescriptionPdf(token, rxId, { medicineKey }).then(({ blob }) =>
-        URL.createObjectURL(pdfBlobForObjectUrl(blob))
-      ),
-    [token]
+    async (rxId: string, medicineKey: string): Promise<string> => {
+      const handoutIds = await guidesWithRx(rxId);
+      const { blob } = await fetchPrescriptionPdf(token, rxId, { medicineKey, handoutIds });
+      return URL.createObjectURL(pdfBlobForObjectUrl(blob));
+    },
+    [guidesWithRx, token]
   );
 
   /**
@@ -1018,7 +1059,11 @@ export function useRxCommitActions({
    * printer a PDF that failed this check.
    */
   const fetchVerifiedPdf = useCallback(
-    async (rxId: string): Promise<{ blob: Blob; filename: string }> => {
+    async (
+      rxId: string,
+      { withGuides }: { withGuides: boolean },
+    ): Promise<{ blob: Blob; filename: string }> => {
+      const handoutIds = withGuides ? await guidesWithRx(rxId) : undefined;
       let lastError: unknown;
       for (let attempt = 0; attempt < PRINT_MEDICINE_ATTEMPTS; attempt += 1) {
         if (attempt > 0) {
@@ -1028,6 +1073,7 @@ export function useRxCommitActions({
         try {
           const result = await fetchPrescriptionPdf(token, rxId, {
             medicineKey,
+            handoutIds,
           });
           if (rxPdfWarmMedicineKey(buildPayload().medicines) !== medicineKey) {
             lastError = new Error(
@@ -1048,14 +1094,14 @@ export function useRxCommitActions({
         "Prescription medicines were not ready to print. Nothing was printed.",
       );
     },
-    [autoSaveFlush, buildPayload, dropPdfWarm, token],
+    [autoSaveFlush, buildPayload, dropPdfWarm, guidesWithRx, token],
   );
 
   const prewarmPdf = useCallback(
     (rxId: string): Promise<string> => {
       const payload = buildPayload();
       const medicineKey = rxPdfWarmMedicineKey(payload.medicines);
-      const contentKey = JSON.stringify(payload);
+      const contentKey = JSON.stringify(payload) + givenHandoutsPrintKey(queryClient, rxId);
       const existing = pdfWarmRef.current;
       if (
         existing?.rxId === rxId &&
@@ -1085,7 +1131,7 @@ export function useRxCommitActions({
       pdfWarmRef.current = warm;
       return objectUrl;
     },
-    [buildPayload, dropPdfWarm, loadPdfObjectUrl]
+    [buildPayload, dropPdfWarm, loadPdfObjectUrl, queryClient]
   );
 
   const openPreview = useCallback(() => {
@@ -1128,6 +1174,51 @@ export function useRxCommitActions({
   const closePreview = useCallback(() => {
     setPreviewOpen(false);
   }, []);
+
+  // A tick changes what will print, so the file in waiting is made again.
+  const prewarmPdfRef = useRef(prewarmPdf);
+  prewarmPdfRef.current = prewarmPdf;
+  const pickedGuides = guidesToPrint
+    .filter((guide) => guide.picked)
+    .map((guide) => guide.id)
+    .join(",");
+  useEffect(() => {
+    if (!previewOpen) return;
+    const timer = window.setTimeout(() => {
+      const rxId = prescriptionIdRef?.current;
+      // Nothing is waiting yet: the first one will have these ticks.
+      if (rxId && pdfWarmRef.current) {
+        void prewarmPdfRef.current(rxId).catch(() => undefined);
+      }
+    }, GUIDE_PICK_SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [pickedGuides, previewOpen, prescriptionIdRef]);
+
+  const printGuidesApart = useCallback(async () => {
+    const rxId = shell?.prescription?.id ?? prescriptionIdRef?.current;
+    if (!rxId) return;
+    setCommitError(null);
+    setPrintBusy(true);
+    try {
+      const blob = await fetchHandoutsPdf(token, rxId, await loadPickedGuides(rxId));
+      await printPdfObjectUrl(URL.createObjectURL(pdfBlobForObjectUrl(blob)));
+    } catch (err) {
+      setCommitError(err instanceof Error ? err.message : "Could not print the guides");
+    } finally {
+      setPrintBusy(false);
+    }
+  }, [loadPickedGuides, prescriptionIdRef, shell?.prescription?.id, token]);
+
+  const previewWithGuides = useMemo(
+    () =>
+      previewVM && {
+        ...previewVM,
+        guideTitles: (previewHandouts ?? [])
+          .filter((handout) => !handout.hiddenFromPatients)
+          .map((handout) => handout.title),
+      },
+    [previewHandouts, previewVM],
+  );
 
   const previewMedicineKey = fields.medicines
     .map((m) =>
@@ -1242,7 +1333,8 @@ export function useRxCommitActions({
         !!warmRxId &&
         warm.rxId === warmRxId &&
         warm.medicineKey === rxPdfWarmMedicineKey(warmPayload.medicines) &&
-        warm.contentKey === JSON.stringify(warmPayload);
+        warm.contentKey ===
+          JSON.stringify(warmPayload) + givenHandoutsPrintKey(queryClient, warmRxId);
       const claimed = warmMatches ? warm : null;
       if (claimed) pdfWarmRef.current = null;
 
@@ -1271,7 +1363,7 @@ export function useRxCommitActions({
             if (!id) {
               throw new Error("Prescription was not saved. Please try again.");
             }
-            const { blob } = await fetchVerifiedPdf(id);
+            const { blob } = await fetchVerifiedPdf(id, { withGuides: true });
             await printPdfObjectUrl(
               URL.createObjectURL(pdfBlobForObjectUrl(blob)),
               { onDialogClosed: releasePrintAdvanceHold },
@@ -1298,7 +1390,7 @@ export function useRxCommitActions({
       }
 
       if (shouldPrint && !printJob) {
-        printJob = fetchVerifiedPdf(rxId).then(({ blob }) =>
+        printJob = fetchVerifiedPdf(rxId, { withGuides: true }).then(({ blob }) =>
           printPdfObjectUrl(URL.createObjectURL(pdfBlobForObjectUrl(blob)), {
             onDialogClosed: releasePrintAdvanceHold,
           }),
@@ -1396,6 +1488,7 @@ export function useRxCommitActions({
     prescriptionIdRef,
     dropPdfWarm,
     fetchVerifiedPdf,
+    queryClient,
     token,
     onSuccess,
     onSent,
@@ -1497,7 +1590,7 @@ export function useRxCommitActions({
         setCommitError("No prescription to download yet.");
         return;
       }
-      const { blob, filename } = await fetchVerifiedPdf(rxId);
+      const { blob, filename } = await fetchVerifiedPdf(rxId, { withGuides: false });
       await downloadPdfBlob(blob, filename);
     } catch (err) {
       setCommitError(
@@ -1510,7 +1603,7 @@ export function useRxCommitActions({
     }
   }, [fetchVerifiedPdf, persistDraftForCommit, prescriptionIdRef, shell?.prescription?.id]);
 
-  const printPrescription = useCallback(async () => {
+  const printRx = useCallback(async (opts: { withGuides: boolean }) => {
     if (requestRevisionIfNeeded("print")) return;
     setCommitError(null);
     setPrintBusy(true);
@@ -1532,7 +1625,7 @@ export function useRxCommitActions({
       }
       setAdvanceCancelled(true);
       dropPdfWarm(true);
-      const { blob } = await fetchVerifiedPdf(rxId);
+      const { blob } = await fetchVerifiedPdf(rxId, opts);
       await printPdfObjectUrl(URL.createObjectURL(pdfBlobForObjectUrl(blob)));
     } catch (err) {
       setCommitError(
@@ -1550,6 +1643,11 @@ export function useRxCommitActions({
     prescriptionIdRef,
     shell?.prescription?.id,
   ]);
+
+  const printPrescription = useCallback(
+    () => printRx({ withGuides: true }),
+    [printRx],
+  );
 
   const onRevisionReasonCancel = useCallback(() => {
     pendingLeaveRef.current = null;
@@ -1612,8 +1710,9 @@ export function useRxCommitActions({
 
   const onDeliveryPromptReprint = useCallback(() => {
     setDeliveryPrompt(null);
-    void printPrescription();
-  }, [printPrescription]);
+    // The patient already has the guides. Only the prescription has changed.
+    void printRx({ withGuides: false });
+  }, [printRx]);
 
   const onPreSendCancel = useCallback(() => {
     if (preSendWarnings) {
@@ -1688,7 +1787,15 @@ export function useRxCommitActions({
     canFinish,
     printBusy,
     previewOpen,
-    previewVM,
+    previewVM: previewWithGuides,
+    guidesOnPaper: {
+      guides: guidesToPrint,
+      onPick: pickGuideToPrint,
+      onPrintApart:
+        previewVM?.letterheadPreset === "preprinted"
+          ? () => void printGuidesApart()
+          : undefined,
+    },
     closePreview,
     preSendWarnings,
     onPreSendCancel,

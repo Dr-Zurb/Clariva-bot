@@ -42,6 +42,11 @@ export const LIORA_PAGES: readonly LioraPage[] = [
     kind: 'app',
   },
   {
+    pageKey: '/dashboard/settings/practice-setup/handouts',
+    name: 'Practice setup → My handouts',
+    kind: 'app',
+  },
+  {
     pageKey: '/dashboard/settings/practice-setup/services-catalog',
     name: 'Practice setup → Pricing',
     kind: 'app',

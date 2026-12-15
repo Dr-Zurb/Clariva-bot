@@ -4,9 +4,10 @@ import { useState, type RefObject } from "react";
 import { BookmarkPlus, LayoutTemplate } from "lucide-react";
 import { useRxForm } from "@/components/cockpit/rx/RxFormContext";
 import TemplatePicker from "@/components/ehr/TemplatePicker";
-import { createRxTemplate } from "@/lib/api";
+import { useSaveRxTemplate } from "@/components/cockpit/rx/templates/useSaveRxTemplate";
+import { useAddFromTemplate } from "@/hooks/useAddFromTemplate";
 import {
-  buildScopedTemplateApplyActions,
+  addScopedTemplate,
   buildScopedTemplateSavePayload,
   scopeHasContent,
   type FormStateTemplateScope,
@@ -111,7 +112,7 @@ export type ScopedSavePayload = Omit<CreateRxTemplatePayload, "name">;
 
 /** Live bindings a server-backed section registers for header-mounted controls. */
 export interface SectionTemplateControlsBinding {
-  applyOverride: (template: DoctorRxTemplate) => Promise<void> | void;
+  applyOverride: (template: DoctorRxTemplate) => Promise<unknown> | void;
   buildSaveOverride: () => ScopedSavePayload | null;
   defaultSaveName?: string;
 }
@@ -121,9 +122,9 @@ export interface SubjectiveSectionTemplateButtonProps {
   disabled?: boolean;
   /**
    * subj-17 server-backed seam. When provided, apply calls this hook-backed
-   * function instead of dispatching reducer actions (form-state path untouched).
+   * function instead of adding to the form.
    */
-  applyOverride?: (template: DoctorRxTemplate) => Promise<void> | void;
+  applyOverride?: (template: DoctorRxTemplate) => Promise<unknown> | void;
   /**
    * subj-17 server-backed seam. Returns the scoped save payload snapshotted from
    * chart state, or `null` when there is nothing to save (guard fired).
@@ -140,9 +141,10 @@ export function SubjectiveSectionTemplateButton({
   buildSaveOverride,
   defaultSaveName: serverDefaultName,
 }: SubjectiveSectionTemplateButtonProps) {
-  const { token, dispatch, state } = useRxForm();
+  const { token, state } = useRxForm();
+  const addFromTemplate = useAddFromTemplate();
+  const { saving, saveTemplate, sameNameDialog } = useSaveRxTemplate(token);
   const [open, setOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
 
   const handleApply = async (template: DoctorRxTemplate) => {
     if (applyOverride) {
@@ -150,10 +152,7 @@ export function SubjectiveSectionTemplateButton({
       return;
     }
     if (!isFormStateScope(scope)) return;
-    const actions = buildScopedTemplateApplyActions(scope, template);
-    for (const action of actions) {
-      dispatch(action);
-    }
+    addFromTemplate(scope, template, (fields) => addScopedTemplate(scope, template, fields));
   };
 
   const handleSaveCurrent = async () => {
@@ -178,18 +177,11 @@ export function SubjectiveSectionTemplateButton({
       nameSeed = defaultSaveName(scope, state.fields);
     }
 
-    const name = window.prompt(`${SAVE_PROMPT_LABELS[scope]} — enter a short name:`, nameSeed);
-    if (!name?.trim()) return;
-
-    setSaving(true);
-    try {
-      await createRxTemplate(token, { name: name.trim(), ...payload });
-      setOpen(false);
-    } catch (err) {
-      window.alert(err instanceof Error ? err.message : "Failed to save template");
-    } finally {
-      setSaving(false);
-    }
+    await saveTemplate({
+      payload,
+      promptText: `${SAVE_PROMPT_LABELS[scope]} — enter a short name:`,
+      nameSeed,
+    });
   };
 
   return (
@@ -235,6 +227,7 @@ export function SubjectiveSectionTemplateButton({
         scope={scope}
         onApply={handleApply}
       />
+      {sameNameDialog}
     </>
   );
 }

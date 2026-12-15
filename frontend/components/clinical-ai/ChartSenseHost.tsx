@@ -27,6 +27,7 @@ import {
   type RxFormAction,
   type RxFormFields,
 } from "@/components/cockpit/rx/RxFormContext";
+import { useKeptExamCards } from "@/components/cockpit/rx/inputs/useExamCards";
 import { useRxSectionLock } from "@/components/cockpit/rx/useRxLock";
 import { registerCommand } from "@/lib/patient-profile/command-registry";
 
@@ -38,6 +39,9 @@ export function ChartSenseHost({ showPane }: { showPane: (paneId: string) => voi
   const target = useChartSenseTarget();
   const formRef = useRef(form);
   formRef.current = form;
+  const keptExamCards = useKeptExamCards();
+  const keptExamCardsRef = useRef(keptExamCards);
+  keptExamCardsRef.current = keptExamCards;
   const sheetRef = useRef(sheet);
   sheetRef.current = sheet;
   const showPaneRef = useRef(showPane);
@@ -80,6 +84,7 @@ export function ChartSenseHost({ showPane }: { showPane: (paneId: string) => voi
         reason,
         writable: !contentLocked,
         fields,
+        keptExamCards: () => keptExamCardsRef.current,
         dispatch,
         onDecision,
       });

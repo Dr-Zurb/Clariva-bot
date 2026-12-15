@@ -94,6 +94,7 @@ import type {
 } from "@/types/patient-chart";
 import type { DrugMasterRow } from "@/types/drug-master";
 import type { DoseUnit, FrequencyCode, StrengthUnit } from "@/types/prescription";
+import { RX_FIELD_INPUT_CLASS } from "@/components/cockpit/rx/sections/field-styles";
 
 const MED_STATUS_OPTIONS = [
   { value: "active" as const, label: "Active" },
@@ -1390,7 +1391,7 @@ export function ChartMedicationCard({
             placeholder="Optional notes"
             maxLength={500}
             aria-label={`${row.drug_name} notes`}
-            className={cn(EDITOR_INPUT_CLASS, "min-w-0 flex-1")}
+            className={cn(RX_FIELD_INPUT_CLASS, "mt-0 min-w-0 flex-1")}
             onBlur={(e) => {
               const next = e.target.value.trim() || null;
               if (next !== (row.note ?? null)) applyPatch({ note: next });

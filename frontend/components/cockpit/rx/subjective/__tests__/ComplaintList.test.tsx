@@ -238,6 +238,7 @@ describe("ComplaintList", () => {
       "Most frequent",
     );
 
+    fireEvent.keyDown(capture, { key: "ArrowDown" });
     fireEvent.keyDown(capture, { key: "Enter" });
 
     await waitFor(() => {
@@ -271,7 +272,7 @@ describe("ComplaintList", () => {
     ).toBeInTheDocument();
   });
 
-  it("commits autocomplete match with category on Enter", async () => {
+  it("adds a suggestion with its type once it is picked", async () => {
     vi.mocked(searchComplaints).mockResolvedValue({
       success: true,
       data: {
@@ -298,6 +299,7 @@ describe("ComplaintList", () => {
       expect(screen.getByRole("option")).toBeInTheDocument();
     });
 
+    fireEvent.keyDown(capture, { key: "ArrowDown" });
     fireEvent.keyDown(capture, { key: "Enter" });
 
     expect(
@@ -310,7 +312,7 @@ describe("ComplaintList", () => {
     expect(screen.getByLabelText("Pattern")).toBeInTheDocument();
   });
 
-  it("keeps the catalog name but parses detail typed alongside the match", async () => {
+  it("keeps the typed words as the title and moves only the days", async () => {
     vi.mocked(searchComplaints).mockResolvedValue({
       success: true,
       data: {
@@ -335,20 +337,91 @@ describe("ComplaintList", () => {
     });
     fireEvent.keyDown(capture, { key: "Enter" });
 
-    // Canonical catalog name wins as the card title…
-    await waitFor(() => {
-      expect(
-        screen.getByRole("button", {
-          name: /Complaint 1: Shoulder pain — tap to edit/i,
-        }),
-      ).toBeInTheDocument();
+    const card = await screen.findByRole("button", {
+      name: /Complaint 1: Severe pain in shoulder — tap to edit/i,
     });
-
-    // …while severity + duration typed alongside it are still parsed onto the card.
     expect(screen.getByLabelText("Duration")).toHaveValue("3 Days");
-    expect(screen.getByTestId("complaint-card-detail-summary")).toHaveTextContent(
-      "Severe",
+
+    // "Severe" is filled in the details, and not repeated next to the title.
+    expect(screen.queryByTestId("complaint-card-detail-summary")).not.toBeInTheDocument();
+    fireEvent.click(card);
+    expect(screen.getByRole("button", { name: "Severe" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
     );
+    expect(screen.getByLabelText("Details for")).toHaveDisplayValue("Shoulder pain");
+  });
+
+  it("adds one card per complaint, in the order typed", async () => {
+    renderWithRxForm(<ComplaintList />);
+    const capture = getCaptureInput();
+    fireEvent.change(capture, { target: { value: "fever, cough, cold 3 days" } });
+    fireEvent.keyDown(capture, { key: "Enter" });
+
+    await waitFor(() => {
+      expect(screen.getAllByLabelText(/Drag complaint/i)).toHaveLength(3);
+    });
+    expect(
+      screen
+        .getAllByRole("button", { name: /tap to edit/i })
+        .map((card) => card.getAttribute("aria-label")),
+    ).toEqual([
+      "Complaint 1: Fever — tap to edit",
+      "Complaint 2: Cough — tap to edit",
+      "Complaint 3: Cold — tap to edit",
+    ]);
+    screen
+      .getAllByLabelText("Duration")
+      .forEach((box) => expect(box).toHaveValue("3 Days"));
+  });
+
+  it.each([1, 2, 3])("draws every card once when one is added to %i saved", async (count) => {
+    const names = ["Fever", "Cough", "Headache"].slice(0, count);
+    const initialComplaints = names.map((name, i) => ({
+      ...createEmptyComplaint(`aaaa000${i}-0000-4000-8000-000000000000`),
+      name,
+    }));
+    renderWithRxForm(<ComplaintList />, { initialComplaints });
+
+    const capture = getCaptureInput();
+    fireEvent.change(capture, { target: { value: "vomiting" } });
+    fireEvent.keyDown(capture, { key: "Enter" });
+
+    expect(
+      screen
+        .getAllByRole("button", { name: /tap to edit/i })
+        .map((card) => card.getAttribute("aria-label")),
+    ).toEqual(
+      ["Vomiting", ...names].map((name, i) => `Complaint ${i + 1}: ${name} — tap to edit`),
+    );
+  });
+
+  it("fills the days of a complaint that is already there, and says so", async () => {
+    const initial = [
+      { ...createEmptyComplaint("aaaa0001-0000-4000-8000-000000000001"), name: "Fever" },
+      {
+        ...createEmptyComplaint("aaaa0002-0000-4000-8000-000000000002"),
+        name: "Cough",
+        duration: "2 days",
+      },
+    ];
+    renderWithRxForm(<ComplaintList />, { initialComplaints: initial });
+
+    const capture = getCaptureInput();
+    fireEvent.change(capture, { target: { value: "bukhar, cough, vomiting 5 days" } });
+    fireEvent.keyDown(capture, { key: "Enter" });
+
+    await waitFor(() => {
+      expect(screen.getAllByLabelText(/Drag complaint/i)).toHaveLength(3);
+    });
+    expect(
+      screen.getByText(
+        "Already added: Fever. Duration filled in: 5 days. Already added: Cough. Its duration stays 2 days, not 5 days.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByLabelText("Duration").map((box) => (box as HTMLInputElement).value),
+    ).toEqual(["5 Days", "5 Days", "2 Days"]);
   });
 
   it("shows an auto-filled indicator listing the parsed fields on a freshly captured card", async () => {
@@ -359,7 +432,7 @@ describe("ComplaintList", () => {
 
     await waitFor(() => {
       expect(
-        screen.getByRole("button", { name: /Complaint 1: Headache — tap to edit/i }),
+        screen.getByRole("button", { name: /Complaint 1: Severe headache — tap to edit/i }),
       ).toBeInTheDocument();
     });
 
@@ -385,7 +458,7 @@ describe("ComplaintList", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("re-parses trailing detail typed into an existing card's name (empty fields only)", async () => {
+  it("moves days typed into a card's name to Duration when the name is finished", async () => {
     const initial = [
       { ...createEmptyComplaint("aaaa0001-0000-4000-8000-000000000001"), name: "Headache" },
     ];
@@ -396,14 +469,15 @@ describe("ComplaintList", () => {
     );
     const nameInput = screen.getByLabelText("Complaint name");
     fireEvent.change(nameInput, { target: { value: "Headache for 3 days" } });
+    fireEvent.keyDown(nameInput, { key: "Enter" });
 
     await waitFor(() => {
       expect(screen.getByLabelText("Duration")).toHaveValue("3 Days");
     });
-    expect(nameInput).toHaveValue("Headache for 3 days");
+    expect(nameInput).toHaveValue("Headache");
   });
 
-  it("never overwrites a duration the doctor already set when re-parsing a name edit", async () => {
+  it("never overwrites a duration the doctor already set, and points out the difference", async () => {
     const initial = [
       {
         ...createEmptyComplaint("aaaa0001-0000-4000-8000-000000000001"),
@@ -419,9 +493,13 @@ describe("ComplaintList", () => {
     const nameInput = screen.getByLabelText("Complaint name");
     fireEvent.change(nameInput, { target: { value: "Headache for 3 days" } });
 
-    // Give the name-derived effect a chance to run, then assert it was a no-op.
-    await waitFor(() => expect(nameInput).toHaveValue("Headache for 3 days"));
+    fireEvent.blur(nameInput);
+
+    expect(nameInput).toHaveValue("Headache for 3 days");
     expect(screen.getByLabelText("Duration")).toHaveValue("2 Days");
+    expect(screen.getByTestId("complaint-card-mismatch")).toHaveTextContent(
+      "Title says 3 days, duration says 2 days",
+    );
   });
 
   it("focuses existing card instead of adding a duplicate", async () => {

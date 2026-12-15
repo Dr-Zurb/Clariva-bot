@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -20,6 +21,7 @@ const getPatientMedicalBackground = vi.fn();
 const createPatientCondition = vi.fn();
 const archivePatientCondition = vi.fn();
 const updatePatientCondition = vi.fn();
+const listRxTemplates = vi.fn();
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
@@ -29,6 +31,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
     createPatientCondition: (...a: unknown[]) => createPatientCondition(...a),
     archivePatientCondition: (...a: unknown[]) => archivePatientCondition(...a),
     updatePatientCondition: (...a: unknown[]) => updatePatientCondition(...a),
+    listRxTemplates: (...a: unknown[]) => listRxTemplates(...a),
+    recordRxTemplateUse: vi.fn().mockResolvedValue({}),
   };
 });
 
@@ -109,6 +113,97 @@ describe("ProblemOrientedMedicalSection · shared condition cache", () => {
     createPatientCondition.mockReset();
     archivePatientCondition.mockReset();
     updatePatientCondition.mockReset();
+    listRxTemplates.mockResolvedValue({ data: { templates: [] } });
+  });
+
+  it("adds a template from the condition box, skips what is listed, and Undo takes it off (TPL-D1)", async () => {
+    listRxTemplates.mockResolvedValue({
+      data: {
+        templates: [
+          {
+            id: "tpl-pmh",
+            name: "Zebra history",
+            scope: "past_medical",
+            pmh_json: { conditions: [{ condition: "Hypertension" }, { condition: "Dummy disease" }] },
+          },
+        ],
+      },
+    });
+    createPatientCondition.mockImplementation(
+      async (_t: string, _p: string, payload: { condition: string }) => ({
+        success: true,
+        data: { condition: makeCondition({ id: "cond-new", condition: payload.condition }) },
+      }),
+    );
+    archivePatientCondition.mockResolvedValue({
+      success: true,
+      data: { condition: makeCondition({ id: "cond-new" }) },
+    });
+    setup(emptyBackground({ conditions: [makeCondition()] }));
+
+    const box = await screen.findByPlaceholderText(/^Add condition/);
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "zeb" } });
+    fireEvent.click(await screen.findByTestId("template-option"));
+
+    const notice = await screen.findByTestId("template-notice-past_medical");
+    await waitFor(() =>
+      expect(notice).toHaveTextContent("Added 1 item from “Zebra history” · 1 already there"),
+    );
+    expect(createPatientCondition).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId("template-undo-past_medical"));
+    await waitFor(() => expect(archivePatientCondition).toHaveBeenCalledTimes(1));
+    expect(archivePatientCondition).toHaveBeenCalledWith("test-token", "pat-1", "cond-new");
+  });
+
+  it("Undo leaves a template's condition the doctor has changed since, and says so (TPL-D1)", async () => {
+    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
+    listRxTemplates.mockResolvedValue({
+      data: {
+        templates: [
+          {
+            id: "tpl-pmh",
+            name: "Zebra history",
+            scope: "past_medical",
+            pmh_json: { conditions: [{ condition: "Dummy disease" }, { condition: "Dummy fever" }] },
+          },
+        ],
+      },
+    });
+    createPatientCondition.mockImplementation(
+      async (_t: string, _p: string, { condition }: { condition: string }) => ({
+        success: true,
+        data: { condition: makeCondition({ id: `new-${condition}`, condition }) },
+      }),
+    );
+    archivePatientCondition.mockResolvedValue({ success: true, data: {} });
+    const { queryClient } = setup(emptyBackground());
+
+    const box = await screen.findByPlaceholderText(/^Add condition/);
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "zeb" } });
+    fireEvent.click(await screen.findByTestId("template-option"));
+    await screen.findByTestId("template-undo-past_medical");
+
+    act(() => {
+      queryClient.setQueryData<MedicalBackgroundGrouped>(
+        queryKeys.patient("pat-1").medicalBackground(),
+        (now) => ({
+          ...now!,
+          conditions: now!.conditions.map((c) =>
+            c.condition === "Dummy disease" ? { ...c, note: "Written since" } : c,
+          ),
+        }),
+      );
+    });
+    fireEvent.click(screen.getByTestId("template-undo-past_medical"));
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith(expect.stringContaining("Dummy disease")),
+    );
+    expect(archivePatientCondition).toHaveBeenCalledTimes(1);
+    expect(archivePatientCondition).toHaveBeenCalledWith("test-token", "pat-1", "new-Dummy fever");
+    alertSpy.mockRestore();
   });
 
   it("loads conditions from the medical-background query", async () => {

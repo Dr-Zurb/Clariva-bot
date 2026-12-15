@@ -4,9 +4,10 @@ import { useState } from "react";
 import { BookmarkPlus, LayoutTemplate } from "lucide-react";
 import { useRxForm } from "@/components/cockpit/rx/RxFormContext";
 import TemplatePicker from "@/components/ehr/TemplatePicker";
-import { createRxTemplate } from "@/lib/api";
+import { useSaveRxTemplate } from "@/components/cockpit/rx/templates/useSaveRxTemplate";
+import { useAddFromTemplate } from "@/hooks/useAddFromTemplate";
 import {
-  buildInvestigationsTemplateApplyActions,
+  addInvestigationsTemplate,
   buildInvestigationsTemplateSavePayload,
   defaultInvestigationsSaveName,
   INVESTIGATIONS_TEMPLATE_SCOPE,
@@ -25,21 +26,22 @@ export interface InvestigationsSectionTemplateButtonProps {
 }
 
 /**
- * Scoped save / apply for Plan investigations orders — mirrors objective
- * section template buttons (form-state only).
+ * Save / apply a set of investigations. A template is the only place a set is
+ * kept (INV-D12): applying one puts its tests on the list under its name, and it
+ * changes only when the doctor saves over it here and confirms.
  */
 export function InvestigationsSectionTemplateButton({
   disabled = false,
 }: InvestigationsSectionTemplateButtonProps): JSX.Element {
-  const { token, dispatch, state } = useRxForm();
+  const { token, state } = useRxForm();
+  const addFromTemplate = useAddFromTemplate();
+  const { saving, saveTemplate, sameNameDialog } = useSaveRxTemplate(token);
   const [open, setOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
 
-  const handleApply = async (template: DoctorRxTemplate) => {
-    const actions = buildInvestigationsTemplateApplyActions(template);
-    for (const action of actions) {
-      dispatch(action);
-    }
+  const handleApply = (template: DoctorRxTemplate) => {
+    addFromTemplate(INVESTIGATIONS_TEMPLATE_SCOPE, template, (fields) =>
+      addInvestigationsTemplate(template, fields),
+    );
   };
 
   const handleSaveCurrent = async () => {
@@ -47,24 +49,11 @@ export function InvestigationsSectionTemplateButton({
       window.alert("Add at least one investigation before saving a template.");
       return;
     }
-
-    const payload = buildInvestigationsTemplateSavePayload(state.fields);
-    const nameSeed = defaultInvestigationsSaveName(state.fields);
-    const name = window.prompt(
-      "Save current investigations as template — enter a short name:",
-      nameSeed,
-    );
-    if (!name?.trim()) return;
-
-    setSaving(true);
-    try {
-      await createRxTemplate(token, { name: name.trim(), ...payload });
-      setOpen(false);
-    } catch (err) {
-      window.alert(err instanceof Error ? err.message : "Failed to save template");
-    } finally {
-      setSaving(false);
-    }
+    await saveTemplate({
+      payload: buildInvestigationsTemplateSavePayload(state.fields),
+      promptText: "Save current investigations as template — enter a short name:",
+      nameSeed: defaultInvestigationsSaveName(state.fields),
+    });
   };
 
   return (
@@ -110,6 +99,7 @@ export function InvestigationsSectionTemplateButton({
         scope={INVESTIGATIONS_TEMPLATE_SCOPE}
         onApply={handleApply}
       />
+      {sameNameDialog}
     </>
   );
 }

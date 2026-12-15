@@ -63,7 +63,9 @@ import {
   normalizeComplaintChipFields,
   resolveComplaintAttributeFields,
 } from "@/lib/cockpit/complaint-schema";
-import { formatFeverDisplaySummary } from "@/lib/cockpit/fever-temperature";
+import { feverDetailText, formatComplaintSeverityLabel } from "@/lib/cockpit/complaint-card-state";
+import { formatTitleWithDuration } from "@/lib/cockpit/complaint-time-text";
+import { isNamedInTitle, isSaidInTitle } from "@/lib/cockpit/complaint-title-details";
 import { deriveInvestigationOrdersJson } from "@/lib/cockpit/investigation-order-catalog";
 import {
   EMPTY_SOCIAL_HISTORY_STRUCTURED,
@@ -106,8 +108,11 @@ import {
   type CustomSubsection,
   type CustomSubsectionChild,
 } from "@/lib/cockpit/custom-subsections";
+import { parseExam } from "@/lib/cockpit/exam-findings";
 import {
+  EXAM_ADDITIONAL_NOTES_SYSTEM_ID,
   EXAM_CORE_SYSTEM_ORDER,
+  EXAM_DERIVATION_SYSTEM_ORDER,
   isTeleconsult,
   resolveExamSystem,
   teleconsultNormalLine,
@@ -656,7 +661,9 @@ export type RxFormAction =
    * (late desk-vitals). Doctor-initiated template / parse / carry-forward
    * stay edits.
    */
-  | { type: "SEED_FIELDS"; patch: Partial<RxFormFields> };
+  | { type: "SEED_FIELDS"; patch: Partial<RxFormFields> }
+  /** A doctor's edit to several fields as one step: a template, or its Undo. */
+  | { type: "PATCH_FIELDS"; patch: Partial<RxFormFields> };
 
 const NON_EDIT_ACTIONS = new Set<RxFormAction["type"]>([
   "SAVE_START",
@@ -872,11 +879,10 @@ export function namedComplaints(complaints: Complaint[]): Complaint[] {
   return complaints.filter((c) => c.name.trim());
 }
 
-function formatSeverity(severity: Complaint["severity"]): string | null {
-  if (severity === null || severity === undefined) return null;
-  return String(severity);
-}
-
+/**
+ * What the card adds to the title. Duration is left out: it is printed beside
+ * the title. What the title already says ("left", "severe") is not repeated.
+ */
 function formatComplaintHopiDetail(complaint: Complaint): string {
   const parts: string[] = [];
 
@@ -885,29 +891,21 @@ function formatComplaintHopiDetail(complaint: Complaint): string {
   const fields = resolveComplaintAttributeFields({
     complaintName: complaint.name,
     category: complaint.category ?? null,
+    laterality: complaint.laterality,
   });
 
   for (const field of fields) {
-    if (field.key === "severity") {
-      const severity = formatSeverity(complaint.severity);
-      if (severity) parts.push(`${field.label}: ${severity}`);
-      continue;
-    }
+    if (field.key === "duration" || field.key === "reportedBy") continue;
     if (field.type === "temperature") {
-      const summary = formatFeverDisplaySummary(
-        complaint.temperature,
-        complaint.temperatureUnit ?? "F",
-        complaint.feverGrade,
-        complaint.measuredBy,
-        complaint.reportedBy
-      );
+      const summary = feverDetailText(complaint);
       if (summary) parts.push(`${field.label}: ${summary}`);
       continue;
     }
-    if (field.key === "reportedBy") {
-      continue;
-    }
-    const raw = complaint[field.key];
+    if (isSaidInTitle(complaint, field.key, field.label)) continue;
+    const raw =
+      field.key === "severity"
+        ? formatComplaintSeverityLabel(complaint.severity)
+        : complaint[field.key];
     const trimmed = typeof raw === "string" ? raw.trim() : "";
     if (trimmed) parts.push(`${field.label}: ${trimmed}`);
   }
@@ -931,26 +929,77 @@ export function formatComplaintHopiLine(complaint: Complaint): string {
     : complaint.name.trim();
 }
 
-/** Parent block including indented associated-complaint sub-lines (subj-12). */
-export function formatComplaintHopiBlock(complaint: Complaint): string {
-  const lines = [formatComplaintHopiLine(complaint)];
-  for (const child of complaint.associatedComplaints ?? []) {
-    if (!child.name.trim()) continue;
-    lines.push(`  • Associated: ${formatComplaintHopiLine(child)}`);
-  }
-  return lines.join("\n");
+/** An associated complaint is not on the complaint line, so its duration goes here. */
+function formatAssociatedHopiLine(parent: Complaint, child: Complaint): string | null {
+  const detail = formatComplaintHopiDetail(child);
+  if (!detail && !child.duration?.trim() && isNamedInTitle(parent, child.name)) return null;
+  const title = formatTitleWithDuration(child.name, child.duration);
+  return `${ASSOCIATED_LINE}${detail ? `${title} — ${detail}` : title}`;
 }
 
-/** Join complaint names (primary first) for the CC column. */
+const ASSOCIATED_LINE = "  • Associated: ";
+
+/**
+ * Parent block including indented associated-complaint sub-lines (subj-12).
+ * Empty when the complaint line already says everything.
+ */
+export function formatComplaintHopiBlock(complaint: Complaint): string {
+  const associated = (complaint.associatedComplaints ?? [])
+    .filter((child) => child.name.trim())
+    .map((child) => formatAssociatedHopiLine(complaint, child))
+    .filter((line): line is string => line !== null);
+  if (associated.length === 0 && !formatComplaintHopiDetail(complaint)) return "";
+  return [formatComplaintHopiLine(complaint), ...associated].join("\n");
+}
+
+/** The CC column: each title as typed with its duration, "Fever × 3 days, Cough". */
 export function deriveCcFromComplaints(complaints: Complaint[]): string {
   return namedComplaints(complaints)
-    .map((c) => c.name.trim())
+    .map((c) => formatTitleWithDuration(c.name, c.duration))
     .join(", ");
 }
 
-/** Multi-complaint OLDCARTS summary for the HOPI column. */
+/** The HOPI column: what the cards add to the CC line, one block per complaint. */
 export function deriveHopiFromComplaints(complaints: Complaint[]): string {
-  return namedComplaints(complaints).map(formatComplaintHopiBlock).join("\n\n");
+  return namedComplaints(complaints)
+    .map(formatComplaintHopiBlock)
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** Whether a saved paragraph was built from this card: "Headache — Severity: severe". */
+function isBlockOfComplaint(block: string, complaint: Complaint): boolean {
+  const title = complaint.name.trim();
+  const [first = "", ...more] = block.split("\n");
+  if (first === title) return more.every((line) => line.startsWith(ASSOCIATED_LINE));
+  return (
+    first.startsWith(`${title} — `) &&
+    /^[A-Z][^:;]*: /.test(first.slice(title.length + 3))
+  );
+}
+
+/**
+ * The doctor's own history note: the saved text without the lines built from
+ * the cards, which every save builds again. Visits saved before have those
+ * lines in an older wording, so there they are known by their title.
+ */
+function typedHistoryNote(
+  saved: string | null | undefined,
+  complaints: Complaint[]
+): string {
+  const cards = namedComplaints(complaints);
+  if (cards.length === 0) return saved ?? "";
+  const text = saved?.trim() ?? "";
+  const built = deriveHopiFromComplaints(cards);
+  if (text === built) return "";
+  if (built && text.startsWith(`${built}\n\n`)) return text.slice(built.length).trim();
+  const blocks = text.split("\n\n");
+  let fromCards = 0;
+  for (const card of cards) {
+    const block = blocks[fromCards];
+    if (block !== undefined && isBlockOfComplaint(block, card)) fromCards += 1;
+  }
+  return blocks.slice(fromCards).join("\n\n").trim();
 }
 
 // ---------------------------------------------------------------------------
@@ -1014,6 +1063,9 @@ function hydrateRxFormFields(fields: RxFormFields): RxFormFields {
   return {
     ...fields,
     examFindings,
+    // With cards filled this is only their printed text from the last save. If
+    // it stayed, clearing every card would bring the old text back.
+    examinationFindings: examFindings.length > 0 ? "" : fields.examinationFindings,
     vitalsNotes,
   };
 }
@@ -1034,11 +1086,7 @@ function compareExamSystems(
   a: ExamSystemFinding,
   b: ExamSystemFinding
 ): number {
-  const order = [
-    ...EXAM_CORE_SYSTEM_ORDER,
-    "additional_notes",
-    "objective_notes",
-  ];
+  const order = EXAM_DERIVATION_SYSTEM_ORDER;
   const ai = order.indexOf(a.systemId);
   const bi = order.indexOf(b.systemId);
   const aRank = ai === -1 ? order.length : ai;
@@ -1055,6 +1103,11 @@ function compareExamSystems(
 export const TELECONSULT_EXAM_CAVEAT =
   "Assessment via teleconsultation; physical examination limited to inspection and patient-reported data.";
 
+/** "chest clear" → "Chest clear". Short forms such as "b/l" stay as typed. */
+function startWithCapital(text: string): string {
+  return /^[a-z]\//.test(text) ? text : text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 function renderExamSystemLine(
   finding: ExamSystemFinding,
   teleconsult: boolean
@@ -1068,6 +1121,11 @@ function renderExamSystemLine(
     const notes = finding.notes?.trim();
     return notes ? `${label}: ${notes}` : "";
   }
+  const notes = finding.notes?.trim();
+  // Nothing ticked: the doctor's own words are the whole line ("Chest clear").
+  if (notes && (finding.status === "normal" || !finding.findings?.length)) {
+    return `${label}: ${startWithCapital(notes)}`;
+  }
   let body: string;
   if (finding.status === "normal") {
     // Teleconsult "normal" must not over-claim auscultation/palpation (TC-D4):
@@ -1076,7 +1134,7 @@ function renderExamSystemLine(
   } else {
     body = renderExamSystemFindingBody(finding);
   }
-  const notes = finding.notes?.trim();
+  if (!body) return notes ? `${label}: ${startWithCapital(notes)}` : "";
   return notes ? `${label}: ${body} (${notes})` : `${label}: ${body}`;
 }
 
@@ -1115,6 +1173,62 @@ export function deriveExaminationFindingsFromExam(
     .join("\n");
   if (!body) return "";
   return teleconsult ? `${body}\n${TELECONSULT_EXAM_CAVEAT}` : body;
+}
+
+/** The examination as text: from the cards, or the plain text of an old visit. */
+export function examinationTextOf(
+  fields: Pick<RxFormFields, "examFindings" | "examinationFindings">
+): string {
+  return (
+    deriveExaminationFindingsFromExam(fields.examFindings) || fields.examinationFindings
+  );
+}
+
+/**
+ * The cards, with an old visit's plain text in Additional notes.
+ *
+ * Old visits keep the examination as plain text, and on save the cards win. So
+ * before the first card is filled, that text becomes a card too. Otherwise it
+ * would be lost.
+ */
+export function examFindingsWithPlainText(
+  fields: Pick<RxFormFields, "examFindings" | "examinationFindings">
+): ExamSystemFinding[] {
+  if (fields.examFindings.length > 0) return fields.examFindings;
+  const { general, systemic } = parseExam(fields.examinationFindings);
+  const notes = [general.trim(), systemic.trim()].filter(Boolean).join("\n");
+  if (!notes) return fields.examFindings;
+  return [
+    {
+      systemId: EXAM_ADDITIONAL_NOTES_SYSTEM_ID,
+      status: "abnormal",
+      findings: [],
+      notes,
+    },
+  ];
+}
+
+/** Puts new cards on the form. See `examFindingsWithPlainText`. */
+function withExamFindings(
+  fields: RxFormFields,
+  examFindings: ExamSystemFinding[]
+): RxFormFields {
+  const plain = examFindingsWithPlainText(fields);
+  if (examFindings.length === 0 || fields.examFindings.length > 0 || plain.length === 0) {
+    return { ...fields, examFindings };
+  }
+  const kept = plain[0]!;
+  const notes = examFindings.find((row) => row.systemId === kept.systemId)?.notes?.trim();
+  const merged = !notes
+    ? kept
+    : notes.includes(kept.notes!)
+      ? { ...kept, notes }
+      : { ...kept, notes: `${kept.notes}\n${notes}` };
+  return {
+    ...fields,
+    examFindings: upsertExamSystem(examFindings, merged),
+    examinationFindings: "",
+  };
 }
 
 /** Upsert a single system's structured finding (reducer helper). */
@@ -1218,15 +1332,18 @@ export function rxFormFieldsFromPrescription(
 ): RxFormFields {
   const complaints = complaintsFromPrescription(rx);
   const hasStructuredComplaints = namedComplaints(complaints).length > 0;
+  const historyNote = typedHistoryNote(rx.hopi, complaints);
   const socialHistoryHydrated = hydrateSocialHistoryFromPrescription(rx);
   const familyHistoryHydrated = hydrateFamilyHistoryFromPrescription(rx);
   const pastSurgicalHydrated = hydratePastSurgicalHistoryFromPrescription(rx);
   const customSubsections = normalizeCustomSubsections(rx.custom_subsections);
 
   return {
-    cc: rx.cc ?? "",
-    hopi: hasStructuredComplaints ? "" : (rx.hopi ?? ""),
-    hopiManualOverride: false,
+    // The cards build this line again on every save. Kept here as well, it
+    // would still print after the doctor deletes the card.
+    cc: hasStructuredComplaints ? "" : (rx.cc ?? ""),
+    hopi: historyNote,
+    hopiManualOverride: hasStructuredComplaints && historyNote !== "",
     complaints,
     familyHistory: familyHistoryHydrated.displayText,
     familyHistoryStructured: familyHistoryHydrated.structured,
@@ -1549,14 +1666,10 @@ export function buildRxPayload(
     fields.vitalsSectionNote
   );
 
-  let hopi: string | null;
-  if (fields.hopiManualOverride && hopiFallback) {
-    hopi = derivedHopi ? `${derivedHopi}\n\n${hopiFallback}` : hopiFallback;
-  } else if (derivedHopi) {
-    hopi = derivedHopi;
-  } else {
-    hopi = hopiFallback || null;
-  }
+  // With cards, only a note the doctor typed is added to what the cards say.
+  const hopiNote =
+    structured.length === 0 || fields.hopiManualOverride ? hopiFallback : "";
+  const hopi = [derivedHopi, hopiNote].filter(Boolean).join("\n\n") || null;
 
   return {
     cc: derivedCc ?? (fields.cc.trim() || null),
@@ -1684,7 +1797,10 @@ export function rxFormReducer(
 ): RxFormReducerState {
   switch (action.type) {
     case "SET_FIELD": {
-      const nextFields = { ...state.fields, [action.key]: action.value };
+      const nextFields =
+        action.key === "examFindings"
+          ? withExamFindings(state.fields, action.value as ExamSystemFinding[])
+          : { ...state.fields, [action.key]: action.value };
       // The save falls back to the flat BP / glucose fields when the first
       // reading is empty. Keep them equal to the first reading, so a value
       // the doctor clears is cleared on save too and does not come back.
@@ -2375,11 +2491,13 @@ export function rxFormReducer(
         systemId: action.systemId,
         status: action.status,
         findings,
-        notes: action.notes?.trim() || null,
+        // As typed: a trim here would remove each space while it is typed.
+        // Saving trims it.
+        notes: action.notes?.trim() ? action.notes : null,
       });
       return {
         ...state,
-        fields: { ...state.fields, examFindings },
+        fields: withExamFindings(state.fields, examFindings),
         isDirty: true,
         submitError: null,
       };
@@ -2408,7 +2526,7 @@ export function rxFormReducer(
       }
       return {
         ...state,
-        fields: { ...state.fields, examFindings },
+        fields: withExamFindings(state.fields, examFindings),
         isDirty: true,
         submitError: null,
       };
@@ -2416,10 +2534,10 @@ export function rxFormReducer(
     case "SET_EXAM_FINDINGS":
       return {
         ...state,
-        fields: {
-          ...state.fields,
-          examFindings: normalizeExamFindings(action.examFindings),
-        },
+        fields: withExamFindings(
+          state.fields,
+          normalizeExamFindings(action.examFindings)
+        ),
         isDirty: true,
         submitError: null,
       };
@@ -2635,6 +2753,13 @@ export function rxFormReducer(
         isSaving: false,
         isSubmitting: false,
         lastSavedAt: null,
+        submitError: null,
+      };
+    case "PATCH_FIELDS":
+      return {
+        ...state,
+        fields: { ...state.fields, ...action.patch },
+        isDirty: true,
         submitError: null,
       };
     case "SEED_FIELDS": {

@@ -138,7 +138,7 @@ export function VoiceConsentQuestion({
         <label className="shrink-0 text-xs text-gray-600">
           Language
           <select
-            className="ml-2 rounded border border-gray-300 px-2 py-1 text-sm text-gray-900"
+            className="ml-2 rounded border border-gray-300 bg-white px-2 py-1 text-sm text-gray-900"
             value={lang}
             onChange={(event) => setLang(event.target.value as VoiceNoticeLang)}
           >

@@ -36,6 +36,7 @@
 import * as React from "react";
 import { PatientRxIdentityBlock } from "@/components/ehr/PatientRxIdentityBlock";
 import {
+  letterheadDoctorLine,
   letterheadHeading,
   letterheadImageFitClass,
   letterheadTypeScreenPx,
@@ -183,6 +184,12 @@ export interface PatientRxViewModel {
     label: string;
     downloadUrl: string;
   }>;
+
+  /**
+   * Doctor's preview only: library guides whose QR code prints at the end. The
+   * patient's link lists them under `adviceHandouts` instead.
+   */
+  guideTitles?: string[];
 
   medicines: PatientRxMedicineVM[];
 }
@@ -506,6 +513,7 @@ function LetterheadIdentity({
   color: string;
 }) {
   const title = letterheadHeading(viewModel.doctorName, viewModel.clinicName);
+  const doctorLine = letterheadDoctorLine(viewModel.doctorName, viewModel.clinicName);
   const alignClass = align === "center" ? "text-center" : "text-right";
   const titlePx = letterheadTypeScreenPx("headerTitle", viewModel.headerTextSize);
   const metaPx = letterheadTypeScreenPx("headerMeta", viewModel.headerTextSize);
@@ -514,6 +522,16 @@ function LetterheadIdentity({
       <h1 className="font-bold" style={{ fontSize: titlePx }}>
         {title}
       </h1>
+      {doctorLine ? (
+        <p
+          className="font-bold"
+          style={{
+            fontSize: letterheadTypeScreenPx("headerDoctor", viewModel.headerTextSize),
+          }}
+        >
+          {doctorLine}
+        </p>
+      ) : null}
       {viewModel.qualifications ? (
         <p style={{ fontSize: metaPx }}>{viewModel.qualifications}</p>
       ) : null}

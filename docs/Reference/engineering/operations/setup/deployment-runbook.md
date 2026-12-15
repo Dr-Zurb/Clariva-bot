@@ -74,7 +74,7 @@ Set in hosting dashboard or `.env.production` (never commit). See `backend/.env.
 Live Halo Aid is **Render-only**: the Next.js app at `haloaid.com` and the API at `backend-77rs.onrender.com`. Do not treat Vercel as production.
 
 1. **Frontend service** (custom domain `haloaid.com`, historically `Clariva-bot-1`): root `frontend`. Build `npm ci && npm run build`, start `npm run start`.
-2. **Backend service** (`backend-77rs`): root `backend`. Build `npm ci && npm run build`, start `node dist/index.js` (or the Docker equivalent in §2).
+2. **Backend service** (`backend-77rs`): root `backend`. Build `npm ci && npm run build`, start `node dist/index.js` (or the Docker equivalent in §2). Do not build with `tsc` alone: `npm run build` also copies the files that are not code, such as the Hindi font and the letterhead backgrounds, into `dist`.
 3. **Frontend env** (Render → Environment):
    - `NEXT_PUBLIC_API_URL` = `https://backend-77rs.onrender.com` (no trailing slash)
    - `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` = production Supabase

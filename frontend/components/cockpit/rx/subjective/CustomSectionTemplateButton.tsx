@@ -4,9 +4,10 @@ import { useState } from "react";
 import { BookmarkPlus, LayoutTemplate } from "lucide-react";
 import { useRxForm } from "@/components/cockpit/rx/RxFormContext";
 import TemplatePicker from "@/components/ehr/TemplatePicker";
-import { createRxTemplate } from "@/lib/api";
+import { useSaveRxTemplate } from "@/components/cockpit/rx/templates/useSaveRxTemplate";
+import { useAddFromTemplate } from "@/hooks/useAddFromTemplate";
 import {
-  buildCustomBlockTemplateApplyActions,
+  addCustomBlockTemplate,
   buildCustomBlockTemplateSavePayload,
 } from "@/lib/cockpit/apply-subjective-template";
 import type { DoctorRxTemplate } from "@/types/rx-template";
@@ -33,19 +34,18 @@ export function CustomSectionTemplateButton({
   sectionTitle = "",
   disabled = false,
 }: CustomSectionTemplateButtonProps) {
-  const { token, dispatch, state } = useRxForm();
+  const { token, state } = useRxForm();
+  const addFromTemplate = useAddFromTemplate();
+  const { saving, saveTemplate, sameNameDialog } = useSaveRxTemplate(token);
   const [open, setOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
 
-  const handleApply = async (template: DoctorRxTemplate) => {
-    const actions = buildCustomBlockTemplateApplyActions(
-      sectionId,
+  const handleApply = (template: DoctorRxTemplate) => {
+    addFromTemplate(
+      "custom_block",
       template,
-      state.fields,
+      (fields) => addCustomBlockTemplate(sectionId, template, fields),
+      { sectionId },
     );
-    for (const action of actions) {
-      dispatch(action);
-    }
   };
 
   const handleSaveCurrent = async () => {
@@ -55,19 +55,11 @@ export function CustomSectionTemplateButton({
       return;
     }
 
-    const nameSeed = sectionTitle.trim() || "Custom section";
-    const name = window.prompt(`${SAVE_PROMPT_LABEL} — enter a short name:`, nameSeed);
-    if (!name?.trim()) return;
-
-    setSaving(true);
-    try {
-      await createRxTemplate(token, { name: name.trim(), ...payload });
-      setOpen(false);
-    } catch (err) {
-      window.alert(err instanceof Error ? err.message : "Failed to save template");
-    } finally {
-      setSaving(false);
-    }
+    await saveTemplate({
+      payload,
+      promptText: `${SAVE_PROMPT_LABEL} — enter a short name:`,
+      nameSeed: sectionTitle.trim() || "Custom section",
+    });
   };
 
   return (
@@ -114,6 +106,7 @@ export function CustomSectionTemplateButton({
         priorityCustomSectionId={sectionId}
         onApply={handleApply}
       />
+      {sameNameDialog}
     </>
   );
 }

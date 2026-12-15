@@ -1,6 +1,6 @@
 # Subjective section catalog — specialty presets (planning only)
 
-> **Status:** Parked for later. No implementation in this note — catalog + design fork only.  
+> **Status:** Idea list only. The plan is now [`speciality-pad/v1.md`](../../../Product%20plans/speciality-pad/v1.md) (13 Dec 2026), and it wins where the two differ.  
 > **Captured:** 2026-06-18  
 > **Backlog:** [`backlog.md`](backlog.md) · **Program:** [`../../Daily-plans/June 2026/03-06-2026/subjective-tab/`](../../Daily-plans/June%202026/03-06-2026/subjective-tab/)  
 > **Related code:** `frontend/lib/cockpit/subjective-section-order.ts`, Phase 8–12 subjective-tab batches

@@ -13,7 +13,6 @@ import type { PlanSectionId } from "@/lib/cockpit/plan-section-order";
 import type { AssessmentSectionId } from "@/lib/cockpit/assessment-section-order";
 import type { CustomSubsection } from "@/types/prescription";
 import type { CustomVitalDef } from "@/lib/cockpit/vitals-custom";
-import type { DoctorInvestigationCustomOrder } from "@/lib/cockpit/investigations-custom-orders";
 
 /** OPD scheduling: fixed slots vs token queue (migration 028). */
 export type OpdMode = "slot" | "queue";
@@ -270,6 +269,11 @@ export interface DoctorSettings {
   /** prescribe-pad: Prescribe page hidden sections (tab-qualified names). */
   prescribe_section_hidden?: PrescribeSectionName[];
   /**
+   * Migration 305: the exam cards kept on the Examination section, in order.
+   * Empty/absent = the starting cards for the speciality.
+   */
+  exam_cards?: string[];
+  /**
    * assessment-plan-custom-sections: per-doctor default custom Assessment
    * sections. Seeds fresh visits; empty/absent = none.
    */
@@ -291,12 +295,6 @@ export interface DoctorSettings {
    * visits; empty/absent = none. Config (labels/units/group), not PHI.
    */
   vitals_custom?: CustomVitalDef[];
-  /**
-   * plan-investigations-library / migration 169: per-doctor custom investigation
-   * order vocabulary for the Plan combobox. Empty/absent = none. Config only,
-   * not PHI. Distinct from rx-template investigations_orders.
-   */
-  investigations_custom_orders?: DoctorInvestigationCustomOrder[];
   /** clinic-branding-v1 */
   qualifications?: string | null;
   letterhead_preset?: "classic" | "centred" | "preprinted" | "banner";
@@ -457,6 +455,8 @@ export type PatchDoctorSettingsPayload = Partial<{
   prescribe_section_order?: PrescribeSectionName[];
   /** prescribe-pad: replace the Prescribe page hidden sections. */
   prescribe_section_hidden?: PrescribeSectionName[];
+  /** Replace the exam cards kept on the Examination section. */
+  exam_cards?: string[];
   /** assessment-plan-custom-sections: replace per-doctor default custom Assessment sections. */
   assessment_custom_sections?: CustomSubsection[];
   /** assessment-plan-custom-sections: replace per-doctor default custom Plan sections. */
@@ -465,6 +465,4 @@ export type PatchDoctorSettingsPayload = Partial<{
   vitals_hidden?: string[];
   /** vit-14: replace per-doctor custom-vital definitions. */
   vitals_custom?: CustomVitalDef[];
-  /** plan-investigations-library: replace per-doctor custom investigation orders. */
-  investigations_custom_orders?: DoctorInvestigationCustomOrder[];
 }>;

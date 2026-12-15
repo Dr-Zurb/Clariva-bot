@@ -14,6 +14,8 @@
  *   ├──────────────────────────────────────────────────────────────┤
  *   │ Advice · Education · Follow-up · Referral (plan-p1)          │  ← flows
  *   ├──────────────────────────────────────────────────────────────┤
+ *   │ QR code for the guides given at the visit                    │  ← one piece
+ *   ├──────────────────────────────────────────────────────────────┤
  *   │ Footer (signature line + Axolem attribution + Rx-ID + page)   │  ← REPEATS per page
  *   └──────────────────────────────────────────────────────────────┘
  *
@@ -35,6 +37,7 @@ import { PatientBlock } from './PatientBlock';
 import { MedicineTable } from './MedicineTable';
 import { SectionBlock } from './SectionBlock';
 import { InvestigationsBlock } from './InvestigationsBlock';
+import { HandoutsBlock } from './HandoutsBlock';
 import { BEFORE_TITLE, linesIn, roomAfterTitle, THREE_LINES } from './page-breaks';
 import type { PrescriptionPdfData, PrescriptionPdfHeaderData } from './types';
 import type { OutputCustomSubsection } from '../../utils/custom-subsections';
@@ -283,6 +286,12 @@ export const PrescriptionDocument: React.FC<PrescriptionDocumentProps> = ({ data
 
         {/* assessment-plan-custom-sections — custom Plan sections (plan-side block). */}
         {renderCustomSubsections(body.planCustomSections, accentColor, bodyTextSize)}
+
+        <HandoutsBlock
+          handouts={body.handouts}
+          accentColor={accentColor}
+          textSize={bodyTextSize}
+        />
 
         {/* Footer — repeats per page (see Footer.tsx `fixed`).
             Page count is stamped after render. */}

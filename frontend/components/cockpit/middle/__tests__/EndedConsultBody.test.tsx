@@ -68,7 +68,7 @@ describe("EndedConsultBody · no-show branch (terminal)", () => {
     });
     expect(region).toBeInTheDocument();
     expect(region.textContent).toContain("Patient did not attend");
-    expect(region.textContent).toContain("Reschedule from the header menu.");
+    expect(region.textContent).toContain("Use Book again at the top");
   });
 });
 

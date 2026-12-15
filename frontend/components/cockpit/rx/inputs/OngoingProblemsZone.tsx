@@ -8,6 +8,10 @@ import {
   DiagnosisAutocomplete,
   type DiagnosisCommitPayload,
 } from "@/components/cockpit/rx/inputs/DiagnosisAutocomplete";
+import { TemplateNoticeLine } from "@/components/cockpit/rx/templates/TemplateNoticeLine";
+import { useAddKnownConditionsTemplate } from "@/hooks/useAddKnownConditionsTemplate";
+import { countTemplateUse } from "@/hooks/useSectionTemplates";
+import { useTemplateSuggestions } from "@/hooks/useTemplateSearch";
 import { ChartPillToggle } from "@/components/ehr/chart/ChartPillToggle";
 import { ChartQuickAddChips } from "@/components/ehr/chart/ChartQuickAddChips";
 import { usePatientConditionsQuery } from "@/hooks/queries/usePatientConditionsQuery";
@@ -20,6 +24,7 @@ import {
   normalizeConditionKey,
   PMH_ICD_SHORTCUTS,
 } from "@/lib/chart/pmh-icd-shortcuts";
+import { trackChartEdit } from "@/lib/chart/template-chart-undo";
 import {
   archivePatientCondition,
   createPatientCondition,
@@ -120,6 +125,8 @@ export function OngoingProblemsZone({
     "knownConditions",
   );
   const [capture, setCapture] = useState("");
+  const templates = useTemplateSuggestions(token ?? "", "known_conditions", capture);
+  const addKnownConditionsTemplate = useAddKnownConditionsTemplate();
   /** In-flight create keys (code:… or label:…) — ref so UI never greys out. */
   const creatingKeysRef = useRef<Set<string>>(new Set());
 
@@ -522,16 +529,24 @@ export function OngoingProblemsZone({
 
         {!disabled && token ? (
           <div className="space-y-2">
-            <DiagnosisAutocomplete
-              inputId={addInputId}
-              testId="known-condition-add"
-              value={capture}
-              onChange={setCapture}
-              onCommit={handleCaptureCommit}
-              token={token}
-              ariaLabel="Add known condition"
-              placeholder="Add condition — search ICD or type and press Enter"
-            />
+            <div>
+              <DiagnosisAutocomplete
+                inputId={addInputId}
+                testId="known-condition-add"
+                value={capture}
+                onChange={setCapture}
+                onCommit={handleCaptureCommit}
+                token={token}
+                ariaLabel="Add known condition"
+                placeholder="Add condition — search ICD or type and press Enter"
+                templates={templates}
+                onPickTemplate={(template) => {
+                  void addKnownConditionsTemplate(template);
+                  countTemplateUse(token, template);
+                }}
+              />
+              <TemplateNoticeLine scope="known_conditions" />
+            </div>
             <ChartQuickAddChips
               items={quickAddItems}
               groupLabel="Common conditions"
@@ -622,7 +637,7 @@ export function OngoingProblemsZone({
                             [condition.id]: e.target.value,
                           }))
                         }
-                        onBlur={() => void commitRename(condition)}
+                        onBlur={() => trackChartEdit(commitRename(condition))}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") {
                             e.preventDefault();
@@ -632,7 +647,7 @@ export function OngoingProblemsZone({
                         disabled={disabled || busy}
                         maxLength={200}
                         aria-label={`Rename ${condition.condition}`}
-                        className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-9 py-1.5")}
+                        className={cn(RX_FIELD_INPUT_CLASS, "mt-0")}
                       />
                     </ConditionFieldRow>
 
@@ -643,7 +658,7 @@ export function OngoingProblemsZone({
                         disabled={disabled || busy}
                         ariaLabel={`${condition.condition} status`}
                         testId={`known-condition-status-${condition.id}`}
-                        onChange={(next) => void setStatus(condition, next)}
+                        onChange={(next) => trackChartEdit(setStatus(condition, next))}
                       />
                     </ConditionFieldRow>
 
@@ -655,9 +670,8 @@ export function OngoingProblemsZone({
                         ariaLabel={`${condition.condition} acuity`}
                         testId={`known-condition-acuity-${condition.id}`}
                         onChange={(next) =>
-                          void setAcuity(
-                            condition,
-                            condition.acuity === next ? null : next,
+                          trackChartEdit(
+                            setAcuity(condition, condition.acuity === next ? null : next),
                           )
                         }
                       />
@@ -673,7 +687,7 @@ export function OngoingProblemsZone({
                             [condition.id]: e.target.value,
                           }))
                         }
-                        onBlur={() => void commitNote(condition)}
+                        onBlur={() => trackChartEdit(commitNote(condition))}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") {
                             e.preventDefault();
@@ -684,7 +698,7 @@ export function OngoingProblemsZone({
                         maxLength={2000}
                         aria-label={`Note for ${condition.condition}`}
                         placeholder="Optional note"
-                        className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-9 py-1.5")}
+                        className={cn(RX_FIELD_INPUT_CLASS, "mt-0")}
                       />
                     </ConditionFieldRow>
                   </div>

@@ -192,7 +192,9 @@ export async function rescheduleAppointmentForDesk(
   const keepToken =
     opdMode === 'queue' && newSession === oldSession && !tillRow && !row.patient_checked_in_at;
 
-  if (opdMode === 'queue' && !keepToken) {
+  // Leaving a day also leaves its queue, even when the new day uses clock times.
+  const leavesQueue = newSession !== oldSession || (opdMode === 'queue' && !keepToken);
+  if (leavesQueue) {
     await deleteQueueEntryByAppointmentId(appointmentId, correlationId);
   }
 

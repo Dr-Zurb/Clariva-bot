@@ -389,6 +389,46 @@ describe("CockpitHeader snapshots", () => {
   });
 });
 
+describe("Cancel and Reschedule in the More options menu", () => {
+  it("are offered before the patient arrives", () => {
+    const onCancelAppointment = vi.fn();
+    const onReschedule = vi.fn();
+    renderHeader("ready", {}, { onCancelAppointment, onReschedule });
+    openKebab();
+    fireEvent.click(screen.getByRole("menuitem", { name: /cancel appointment/i }));
+    expect(onCancelAppointment).toHaveBeenCalledTimes(1);
+    openKebab();
+    fireEvent.click(screen.getByRole("menuitem", { name: /reschedule/i }));
+    expect(onReschedule).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["the patient has arrived", "ready", { patient_checked_in_at: "2026-05-09T10:20:00.000Z" }],
+    ["the visit is finished", "ended", { status: "completed" }],
+  ] as const)("are hidden once %s, since the server refuses them", (_, state, overrides) => {
+    renderHeader(state, overrides);
+    openKebab();
+    expect(screen.getByRole("menuitem", { name: /view visit details/i })).toBeVisible();
+    expect(
+      screen.queryByRole("menuitem", { name: /cancel appointment|reschedule/i }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("The button on a closed visit", () => {
+  it.each(["cancelled", "no_show"] as const)("books a %s visit again", (status) => {
+    const onReschedule = vi.fn();
+    renderHeader("terminal", { status }, { onReschedule });
+    fireEvent.click(screen.getByRole("button", { name: "Book again" }));
+    expect(onReschedule).toHaveBeenCalledTimes(1);
+  });
+
+  it("still says Reschedule while the visit itself is open", () => {
+    renderHeader("terminal", { status: "confirmed" });
+    expect(screen.getByRole("button", { name: "Reschedule" })).toBeVisible();
+  });
+});
+
 // ---------------------------------------------------------------------------
 // CS-04: OPD token chip — behaviour tests
 // ---------------------------------------------------------------------------

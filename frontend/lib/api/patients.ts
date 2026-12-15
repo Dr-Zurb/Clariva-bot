@@ -82,12 +82,19 @@ async function parseApiEnvelope<T>(res: Response, fallbackMessage: string): Prom
 // List / overview / KPIs
 // ---------------------------------------------------------------------------
 
+/** Stop waiting for the list after this long, so the page can say so. */
+export const PATIENTS_LIST_TIMEOUT_MS = 25_000;
+
+/** `code` on the error thrown when {@link PATIENTS_LIST_TIMEOUT_MS} runs out. */
+export const PATIENTS_LIST_TIMEOUT = "PATIENTS_LIST_TIMEOUT";
+
 /**
  * GET /api/v1/patients — paginated, filterable list (pr-02 / DL-4).
  */
 export async function getPatientsList(
   token: string,
   filters: PatientListFilters = {},
+  signal?: AbortSignal,
 ): Promise<PatientsListPagedData> {
   const params = new URLSearchParams();
   if (filters.q) params.set("q", filters.q);
@@ -97,14 +104,46 @@ export async function getPatientsList(
   if (filters.page !== undefined) params.set("page", String(filters.page));
   if (filters.pageSize !== undefined) params.set("pageSize", String(filters.pageSize));
   const qs = params.toString();
-  const res = await fetch(
-    `${requireApiBaseUrl()}/api/v1/patients${qs ? `?${qs}` : ""}`,
-    {
-      headers: authHeaders(token),
-      cache: "no-store",
-    },
-  );
-  return parseApiEnvelope<PatientsListPagedData>(res, "Failed to load patients");
+
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (signal?.aborted) cancel();
+  signal?.addEventListener("abort", cancel);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    cancel();
+  }, PATIENTS_LIST_TIMEOUT_MS);
+
+  try {
+    const res = await fetch(
+      `${requireApiBaseUrl()}/api/v1/patients${qs ? `?${qs}` : ""}`,
+      {
+        headers: authHeaders(token),
+        cache: "no-store",
+        signal: controller.signal,
+      },
+    );
+    const data = await parseApiEnvelope<PatientsListPagedData>(
+      res,
+      "Failed to load patients",
+    );
+    // Cut off while the body was still arriving: not an empty list.
+    if (controller.signal.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+    return data;
+  } catch (error) {
+    if (!timedOut) throw error;
+    const err = new Error(
+      "This is taking too long. Check your connection and try again.",
+    ) as Error & { code?: string };
+    err.code = PATIENTS_LIST_TIMEOUT;
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", cancel);
+  }
 }
 
 export type ManualPatientMatch = {
