@@ -497,7 +497,6 @@ export function BrandingClient({ token }: BrandingClientProps) {
         (typeof meta.display_name === "string" && meta.display_name) ||
         (typeof meta.full_name === "string" && meta.full_name) ||
         (typeof meta.name === "string" && meta.name) ||
-        (data.user?.email ? data.user.email.split("@")[0] : "") ||
         "";
       setDoctorName(formatDoctorDisplayName(raw));
     })();

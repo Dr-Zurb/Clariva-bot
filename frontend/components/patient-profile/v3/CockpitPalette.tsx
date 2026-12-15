@@ -31,6 +31,7 @@ import {
   useCockpitLayoutPresets,
 } from "@/lib/patient-profile/v3/useCockpitLayoutPresets";
 import { ChartSenseOpenButton } from "@/components/clinical-ai/ChartSenseOpenButton";
+import { VisitHandoutsButton } from "@/components/cockpit/rx/plan/VisitHandoutsButton";
 import { toastOnCapRejection } from "@/lib/patient-profile/v3/cockpit-cap-toast";
 import { layoutUxToast } from "@/lib/patient-profile/layout-ux-toast";
 import {
@@ -65,6 +66,7 @@ import {
   getPalettePaneIcon,
   isSoapPaneId,
   SOAP_PANE_DISPLAY,
+  SOAP_PANE_ON_CLASS,
 } from "@/lib/patient-profile/pane-icons";
 import {
   DESTINATION_FLASH_CLASS,
@@ -79,10 +81,13 @@ export interface CockpitPaletteProps {
   token?: string;
   /** Describe-visit input on this row (ckd-01). */
   describeSlot?: ReactNode;
-  /** prescribe-pad (pad-05): the `Prescribe | SOAP` switch. */
+  /** prescribe-pad (pad-05): the `Rx pad | SOAP` switch. */
   modeSwitch?: ReactNode;
   className?: string;
 }
+
+/** The AxoAid pane: opened by its named button at the end of the row. */
+const AXOAID_PANE_ID = "halo-sense";
 
 export default function CockpitPalette({
   panes,
@@ -195,6 +200,9 @@ export default function CockpitPalette({
 
   assertFlatLeafRegistry(panes);
 
+  // AxoAid has its own named button at the end of the row, so no icon here.
+  const buttonPanes = panes.filter((pane) => pane.id !== AXOAID_PANE_ID);
+  const axoAidPaneOpen = layout.paneState[AXOAID_PANE_ID]?.hidden === false;
 
   return (
     <TooltipProvider delayDuration={150}>
@@ -208,22 +216,13 @@ export default function CockpitPalette({
           className,
         )}
       >
-        {/* prescribe-pad: the `Rx pad | SOAP` switch comes first, so it keeps
-            its place when switching (the pane buttons differ by mode) and sits
-            well apart from the Layouts menu. */}
-        {modeSwitch ? (
-          <>
-            {modeSwitch}
-            <div className="mx-1 h-4 w-px shrink-0 bg-border/60" aria-hidden />
-          </>
-        ) : null}
         {describeSlot ? (
           <>
             <div className="min-w-0 flex-1">{describeSlot}</div>
             <div className="mx-1 h-4 w-px shrink-0 bg-border/60" aria-hidden />
           </>
         ) : null}
-        {panes.map((pane) => {
+        {buttonPanes.map((pane) => {
           const hidden = layout.paneState[pane.id]?.hidden ?? true;
           const Icon = getPalettePaneIcon(pane.id, pane.icon ?? LayoutGrid);
           const soapGlyph = isSoapPaneId(pane.id)
@@ -248,7 +247,10 @@ export default function CockpitPalette({
                     "inline-flex h-7 items-center justify-center rounded transition-colors",
                     "w-7",
                     "focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
-                    !hidden && "bg-primary/15 text-primary hover:bg-primary/25",
+                    !hidden &&
+                      (isSoapPaneId(pane.id)
+                        ? SOAP_PANE_ON_CLASS[pane.id]
+                        : "bg-primary/15 text-primary hover:bg-primary/25"),
                     hidden &&
                       "bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground",
                     flashingPaneIds.has(pane.id) && DESTINATION_FLASH_CLASS,
@@ -274,6 +276,15 @@ export default function CockpitPalette({
             </Tooltip>
           );
         })}
+        {/* prescribe-pad: the `Rx pad | SOAP` switch follows the pane buttons
+            (owner, 13 Dec 2026). They differ in number by mode, so after them
+            it keeps its place: the describe bar takes up the difference. */}
+        {modeSwitch ? (
+          <>
+            <div className="mx-1 h-4 w-px shrink-0 bg-border/60" aria-hidden />
+            {modeSwitch}
+          </>
+        ) : null}
         <div className="mx-1 h-4 w-px shrink-0 bg-border/60" aria-hidden />
         {showLayoutSwitcher && layoutSwitcher ? (
           <>
@@ -426,6 +437,14 @@ export default function CockpitPalette({
             </DropdownMenu>
           </>
         ) : null}
+        <VisitHandoutsButton
+          className={cn(
+            "inline-flex h-7 items-center gap-1 rounded px-1.5 text-xs font-medium transition-colors",
+            "bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground",
+            "focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
+            "disabled:pointer-events-none disabled:opacity-40",
+          )}
+        />
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -499,7 +518,10 @@ export default function CockpitPalette({
           </TooltipContent>
         </Tooltip>
         <div className="mx-1 h-4 w-px shrink-0 bg-border/60" aria-hidden />
-        <ChartSenseOpenButton />
+        <ChartSenseOpenButton
+          paneOpen={axoAidPaneOpen}
+          onClosePane={() => handleToggle(AXOAID_PANE_ID)}
+        />
       </div>
 
       <AlertDialog open={saveOpen} onOpenChange={setSaveOpen}>

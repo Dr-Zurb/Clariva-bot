@@ -144,19 +144,21 @@ const TESTS: { line: string; test: string }[] = [
   { line: 'HBsAg', test: 'HBsAg' },
 ];
 
+/** The complaint keeps the doctor's own words; only the time leaves it. */
 const COMPLAINTS = [
   ['Fever 2 days', 'Fever'],
   ['Cough 1 week', 'Cough'],
   ['Sore throat 2 days', 'Sore throat'],
   ['Headache 3 days', 'Headache'],
   ['Body ache 2 days', 'Body ache'],
-  ['Bukhar 3 din', 'Fever'],
-  ['Khansi 4 din', 'Cough'],
-  ['gale mein dard 2 din', 'Sore throat'],
-  ['ulti 1 din', 'Vomiting'],
-  ['loose motion 2 days', 'Loose motions'],
-  ['pet dard 1 day', 'Abdominal pain'],
-  ['saans phoolna 1 day', 'Breathlessness'],
+  ['Bukhar 3 din', 'Bukhar'],
+  ['Khansi 4 din', 'Khansi'],
+  ['gale mein dard 2 din', 'gale mein dard'],
+  ['ulti 1 din', 'ulti'],
+  ['loose motion 2 days', 'loose motion'],
+  ['pet dard 1 day', 'pet dard'],
+  ['saans phoolna 1 day', 'saans phoolna'],
+  ['pain in left leg 2 days', 'pain in left leg'],
 ] as const;
 
 export const VISIT_EVAL_CASES: readonly VisitEvalCase[] = [

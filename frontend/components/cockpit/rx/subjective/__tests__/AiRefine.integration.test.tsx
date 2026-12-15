@@ -97,7 +97,7 @@ describe("AI refine (subj-14)", () => {
     ).toBeInTheDocument();
   });
 
-  it("refines a card and apply-all renames it to the first suggestion then adds extras", async () => {
+  it("apply all keeps the typed title, fills the first card and adds the others", async () => {
     vi.mocked(parseComplaintWithAI).mockResolvedValue(
       aiSuccess([
         { name: "Fever", patch: { duration: "3 days" }, associated: [] },
@@ -107,7 +107,7 @@ describe("AI refine (subj-14)", () => {
     );
 
     renderList(<ComplaintList />);
-    await addTypedComplaint("fever cough loose motions body ache");
+    await addTypedComplaint("fever then cough then loose motions");
 
     fireEvent.click(screen.getByRole("button", { name: /Refine complaint 1 with AI/i }));
 
@@ -117,7 +117,7 @@ describe("AI refine (subj-14)", () => {
     expect(parseComplaintWithAI).toHaveBeenCalledWith(
       "test-token",
       expect.objectContaining({
-        text: expect.stringMatching(/fever cough loose motions/i),
+        text: "Fever then cough then loose motions",
         tier: "escalation",
       }),
     );
@@ -128,19 +128,21 @@ describe("AI refine (subj-14)", () => {
       expect(screen.getAllByLabelText(/Drag complaint/i)).toHaveLength(3);
     });
     expect(
-      screen.queryByRole("button", {
-        name: /Fever cough loose motions body ache/i,
-      }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Fever — tap to edit/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Cough — tap to edit/i })).toBeInTheDocument();
+      screen
+        .getAllByRole("button", { name: /tap to edit/i })
+        .map((card) => card.getAttribute("aria-label")),
+    ).toEqual([
+      "Complaint 1: Cough — tap to edit",
+      "Complaint 2: Loose motions — tap to edit",
+      "Complaint 3: Fever then cough then loose motions — tap to edit",
+    ]);
     expect(
-      screen.getByRole("button", { name: /Loose motions — tap to edit/i }),
-    ).toBeInTheDocument();
+      screen.getAllByLabelText("Duration").map((box) => (box as HTMLInputElement).value),
+    ).toEqual(["", "", "3 Days"]);
     expect(screen.queryByText(/AI found 3 complaints/i)).not.toBeInTheDocument();
   });
 
-  it("Apply renames the typed card and fills fields", async () => {
+  it("Apply fills fields and keeps the typed title", async () => {
     vi.mocked(parseComplaintWithAI).mockResolvedValue(
       aiSuccess([
         { name: "Cough", patch: { duration: "2 days" }, associated: ["Nausea"] },
@@ -159,13 +161,10 @@ describe("AI refine (subj-14)", () => {
 
     await waitFor(() => {
       expect(
-        screen.getByRole("button", { name: /Complaint 1: Cough.*Nausea/i }),
+        screen.getByRole("button", { name: /Complaint 1: No fever but cough.*Nausea/i }),
       ).toBeInTheDocument();
     });
     expect(screen.getByLabelText("Duration")).toHaveValue("2 Days");
-    expect(
-      screen.queryByRole("button", { name: /No fever but cough/i }),
-    ).not.toBeInTheDocument();
     expect(screen.queryByText(/AI suggestion/i)).not.toBeInTheDocument();
   });
 
@@ -216,12 +215,17 @@ describe("complaint Enter does not auto-call AI", () => {
     expect(screen.queryByRole("button", { name: /Keep as typed/i })).not.toBeInTheDocument();
   });
 
-  it("commits a long multi-complaint line as one card", async () => {
+  it("splits a plain row of complaints by itself", async () => {
     renderList(<ComplaintList />);
-    await addTypedComplaint("fever cough loose motions body ache weakness");
-
+    const capture = getCaptureInput();
+    fireEvent.change(capture, {
+      target: { value: "fever cough loose motions body ache weakness" },
+    });
+    fireEvent.keyDown(capture, { key: "Enter" });
+    await waitFor(() => {
+      expect(screen.getAllByLabelText(/Drag complaint/i)).toHaveLength(5);
+    });
     expect(parseComplaintWithAI).not.toHaveBeenCalled();
-    expect(screen.getAllByLabelText(/Drag complaint/i)).toHaveLength(1);
     expect(screen.queryByText(/AI found/i)).not.toBeInTheDocument();
   });
 });

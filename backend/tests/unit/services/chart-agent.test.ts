@@ -189,18 +189,27 @@ describe('chart trace and post-check', () => {
     expect(mixed?.text).toContain("That's your call");
     expect(mixed && mixed.kind === 'changes' ? mixed.operations : []).toHaveLength(1);
 
-    const hindi = chartAgentSkill.checkReply(
-      {
-        text: 'Added fever for 3 days.',
-        turnType: 'document',
-        operations: JSON.stringify([
-          { op: 'add', section: 'complaints', source: 'doctor', value: { name: 'Fever', duration: '3 days' } },
-        ]),
-        undo: false,
-      },
-      { ...input, question: 'Bukhar 3 din' }
-    );
-    expect(hindi?.kind).toBe('changes');
+    const written = (question: string, name: string): unknown => {
+      const checked = chartAgentSkill.checkReply(
+        {
+          text: 'Added.',
+          turnType: 'document',
+          operations: JSON.stringify([
+            { op: 'add', section: 'complaints', source: 'doctor', value: { name, duration: '3 days' } },
+          ]),
+          undo: false,
+        },
+        { ...input, question }
+      );
+      expect(checked?.kind).toBe('changes');
+      return checked && checked.kind === 'changes' ? checked.operations?.[0] : null;
+    };
+    // A complaint is written the way the doctor said it, in their language.
+    expect(written('Bukhar 3 din', 'Bukhar')).toMatchObject({ value: { name: 'Bukhar', duration: '3 days' } });
+    expect(written('बुखार 3 दिन', 'बुखार')).toMatchObject({ value: { name: 'बुखार' } });
+    expect(written('pain in left leg 3 days', 'Left leg pain')).toMatchObject({
+      value: { name: 'pain in left leg', duration: '3 days' },
+    });
 
     const which = chartAgentSkill.checkReply(
       { text: "That's your call. I don't suggest diagnoses, tests, or treatment.", turnType: 'clinical question', operations: '[]', undo: false },

@@ -4,18 +4,16 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from "re
 import { BookmarkPlus, LayoutTemplate } from "lucide-react";
 import { useRxForm } from "@/components/cockpit/rx/RxFormContext";
 import TemplatePicker from "@/components/ehr/TemplatePicker";
-import { createRxTemplate } from "@/lib/api";
+import { useSaveRxTemplate } from "@/components/cockpit/rx/templates/useSaveRxTemplate";
+import { TemplateNoticeLine } from "@/components/cockpit/rx/templates/TemplateNoticeLine";
+import { showTemplateNotice, useAddFromTemplate } from "@/hooks/useAddFromTemplate";
 import {
-  buildSubjectiveTemplateApplyActions,
+  addSubjectiveTemplate,
   buildSubjectiveTemplateSavePayload,
   fullSubjectiveHasContent,
 } from "@/lib/cockpit/apply-subjective-template";
-import {
-  formatApplySummary,
-  pmhTemplateHasContent,
-  type ApplyPmhTemplateOptions,
-  type TemplateApplySummary,
-} from "@/lib/chart/use-pmh-template-apply";
+import { pmhTemplateHasContent } from "@/lib/chart/use-pmh-template-apply";
+import { joinTemplateAdds, type TemplateAdd } from "@/lib/cockpit/template-add";
 import type { DoctorRxTemplate, RxTemplatePmh } from "@/types/rx-template";
 import { Button } from "@/components/ui/button";
 import { IconTooltip, IconTooltipGroup } from "@/components/ui/icon-tooltip";
@@ -30,8 +28,8 @@ export interface PmhTemplateBridge {
   hasContent: () => boolean;
   applyFromTemplate: (
     template: DoctorRxTemplate,
-    opts?: ApplyPmhTemplateOptions,
-  ) => Promise<void>;
+    opts?: { quiet?: boolean },
+  ) => Promise<TemplateAdd>;
   /** Archive all chart conditions/meds and clear section notes (Clear all). */
   clearAll: () => Promise<void>;
 }
@@ -76,30 +74,32 @@ export function SubjectivePresetButton({
   disabled = false,
   pmhBridge = null,
 }: SubjectivePresetButtonProps) {
-  const { token, dispatch, state } = useRxForm();
+  const { appointmentId, token, state } = useRxForm();
+  const addFromTemplate = useAddFromTemplate();
+  const { saving, saveTemplate, sameNameDialog } = useSaveRxTemplate(token);
   const [open, setOpen] = useState(false);
   const [applying, setApplying] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [applyNotice, setApplyNotice] = useState<string | null>(null);
 
   const handleApply = async (template: DoctorRxTemplate) => {
     setApplying(true);
-    setApplyNotice(null);
     try {
-      // Ordering (subj-18): form-state dispatch first (sync), then PMH creates.
-      const actions = buildSubjectiveTemplateApplyActions(template, state.fields);
-      for (const action of actions) {
-        dispatch(action);
-      }
-
+      const parts = [
+        addFromTemplate(
+          "subjective_full",
+          template,
+          (fields) => addSubjectiveTemplate(template, fields),
+          { quiet: true },
+        ),
+      ];
       if (pmhBridge && pmhTemplateHasContent(template.pmh_json)) {
-        await pmhBridge.applyFromTemplate(template, {
-          onSummary: (summary: TemplateApplySummary) => {
-            const msg = formatApplySummary(summary, "PMH items");
-            if (msg) setApplyNotice(msg);
-          },
-        });
+        parts.push(await pmhBridge.applyFromTemplate(template, { quiet: true }));
       }
+      showTemplateNotice({
+        visitId: appointmentId,
+        scope: "subjective_full",
+        templateName: template.name,
+        result: joinTemplateAdds(parts),
+      });
     } finally {
       setApplying(false);
     }
@@ -114,24 +114,11 @@ export function SubjectivePresetButton({
       return;
     }
 
-    const name = window.prompt(
-      "Save current subjective as template — enter a short name:",
-      state.fields.complaints.find((c) => c.name.trim())?.name.trim() || "",
-    );
-    if (!name?.trim()) return;
-
-    setSaving(true);
-    try {
-      await createRxTemplate(token, {
-        name: name.trim(),
-        ...buildSubjectiveTemplateSavePayload(state.fields, pmhSnapshot),
-      });
-      setOpen(false);
-    } catch (err) {
-      window.alert(err instanceof Error ? err.message : "Failed to save template");
-    } finally {
-      setSaving(false);
-    }
+    await saveTemplate({
+      payload: buildSubjectiveTemplateSavePayload(state.fields, pmhSnapshot),
+      promptText: "Save current subjective as template — enter a short name:",
+      nameSeed: state.fields.complaints.find((c) => c.name.trim())?.name.trim() || "",
+    });
   };
 
   const busy = applying || saving;
@@ -171,11 +158,7 @@ export function SubjectivePresetButton({
         </span>
       </IconTooltipGroup>
 
-      {applyNotice ? (
-        <span className="text-xs text-muted-foreground" role="status">
-          {applyNotice}
-        </span>
-      ) : null}
+      <TemplateNoticeLine scope="subjective_full" inline />
 
       <TemplatePicker
         open={open}
@@ -184,6 +167,7 @@ export function SubjectivePresetButton({
         variant="subjective"
         onApply={handleApply}
       />
+      {sameNameDialog}
     </>
   );
 }

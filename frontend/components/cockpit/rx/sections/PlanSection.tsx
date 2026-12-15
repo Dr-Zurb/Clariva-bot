@@ -57,7 +57,11 @@ import {
 } from "@/components/cockpit/rx/prescribe/prescribe-page-bulk";
 import { SoapPaneChromePortal } from "@/components/patient-profile/v3/SoapPaneChrome";
 import { SoapTabCustomSectionsAddChrome } from "@/components/cockpit/rx/SoapTabCustomSectionsAddChrome";
-import { parseInvestigationsOrders } from "@/components/cockpit/rx/inputs/investigations-orders-format";
+import {
+  addInvestigationsTemplate,
+  INVESTIGATIONS_TEMPLATE_SCOPE,
+  investigationsOrdersCount,
+} from "@/lib/cockpit/apply-investigations-template";
 import MedicineRow from "@/components/consultation/MedicineRow";
 import AllergyClashBanner from "@/components/ehr/AllergyClashBanner";
 import InteractionChips from "@/components/ehr/InteractionChips";
@@ -74,6 +78,11 @@ import {
   trackCockpitV2RRxPolishShortcutUsed,
 } from "@/lib/patient-profile/telemetry";
 import { MedicineCaptureBar } from "@/components/cockpit/rx/inputs/MedicineCaptureBar";
+import { TemplateNoticeLine } from "@/components/cockpit/rx/templates/TemplateNoticeLine";
+import { useAddFromTemplate, type AddFromTemplateOptions } from "@/hooks/useAddFromTemplate";
+import { useTemplateSearch } from "@/hooks/useTemplateSearch";
+import { medicinesToAddFromTemplate } from "@/lib/cockpit/apply-medicines-template";
+import { joinTemplateAdds } from "@/lib/cockpit/template-add";
 import { ChartMedAiProposal } from "@/components/ehr/chart/ChartMedAiProposal";
 import { usePlanMedicineAiRefine } from "@/components/cockpit/rx/sections/use-plan-medicine-ai-refine";
 import { isMedicineRowComplete } from "@/lib/cockpit/medicine-row-state";
@@ -129,8 +138,7 @@ import {
   rxFormHasClearablePlanContent,
   planScopeHasContent,
   buildPlanTemplateSavePayload,
-  buildPlanTemplateApplyActions,
-  buildPlanFullMedicinesFromTemplate,
+  addPlanTemplate,
 } from "@/lib/cockpit/apply-plan-template";
 import {
   PLAN_SECTION_DRAG_MIME,
@@ -312,6 +320,7 @@ export function PlanSection({
   placedSectionIds,
 }: PlanSectionProps) {
   const { appointmentId, state, setField, dispatch } = useRxForm();
+  const addFromTemplate = useAddFromTemplate();
   const shell = usePrescriptionFormShell();
   const { fields } = state;
   const medicines = fields.medicines;
@@ -1037,15 +1046,13 @@ export function PlanSection({
   }, [dispatch, generateInstanceIds, setMedicineInstanceIds]);
 
   /**
-   * Batch commit from the capture bar (deterministic parse or AI).
+   * The list with a batch added (capture bar, AI or a template).
    * Mutates a local copy so multi-drug AI commits don't clobber the same
    * blank row. Newest named cards always land at the top (PMH / catalog parity).
    * Cards always start collapsed — expand on click (PMH ChartMedicationCard).
    */
-  const handleCaptureMedicines = useCallback(
+  const placeMedicinesOnTop = useCallback(
     (incoming: RxMedicine[]) => {
-      if (incoming.length === 0) return;
-
       let nextList = medicines.map((m) => ({ ...m }));
       let nextIds = [...medicineInstanceIds];
       const added: RxMedicine[] = [];
@@ -1068,18 +1075,20 @@ export function PlanSection({
 
       nextList = [...added, ...nextList];
       nextIds = [...addedIds, ...nextIds];
+      return { medicines: nextList, instanceIds: nextIds };
+    },
+    [generateInstanceIds, medicineInstanceIds, medicines]
+  );
 
-      dispatch({ type: "SET_MEDICINES", medicines: nextList });
-      setMedicineInstanceIds(nextIds);
+  const handleCaptureMedicines = useCallback(
+    (incoming: RxMedicine[]) => {
+      if (incoming.length === 0) return;
+      const next = placeMedicinesOnTop(incoming);
+      dispatch({ type: "SET_MEDICINES", medicines: next.medicines });
+      setMedicineInstanceIds(next.instanceIds);
       setActiveRowInstanceId(null);
     },
-    [
-      dispatch,
-      generateInstanceIds,
-      medicineInstanceIds,
-      medicines,
-      setMedicineInstanceIds,
-    ]
+    [dispatch, placeMedicinesOnTop, setMedicineInstanceIds]
   );
 
   const medAi = usePlanMedicineAiRefine({
@@ -1091,13 +1100,57 @@ export function PlanSection({
     onAddMedicines: handleCaptureMedicines,
   });
 
-  const handleMedicinesTemplateApplied = useCallback(
-    (nextMedicines: RxMedicine[]) => {
-      dispatch({ type: "SET_MEDICINES", medicines: nextMedicines });
-      setMedicineInstanceIds(generateInstanceIds(nextMedicines.length));
-      setActiveRowInstanceId(null);
+  /**
+   * Adds a medicines or whole-plan template (TPL-D1). The row ids move with the
+   * list here and back again on Undo.
+   */
+  const addTemplate = useCallback(
+    (
+      scope: "medicines" | "plan_full",
+      template: DoctorRxTemplate,
+      options?: Pick<AddFromTemplateOptions, "quiet">
+    ) => {
+      const incoming = medicinesToAddFromTemplate(template, medicines);
+      const next =
+        incoming.medicines.length > 0 ? placeMedicinesOnTop(incoming.medicines) : null;
+      const result = addFromTemplate(
+        scope,
+        template,
+        (current) =>
+          joinTemplateAdds([
+            {
+              actions: next ? [{ type: "SET_MEDICINES", medicines: next.medicines }] : [],
+              added: incoming.medicines.length,
+              skipped: incoming.skipped,
+            },
+            ...(scope === "plan_full"
+              ? [addPlanTemplate(scope, template, current)]
+              : []),
+          ]),
+        {
+          ...options,
+          onUndo: next ? () => setMedicineInstanceIds(medicineInstanceIds) : undefined,
+        }
+      );
+      if (next) {
+        setMedicineInstanceIds(next.instanceIds);
+        setActiveRowInstanceId(null);
+      }
+      return result;
     },
-    [dispatch, generateInstanceIds, setMedicineInstanceIds]
+    [
+      addFromTemplate,
+      medicineInstanceIds,
+      medicines,
+      placeMedicinesOnTop,
+      setMedicineInstanceIds,
+    ]
+  );
+  const addMedicinesTemplate = useCallback(
+    (template: DoctorRxTemplate) => {
+      addTemplate("medicines", template);
+    },
+    [addTemplate]
   );
 
   const shortcuts = useMemo(
@@ -1257,7 +1310,7 @@ export function PlanSection({
   );
 
   const investigationCount = useMemo(
-    () => parseInvestigationsOrders(fields.investigationsOrders).length,
+    () => investigationsOrdersCount(fields.investigationsOrders),
     [fields.investigationsOrders]
   );
 
@@ -1314,8 +1367,10 @@ export function PlanSection({
           token={token}
           disabled={disabled}
           onAddMedicines={handleCaptureMedicines}
+          onPickTemplate={addMedicinesTemplate}
         />
       ) : null}
+      <TemplateNoticeLine scope="medicines" />
       <div className="mt-2 space-y-2" onKeyDown={handleMedicineListKeyDown}>
         {medicines.map((med, i) => {
           const instanceId = medicineInstanceIds[i];
@@ -1387,7 +1442,13 @@ export function PlanSection({
               disabled={disabled}
               hideLabel
               token={token}
+              onPickTemplate={(template) =>
+                addFromTemplate(INVESTIGATIONS_TEMPLATE_SCOPE, template, (current) =>
+                  addInvestigationsTemplate(template, current)
+                )
+              }
             />
+            <TemplateNoticeLine scope={INVESTIGATIONS_TEMPLATE_SCOPE} />
           </>
         );
       case "medications":
@@ -1424,12 +1485,13 @@ export function PlanSection({
                 }}
               />
             ) : null}
-            <FollowUpPicker hideLabel hideHint />
+            <FollowUpPicker hideLabel hideHint disabled={disabled} />
             <FollowUpNotesField
               fields={fields}
               setField={setField}
               disabled={disabled}
             />
+            <TemplateNoticeLine scope="follow_up" />
           </>
         );
       case "advice":
@@ -1441,6 +1503,7 @@ export function PlanSection({
               setField={setField}
               disabled={disabled}
             />
+            <TemplateNoticeLine scope="advice" />
             <AdviceHandoutsStrip disabled={disabled} />
           </>
         );
@@ -1464,6 +1527,7 @@ export function PlanSection({
               setField={setField}
               disabled={disabled}
             />
+            <TemplateNoticeLine scope="clinical_notes" />
           </>
         );
     }
@@ -1503,7 +1567,7 @@ export function PlanSection({
           actions: (
             <MedicinesSectionActions
               disabled={disabled}
-              onMedicinesTemplateApplied={handleMedicinesTemplateApplied}
+              onApplyTemplate={addMedicinesTemplate}
               showPreviousRxTrigger={showPreviousRxTrigger}
               token={token}
             />
@@ -1757,15 +1821,11 @@ export function PlanSection({
               planScopeHasContent("plan_full", fields)
                 ? buildPlanTemplateSavePayload("plan_full", fields)
                 : null,
-            apply: (template: DoctorRxTemplate) => {
-              for (const action of buildPlanTemplateApplyActions("plan_full", template)) {
-                dispatch(action);
-              }
-              handleMedicinesTemplateApplied(buildPlanFullMedicinesFromTemplate(template));
-            },
+            apply: (template: DoctorRxTemplate) =>
+              addTemplate("plan_full", template, { quiet: true }),
           }
         : null,
-    [placedSectionIds, fields, dispatch, handleMedicinesTemplateApplied],
+    [placedSectionIds, fields, addTemplate],
   );
   useRegisterPrescribePageTemplatePart("plan", placedTemplateShare);
 
@@ -1812,7 +1872,7 @@ export function PlanSection({
             )}
           >
             <PlanTabIcon
-              className="h-4 w-4 shrink-0 text-muted-foreground"
+              className="h-4 w-4 shrink-0 text-soap-plan"
               aria-hidden
             />
             {heading}
@@ -1850,7 +1910,9 @@ export function PlanSection({
               />
               <PlanWholeTemplateButton
                 disabled={disabled}
-                onMedicinesApplied={handleMedicinesTemplateApplied}
+                onApplyTemplate={(template) => {
+                  addTemplate("plan_full", template);
+                }}
               />
               <ManagePlanSectionsMenu
                 disabled={disabled}
@@ -1927,12 +1989,12 @@ export function PlanSection({
 
 function MedicinesSectionActions({
   disabled,
-  onMedicinesTemplateApplied,
+  onApplyTemplate,
   showPreviousRxTrigger,
   token,
 }: {
   disabled: boolean;
-  onMedicinesTemplateApplied: (medicines: RxMedicine[]) => void;
+  onApplyTemplate: (template: DoctorRxTemplate) => void;
   showPreviousRxTrigger: boolean;
   token: string;
 }) {
@@ -1941,7 +2003,7 @@ function MedicinesSectionActions({
       {!disabled ? (
         <MedicinesSectionTemplateButton
           disabled={disabled}
-          onMedicinesApplied={onMedicinesTemplateApplied}
+          onApplyTemplate={onApplyTemplate}
         />
       ) : null}
       {showPreviousRxTrigger ? <PreviousRxPlanTrigger token={token} /> : null}
@@ -2037,6 +2099,12 @@ function ReferralField({
   setField: ReturnType<typeof useRxForm>["setField"];
   disabled: boolean;
 }) {
+  const [query, setQuery] = useState("");
+  const { suggestions, pickTemplateById } = useTemplateSearch(
+    "referral",
+    query,
+    (template, current) => addPlanTemplate("referral", template, current)
+  );
   const specialties = fields.referralSpecialties;
   const referralPreview = resolveReferralForOutput(
     referralPartsFromFields(fields)
@@ -2119,7 +2187,11 @@ function ReferralField({
               resolveCatalog={resolveReferralSpecialtyCatalog}
               customLabel={(text) => `Add "${text}"`}
               onCommit={handleSpecialtyCommit}
+              onQueryChange={setQuery}
+              extraOptions={suggestions}
+              onSelectExtra={pickTemplateById}
             />
+            <TemplateNoticeLine scope="referral" />
             {specialties.length > 0 ? (
               <ul
                 className="flex flex-col gap-1"

@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   CalendarDays,
   Clock,
   Home,
@@ -25,6 +26,12 @@ const cards = [
     label: "Letterhead & branding",
     description: "Clinic logo and prescription layout",
     icon: <Stamp className="h-6 w-6" aria-hidden />,
+  },
+  {
+    href: `${practiceSetupBase}/handouts`,
+    label: "My handouts",
+    description: "Guides for patients, opened from a QR code on the prescription",
+    icon: <BookOpen className="h-6 w-6" aria-hidden />,
   },
   {
     href: `${practiceSetupBase}/booking-rules`,

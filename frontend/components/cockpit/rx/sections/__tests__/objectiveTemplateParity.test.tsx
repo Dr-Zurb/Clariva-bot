@@ -38,7 +38,7 @@ vi.mock("@/components/cockpit/rx/objective/DeskVisitDocumentsStrip", () => ({
   DeskVisitDocumentsStrip: () => null,
 }));
 import {
-  buildObjectiveTemplateApplyActions,
+  addObjectiveTemplate,
   buildObjectiveTemplateSavePayload,
 } from "@/lib/cockpit/apply-objective-template";
 import type { DoctorRxTemplate, RxTemplateObjective } from "@/types/rx-template";
@@ -132,11 +132,11 @@ function makeTemplate(objective: RxTemplateObjective): DoctorRxTemplate {
 }
 
 function applyToEmpty(
-  scope: Parameters<typeof buildObjectiveTemplateApplyActions>[0],
+  scope: Parameters<typeof addObjectiveTemplate>[0],
   template: DoctorRxTemplate,
   start: RxFormFields = createEmptyRxFormFields(),
 ): RxFormFields {
-  const actions = buildObjectiveTemplateApplyActions(scope, template, start);
+  const { actions } = addObjectiveTemplate(scope, template, start);
   let state = baseState(start);
   for (const action of actions) {
     state = rxFormReducer(state, action);
@@ -169,12 +169,23 @@ function prescriptionFromPayload(payload: ReturnType<typeof buildRxPayload>): Pr
 // ---------------------------------------------------------------------------
 
 describe("obj-19 · §1 output byte-parity (templates/packs are content-only)", () => {
-  it("1.1 whole-objective apply derives identically to hand-entry", () => {
-    const hand = richObjectiveFields();
-    const template = saveFullTemplate(hand);
-    const applied = applyToEmpty("objective_full", template);
+  it("1.1 whole-objective apply equals hand-entry, without the old patient's vitals and results", () => {
+    const rich = richObjectiveFields();
+    const hand = createEmptyRxFormFields();
+    hand.examFindings = rich.examFindings;
+    hand.objectiveCustomSections = rich.objectiveCustomSections;
 
-    expect(buildRxPayload(applied)).toEqual(buildRxPayload(hand));
+    const saved = saveFullTemplate(rich);
+    expect(Object.keys(saved.objective_json ?? {}).filter((key) => key.startsWith("vitals"))).toEqual([]);
+    // A template saved before 13 Dec 2026 still holds them.
+    const older = makeTemplate({
+      ...saved.objective_json,
+      ...buildObjectiveTemplateSavePayload("vitals", rich).objective,
+    });
+    expect(older.objective_json?.vitalsBpSystolic).toBe(120);
+    for (const template of [saved, older]) {
+      expect(buildRxPayload(applyToEmpty("objective_full", template))).toEqual(buildRxPayload(hand));
+    }
   });
 
   it("1.1b a scoped (vitals) template apply equals hand-entered vitals", () => {
@@ -243,13 +254,9 @@ describe("obj-19 · §2 apply round-trip fixed point", () => {
   });
 
   it("2.1b apply → save → reload (remount) re-derives an identical payload", () => {
-    // Structured exam + vitals + test results survive a prescription reload verbatim.
+    // The structured exam survives a prescription reload verbatim.
     const hand = createEmptyRxFormFields();
-    hand.vitalsBpSystolic = 120;
-    hand.vitalsBpDiastolic = 80;
-    hand.vitalsHr = 72;
     hand.examFindings = [GENERAL_FINDING, CVS_FINDING];
-    hand.testResults = "Hb 12.5 g/dL";
 
     const applied = applyToEmpty("objective_full", saveFullTemplate(hand));
     const payload = buildRxPayload(applied);

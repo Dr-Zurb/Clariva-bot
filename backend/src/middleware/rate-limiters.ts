@@ -141,6 +141,42 @@ export const publicModeScheduleLimiter = rateLimit({
   skipSuccessfulRequests: false,
 });
 
+/**
+ * Public handout page, opened from the QR on a prescription.
+ * 120 req/min per IP. A waiting room or a mobile network shares one address.
+ */
+export const publicHandoutLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 120,
+  keyGenerator: (req: Request) => {
+    return ipKeyGenerator(req.ip || req.socket.remoteAddress || 'unknown', false);
+  },
+  handler: async (req: Request, res: Response) => {
+    await logSecurityEvent(
+      req.correlationId || 'unknown',
+      undefined,
+      'rate_limit_exceeded',
+      'medium',
+      req.ip,
+      'Public handout rate limit exceeded'
+    );
+    const error = new TooManyRequestsError('Too many requests, please try again in a minute.');
+    return res.status(429).json(
+      errorResponse(
+        {
+          code: 'TooManyRequestsError',
+          message: error.message,
+          statusCode: 429,
+        },
+        req
+      )
+    );
+  },
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: false,
+});
+
 export const publicSessionLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 100,

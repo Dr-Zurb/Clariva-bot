@@ -116,7 +116,32 @@ describe("ComplaintAutocomplete", () => {
     expect(onChange).toHaveBeenCalledWith("");
   });
 
-  it("calls onCommit with master row when Enter selects a highlighted match", async () => {
+  it("adds the typed words on Enter, even with a match in the list", async () => {
+    const onCommit = vi.fn();
+    render(
+      <ComplaintAutocomplete
+        inputId="complaint-capture"
+        value="he"
+        onChange={() => {}}
+        onCommit={onCommit}
+        token="test-token"
+      />,
+    );
+    const input = screen.getByRole("combobox");
+    fireEvent.focus(input);
+    await waitFor(() => {
+      expect(screen.getByText("Headache")).toBeInTheDocument();
+    });
+    expect(screen.getByRole("option")).toHaveAttribute("aria-selected", "false");
+    // Resting the mouse on a row is not a choice.
+    fireEvent.mouseEnter(screen.getByRole("option"));
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledWith({ source: "freeText", name: "he" });
+  });
+
+  it("uses a suggestion only when it was picked with the arrow keys", async () => {
     const onChange = vi.fn();
     const onCommit = vi.fn();
     render(
@@ -128,14 +153,20 @@ describe("ComplaintAutocomplete", () => {
         token="test-token"
       />,
     );
-
-    fireEvent.focus(screen.getByRole("combobox"));
-
+    const input = screen.getByRole("combobox");
+    fireEvent.focus(input);
     await waitFor(() => {
       expect(screen.getByText("Headache")).toBeInTheDocument();
     });
 
-    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+    // Down, then up again: back to the typed words.
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(screen.getByRole("option")).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    expect(screen.getByRole("option")).toHaveAttribute("aria-selected", "false");
+
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
     expect(onCommit).toHaveBeenCalledWith({
       source: "master",
       complaint: expect.objectContaining({ name: "Headache", category: "pain" }),
@@ -144,7 +175,93 @@ describe("ComplaintAutocomplete", () => {
     expect(onChange).toHaveBeenCalledWith("");
   });
 
-  it("resolves on Enter before debounced dropdown results arrive", async () => {
+  it("drops the highlight when the words change", async () => {
+    const props = {
+      inputId: "complaint-capture",
+      onChange: () => {},
+      onCommit: vi.fn(),
+      token: "test-token",
+    };
+    const { rerender } = render(<ComplaintAutocomplete {...props} value="he" />);
+    const input = screen.getByRole("combobox");
+    fireEvent.focus(input);
+    await waitFor(() => {
+      expect(screen.getByText("Headache")).toBeInTheDocument();
+    });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+
+    rerender(<ComplaintAutocomplete {...props} value="head" />);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(props.onCommit).toHaveBeenCalledWith({ source: "freeText", name: "head" });
+  });
+
+  it("leaves Enter to a Hindi keyboard that is still writing a word", () => {
+    const onCommit = vi.fn();
+    render(
+      <ComplaintAutocomplete
+        inputId="complaint-capture"
+        value="बुख"
+        onChange={() => {}}
+        onCommit={onCommit}
+        token="test-token"
+      />,
+    );
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter", isComposing: true });
+    expect(onCommit).not.toHaveBeenCalled();
+  });
+
+  it("looks up only the part it is told to", async () => {
+    const onCommit = vi.fn();
+    render(
+      <ComplaintAutocomplete
+        inputId="complaint-capture"
+        value="fever, he"
+        searchText="he"
+        onChange={() => {}}
+        onCommit={onCommit}
+        token="test-token"
+      />,
+    );
+    const input = screen.getByRole("combobox");
+    fireEvent.focus(input);
+    await waitFor(() => {
+      expect(screen.getByText("Headache")).toBeInTheDocument();
+    });
+    fireEvent.mouseDown(screen.getByText("Headache"));
+    expect(onCommit).toHaveBeenCalledWith(
+      expect.objectContaining({ source: "master", rawText: "he" }),
+    );
+  });
+
+  it("without onCommit, Enter and leaving the box only say the name is finished", async () => {
+    const onChange = vi.fn();
+    const onSelect = vi.fn();
+    const onFinish = vi.fn();
+    render(
+      <ComplaintAutocomplete
+        inputId="complaint-name"
+        value="he"
+        onChange={onChange}
+        onSelect={onSelect}
+        onFinish={onFinish}
+        token="test-token"
+      />,
+    );
+    const input = screen.getByRole("combobox");
+    fireEvent.focus(input);
+    await waitFor(() => {
+      expect(screen.getByText("Headache")).toBeInTheDocument();
+    });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onFinish).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    fireEvent.blur(input);
+    expect(onFinish).toHaveBeenCalledTimes(2);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("adds the typed words at once, without waiting for the search", () => {
     const onChange = vi.fn();
     const onCommit = vi.fn();
     render(
@@ -160,18 +277,14 @@ describe("ComplaintAutocomplete", () => {
 
     fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
 
-    await waitFor(() => {
-      expect(onCommit).toHaveBeenCalledWith({
-        source: "master",
-        complaint: expect.objectContaining({ name: "Shoulder pain", category: "pain" }),
-        rawText: "pain in shoulder",
-      });
+    expect(onCommit).toHaveBeenCalledWith({
+      source: "freeText",
+      name: "pain in shoulder",
     });
     expect(onChange).toHaveBeenCalledWith("");
-    expect(searchComplaints).toHaveBeenCalled();
   });
 
-  it("commits custom text on Shift+Enter even when matches exist", () => {
+  it("asks for one card on Shift+Enter", () => {
     const onChange = vi.fn();
     const onCommit = vi.fn();
     render(
@@ -191,12 +304,13 @@ describe("ComplaintAutocomplete", () => {
     expect(onCommit).toHaveBeenCalledWith({
       source: "freeText",
       name: "pain in shoulder",
+      oneCard: true,
     });
     expect(onChange).toHaveBeenCalledWith("");
     expect(searchComplaints).not.toHaveBeenCalled();
   });
 
-  it("commits the most-frequent extra option on Enter", async () => {
+  it("uses the usual version once it is picked", async () => {
     const onCommit = vi.fn();
     const onSelectExtra = vi.fn();
     render(
@@ -223,6 +337,7 @@ describe("ComplaintAutocomplete", () => {
       expect(screen.getByTestId("complaint-combo-option")).toBeInTheDocument();
     });
 
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowDown" });
     fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
     expect(onSelectExtra).toHaveBeenCalledWith("headache-moderate");
     expect(onCommit).not.toHaveBeenCalled();

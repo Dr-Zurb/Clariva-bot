@@ -13,6 +13,9 @@ import {
 } from "@/components/cockpit/rx/objective/TestResultTableRow";
 import { useRxForm } from "@/components/cockpit/rx/RxFormContext";
 import { RX_FIELD_LABEL_CLASS } from "@/components/cockpit/rx/sections/field-styles";
+import { TemplateNoticeLine } from "@/components/cockpit/rx/templates/TemplateNoticeLine";
+import { useTemplateSearch } from "@/hooks/useTemplateSearch";
+import { addObjectiveTemplate } from "@/lib/cockpit/apply-objective-template";
 import {
   CHART_COMPACT_INPUT_CLASS,
   chartOptionChipClass,
@@ -292,6 +295,19 @@ export function TestResultsList({
     [addAnalyte, addCustom, addPanel],
   );
 
+  const [query, setQuery] = useState("");
+  const { suggestions: templates, pickTemplate } = useTemplateSearch(
+    "test_results",
+    query,
+    (template, fields) =>
+      addObjectiveTemplate("test_results", template, fields, { resultDate: entryDate }),
+  );
+  const handleTemplatePick = (id: string) => {
+    const picked = templates.find((suggestion) => suggestion.id === id);
+    // Its tests go under the date in the Date box, as typed ones do.
+    if (picked && pickTemplate(picked.template).added > 0) setViewKey(entryDate);
+  };
+
   const addPocChip = useCallback(
     (entry: TestResultCatalogEntry) => {
       if (disabled) return;
@@ -328,6 +344,9 @@ export function TestResultsList({
                 resolveCatalog={resolveResultsAddCatalog}
                 customLabel={(text) => `Add “${text}”`}
                 onCommit={handleSearchCommit}
+                extraOptions={templates}
+                onSelectExtra={handleTemplatePick}
+                onQueryChange={setQuery}
                 focusRequest={searchFocus}
                 onFocusRequestHandled={() => setSearchFocus(false)}
               />
@@ -347,6 +366,7 @@ export function TestResultsList({
               />
             </div>
           </div>
+          <TemplateNoticeLine scope="test_results" />
           <ChartQuickAddChips
             groupLabel="Quick add"
             testId="test-results-poc-chips"

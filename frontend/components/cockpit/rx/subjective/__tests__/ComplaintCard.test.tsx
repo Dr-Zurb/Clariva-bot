@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -363,6 +364,228 @@ describe("ComplaintCard schema wiring", () => {
     expect(screen.getByText("Type")).toBeInTheDocument();
     expect(screen.getByText("Sputum")).toBeInTheDocument();
     expect(screen.queryByText("Site")).not.toBeInTheDocument();
+  });
+});
+
+/** A card that keeps its changes, like in the note. */
+function EditableCard({ initial, open = true }: { initial: Partial<Complaint>; open?: boolean }) {
+  const [value, setValue] = useState<Complaint>({ id: "c-1", name: "", ...initial });
+  return (
+    <ComplaintCard
+      index={0}
+      value={value}
+      onPatch={(_index, patch) => setValue((current) => ({ ...current, ...patch }))}
+      onRemove={vi.fn()}
+      isEditing={open}
+    />
+  );
+}
+
+const nameBox = () => screen.getByLabelText("Complaint name");
+const typeName = (name: string) => fireEvent.change(nameBox(), { target: { value: name } });
+const isPressed = (name: string) =>
+  screen.getByRole("button", { name }).getAttribute("aria-pressed") === "true";
+
+describe("ComplaintCard title", () => {
+  it("keeps the words while they are typed, spaces included", () => {
+    render(<EditableCard initial={{ name: "Pain" }} />);
+    typeName("pain ");
+    expect(nameBox()).toHaveValue("Pain ");
+    typeName("Pain in leg");
+    expect(nameBox()).toHaveValue("Pain in leg");
+    expect(screen.getByLabelText("Details for")).toHaveDisplayValue("Leg pain");
+  });
+
+  it("lets the side follow the title", () => {
+    render(<EditableCard initial={{ name: "Pain in leg" }} />);
+    typeName("Pain in left leg");
+    expect(isPressed("Left")).toBe(true);
+    typeName("Pain in right leg");
+    expect(isPressed("Right")).toBe(true);
+    expect(isPressed("Left")).toBe(false);
+  });
+
+  it("moves the days to Duration only after the name is finished", () => {
+    render(<EditableCard initial={{ name: "Headache" }} />);
+    typeName("Headache for 3 days");
+    expect(nameBox()).toHaveValue("Headache for 3 days");
+    expect(screen.getByLabelText("Duration")).toHaveValue("");
+    fireEvent.blur(nameBox());
+    expect(nameBox()).toHaveValue("Headache");
+    expect(screen.getByLabelText("Duration")).toHaveValue("3 Days");
+  });
+
+  it("says so when the title and the side box disagree, and changes neither", () => {
+    render(<EditableCard initial={{ name: "Pain in left knee", laterality: "Left" }} />);
+    expect(screen.queryByTestId("complaint-card-mismatch")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Right" }));
+    expect(screen.getByTestId("complaint-card-mismatch")).toHaveTextContent(
+      "Title says left, side box says right"
+    );
+    expect(nameBox()).toHaveValue("Pain in left knee");
+    expect(isPressed("Right")).toBe(true);
+  });
+
+  it("leaves an old note alone when it is opened", () => {
+    const onPatch = vi.fn();
+    render(
+      <ComplaintCard
+        index={0}
+        value={{ id: "old", name: "Severe left knee pain 3 days" }}
+        onPatch={onPatch}
+        onRemove={vi.fn()}
+        isEditing
+      />
+    );
+    expect(onPatch).not.toHaveBeenCalled();
+  });
+
+  it("does not repeat on the closed card what the title says", () => {
+    render(
+      <EditableCard
+        open={false}
+        initial={{
+          name: "Severe headache with nausea",
+          severity: "severe",
+          timing: "Night",
+          associatedComplaints: [
+            { id: "a-1", name: "Nausea" },
+            { id: "a-2", name: "Vomiting" },
+          ],
+        }}
+      />
+    );
+    expect(screen.getByTestId("complaint-card-detail-summary")).toHaveTextContent(/^Night$/i);
+    const row = screen.getByRole("button", { name: /tap to edit/i });
+    expect(row).toHaveAccessibleName("Complaint 1: Severe headache with nausea · Vomiting — tap to edit");
+  });
+});
+
+describe("ComplaintCard details for", () => {
+  it("shows what was understood and lets the doctor change it", () => {
+    render(<EditableCard initial={{ name: "Ghutne me dard" }} />);
+    const picker = screen.getByLabelText("Details for");
+    expect(picker).toHaveDisplayValue("Knee pain");
+
+    fireEvent.change(picker, { target: { value: "derm" } });
+    expect(picker).toHaveDisplayValue("Skin");
+    // The doctor's choice stays when the title is edited.
+    typeName("Ghutne me dard aur daane");
+    expect(picker).toHaveDisplayValue("Skin");
+
+    fireEvent.change(picker, { target: { value: "" } });
+    expect(picker).not.toHaveDisplayValue("Skin");
+    expect(nameBox()).toHaveValue("Ghutne me dard aur daane");
+  });
+});
+
+describe("ComplaintCard duration box", () => {
+  const box = () => screen.getByLabelText("Duration");
+  const typeDuration = (text: string) => {
+    fireEvent.focus(box());
+    fireEvent.change(box(), { target: { value: text } });
+  };
+
+  it.each([
+    ["3", "3 Days"],
+    ["2-3", "2-3 Days"],
+    ["1.5", "1.5 Days"],
+    ["10+", "10+ Days"],
+    ["3 w", "3 Weeks"],
+    ["3 din", "3 Days"],
+    ["since morning", "Since morning"],
+    ["since marriage", "since marriage"],
+  ])("keeps %s when the doctor leaves the box", (typed, shown) => {
+    render(<EditableCard open={false} initial={{ name: "Fever" }} />);
+    typeDuration(typed);
+    fireEvent.blur(box());
+    expect(box()).toHaveValue(shown);
+  });
+
+  it("offers the units for a number", () => {
+    render(<EditableCard open={false} initial={{ name: "Fever" }} />);
+    typeDuration("2-3");
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "2-3 Days",
+      "2-3 Weeks",
+      "2-3 Months",
+      "2-3 Years",
+      "2-3 Hours",
+    ]);
+    fireEvent.keyDown(box(), { key: "ArrowDown" });
+    fireEvent.blur(box());
+    expect(box()).toHaveValue("2-3 Weeks");
+  });
+
+  it("draws the list outside the card, which would cut it off", () => {
+    const { container } = render(<EditableCard open={false} initial={{ name: "Fever" }} />);
+    typeDuration("3");
+    const list = screen.getByRole("listbox");
+    expect(container).not.toContainElement(list);
+    expect(list).toHaveStyle({ position: "fixed" });
+    expect(list.style.top).not.toBe("");
+
+    fireEvent.mouseDown(screen.getByRole("option", { name: "3 Weeks" }));
+    expect(box()).toHaveValue("3 Weeks");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("leaves the box after a pick, so a second thought starts clean", () => {
+    render(<EditableCard open={false} initial={{ name: "Fever" }} />);
+    act(() => box().focus());
+    fireEvent.change(box(), { target: { value: "4" } });
+    fireEvent.mouseDown(screen.getByRole("option", { name: "4 Months" }));
+    expect(box()).toHaveValue("4 Months");
+    expect(box()).not.toHaveFocus();
+
+    act(() => box().focus());
+    expect(box()).toHaveValue("4");
+    fireEvent.change(box(), { target: { value: "5" } });
+    act(() => box().blur());
+    expect(box()).toHaveValue("5 Months");
+  });
+
+  it("opens the list upwards when there is no room below", () => {
+    render(<EditableCard open={false} initial={{ name: "Fever" }} />);
+    box().getBoundingClientRect = () =>
+      ({ left: 10, width: 104, top: window.innerHeight - 40, bottom: window.innerHeight - 12 }) as DOMRect;
+    typeDuration("3");
+    expect(screen.getByRole("listbox")).toHaveStyle({ bottom: "42px" });
+  });
+
+  it("keeps the unit when only the number is changed", () => {
+    render(<EditableCard open={false} initial={{ name: "Fever", duration: "2 weeks" }} />);
+    typeDuration("3");
+    fireEvent.blur(box());
+    expect(box()).toHaveValue("3 Weeks");
+  });
+
+  it("can be emptied, and Escape brings the old value back", () => {
+    render(<EditableCard open={false} initial={{ name: "Fever", duration: "2 weeks" }} />);
+    typeDuration("5");
+    fireEvent.keyDown(box(), { key: "Escape" });
+    fireEvent.blur(box());
+    expect(box()).toHaveValue("2 Weeks");
+    typeDuration("");
+    fireEvent.blur(box());
+    expect(box()).toHaveValue("");
+  });
+
+  it("saves nothing when the doctor only looks", () => {
+    const onPatch = vi.fn();
+    render(
+      <ComplaintCard
+        index={0}
+        value={{ id: "c-1", name: "Fever", duration: "2d" }}
+        onPatch={onPatch}
+        onRemove={vi.fn()}
+        isEditing={false}
+      />
+    );
+    fireEvent.focus(box());
+    fireEvent.blur(box());
+    expect(box()).toHaveValue("2 Days");
+    expect(onPatch).not.toHaveBeenCalled();
   });
 });
 

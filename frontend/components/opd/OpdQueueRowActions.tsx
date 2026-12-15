@@ -15,8 +15,11 @@
  */
 
 import { useCallback, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   BellRing,
+  CalendarClock,
+  CalendarX,
   ChevronsRight,
   LogIn,
   MoreHorizontal,
@@ -42,6 +45,10 @@ import {
   postDoctorRequeueQueueEntry,
   postDoctorMarkNoShow,
 } from "@/lib/api";
+import {
+  buildCockpitAppointmentPath,
+  type VisitAction,
+} from "@/lib/cockpit/back-target";
 import { cn } from "@/lib/utils";
 import type { DoctorQueueSessionRow } from "@/types/opd-doctor";
 import {
@@ -107,6 +114,7 @@ export function OpdQueueRowActions({
   overflowOpen,
   onOverflowOpenChange,
 }: OpdQueueRowActionsProps): JSX.Element {
+  const router = useRouter();
   const confirmFn = confirmProp ?? defaultConfirm;
   const [pending, setPending] = useState(false);
 
@@ -124,6 +132,9 @@ export function OpdQueueRowActions({
       entry.appointmentStatus === "confirmed") &&
     entry.queueStatus !== "completed";
   const showArrive = canMarkArrived(entry) && entry.queueStatus !== "completed";
+  // Once the patient has arrived, the server refuses a move or a cancel.
+  const canMoveOrCancel =
+    showArrive && entry.queueStatus !== "in_consultation";
 
   const hasAnyOverflowItem =
     canMarkCalled || canRequeue || canMarkNoShow || showArrive;
@@ -178,6 +189,24 @@ export function OpdQueueRowActions({
     },
     [token, entry.appointmentId, runMutation]
   );
+
+  // Opens the visit with that dialog. Unlike a row click, this marks the
+  // patient neither called nor arrived.
+  const openVisitAction = (e: React.MouseEvent, visitAction: VisitAction) => {
+    e.stopPropagation();
+    trackOpdQueueEvent({
+      event: "opd_queue.action",
+      action: visitAction === "reschedule" ? "reschedule_nav" : "cancel_nav",
+      statusOfTargetRow: entry.queueStatus,
+      outcome: "success",
+    });
+    router.push(
+      buildCockpitAppointmentPath(entry.appointmentId, "opd-today", {
+        opdDate: entry.sessionDate,
+        visitAction,
+      })
+    );
+  };
 
   const handleMarkCalled = useCallback(
     (e: React.MouseEvent) => {
@@ -270,7 +299,10 @@ export function OpdQueueRowActions({
                 Arrive
               </DropdownMenuItem>
             )}
-            {showArrive && (canMarkCalled || canRequeue || canMarkNoShow) ? (
+            {showArrive &&
+            (canMarkCalled ||
+              canRequeue ||
+              (canMarkNoShow && !canMoveOrCancel)) ? (
               <DropdownMenuSeparator />
             ) : null}
 
@@ -306,10 +338,28 @@ export function OpdQueueRowActions({
               </>
             )}
 
+            {canMoveOrCancel && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={(e) => openVisitAction(e, "reschedule")}
+                >
+                  <CalendarClock className="mr-2 h-4 w-4" />
+                  Reschedule
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={(e) => openVisitAction(e, "cancel")}>
+                  <CalendarX className="mr-2 h-4 w-4" />
+                  Cancel appointment
+                </DropdownMenuItem>
+              </>
+            )}
+
             {/* Mark no-show — destructive, always last */}
             {canMarkNoShow && (
               <>
-                {(canMarkCalled || canRequeue) && <DropdownMenuSeparator />}
+                {(canMarkCalled || canRequeue || canMoveOrCancel) && (
+                  <DropdownMenuSeparator />
+                )}
                 <DropdownMenuItem
                   aria-label="Mark patient as no-show"
                   onClick={(e) => void handleMarkNoShow(e)}

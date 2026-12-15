@@ -69,6 +69,7 @@ import {
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import {
+  isBookAgain,
   primaryCtaFor,
   type CockpitState,
 } from "@/lib/patient-profile/state";
@@ -79,6 +80,7 @@ import type {
 } from "@/types/appointment";
 import { resendConsultationLink } from "@/lib/api";
 import { formatLocalIsoDate } from "@/lib/dates";
+import { canDeskCancelVisit, canDeskMoveVisit } from "@/lib/desk/queue";
 import { formatDateTime, formatTime } from "@/lib/format-date";
 import {
   appendCockpitOriginFromSearchParams,
@@ -613,8 +615,9 @@ export default function CockpitHeader({
                 onClick={handlePrimaryClick}
                 className="gap-1.5"
               >
-                {/* terminal ⇒ primaryCtaFor is always non-null */}
-                {cta!.label}
+                {/* terminal ⇒ primaryCtaFor is always non-null. A closed visit
+                    cannot be moved, so the button books a new one. */}
+                {isBookAgain(appointment) ? "Book again" : cta!.label}
               </Button>
               <KebabMenu
                 appointment={appointment}
@@ -733,9 +736,13 @@ function KebabMenu({
   canMarkNoShow = false,
 }: KebabMenuProps) {
   const searchParams = useSearchParams();
-  const showCancel = state === "ready" || state === "lobby";
-  // Reschedule is always available except terminal (where it's the primary CTA)
-  const showReschedule = state !== "terminal";
+  // Same rule as the front desk: once the patient has arrived, the server
+  // refuses a cancel or a move, so do not offer them.
+  const showCancel =
+    (state === "ready" || state === "lobby") && canDeskCancelVisit(appointment);
+  // On a terminal visit this is the header button instead.
+  const showReschedule =
+    (state === "ready" || state === "lobby") && canDeskMoveVisit(appointment);
 
   return (
     <DropdownMenu>

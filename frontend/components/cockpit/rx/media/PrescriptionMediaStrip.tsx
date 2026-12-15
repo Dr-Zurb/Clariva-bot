@@ -5,9 +5,11 @@ import { FileText, ImagePlus, Loader2, X } from "lucide-react";
 import { useOptionalRxForm } from "@/components/cockpit/rx/RxFormContext";
 import { usePrescriptionFormShell } from "@/components/cockpit/rx/PrescriptionFormShellContext";
 import { RX_FIELD_LABEL_CLASS } from "@/components/cockpit/rx/sections/field-styles";
+import { useEnsurePrescription } from "@/components/cockpit/rx/useEnsurePrescription";
+import { AttachmentViewerDialog } from "@/components/cockpit/rx/media/AttachmentViewerDialog";
+import { useAttachmentFiles } from "@/components/cockpit/rx/media/useAttachmentFiles";
 import { createClient } from "@/lib/supabase/client";
 import {
-  createPrescription,
   deletePrescriptionAttachment,
   getPrescriptionDownloadUrl,
   getPrescriptionUploadUrl,
@@ -56,6 +58,8 @@ export interface PrescriptionMediaStripProps {
   allowAdd?: boolean;
   /** Extra controls next to the add button (e.g. Extract all). */
   headerActions?: ReactNode;
+  /** Shown above the files. The empty message is left out when this is set. */
+  topItems?: ReactNode;
   /** Optional footer under each thumbnail (e.g. per-file Extract). */
   renderItemFooter?: (att: PrescriptionAttachment) => ReactNode;
 }
@@ -122,6 +126,7 @@ export function PrescriptionMediaStrip({
   noShellMessage,
   allowAdd = true,
   headerActions,
+  topItems,
   renderItemFooter,
 }: PrescriptionMediaStripProps) {
   const rxForm = useOptionalRxForm();
@@ -129,14 +134,13 @@ export function PrescriptionMediaStrip({
 
   const [error, setError] = useState<string | null>(null);
   const [pendings, setPendings] = useState<PendingUpload[]>([]);
-  const [urlById, setUrlById] = useState<Record<string, string>>({});
+  const [thumbById, setThumbById] = useState<Record<string, string>>({});
+  const [openId, setOpenId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pendingsRef = useRef<PendingUpload[]>([]);
 
   const isCompact = variant === "compact";
   const token = rxForm?.token ?? "";
-  const appointmentId = rxForm?.appointmentId ?? "";
-  const patientId = rxForm?.patientId;
   const uploading = pendings.some((item) => item.status !== "failed");
 
   const mediaItems = useMemo(
@@ -160,54 +164,45 @@ export function PrescriptionMediaStrip({
     };
   }, []);
 
+  const requestLink = useCallback(
+    async (attachmentId: string) => {
+      const prescriptionId = shell?.prescriptionIdRef.current;
+      if (!prescriptionId) throw new Error("Prescription unavailable");
+      const res = await getPrescriptionDownloadUrl(token, prescriptionId, attachmentId);
+      return res.data.downloadUrl;
+    },
+    [shell?.prescriptionIdRef, token],
+  );
+  const { store, fetchAhead } = useAttachmentFiles(
+    requestLink,
+    mediaItems.some((att) => !isImageAttachment(att)),
+  );
+
+  // A photo is fetched whole for its thumbnail, so the popup already has it.
+  // For a PDF only the link is asked for; the file waits for a hover or a tap.
+  const signedIn = Boolean(rxForm && token);
   useEffect(() => {
-    if (!rxForm || !token) return;
-    const prescriptionId = shell?.prescriptionIdRef.current;
-    if (!prescriptionId) return;
+    if (!signedIn) return;
     let cancelled = false;
-    const missing = mediaItems.filter((att) => !urlById[att.id]);
-    if (missing.length === 0) return;
-    void (async () => {
-      const results = await Promise.all(
-        missing.map(async (att) => {
-          try {
-            const res = await getPrescriptionDownloadUrl(token, prescriptionId, att.id);
-            return { id: att.id, url: res.data.downloadUrl };
-          } catch {
-            return null;
-          }
-        }),
-      );
-      if (cancelled) return;
-      setUrlById((prev) => {
-        const next = { ...prev };
-        for (const item of results) {
-          if (item) next[item.id] = item.url;
-        }
-        return next;
-      });
-    })();
+    for (const att of mediaItems) {
+      if (!isImageAttachment(att)) {
+        if (!store.peek(att.id)) store.link(att.id).catch(() => undefined);
+        continue;
+      }
+      store
+        .load(att.id)
+        .then((url) => {
+          if (cancelled) return;
+          setThumbById((prev) => (prev[att.id] === url ? prev : { ...prev, [att.id]: url }));
+        })
+        .catch(() => undefined);
+    }
     return () => {
       cancelled = true;
     };
-  }, [mediaItems, rxForm, shell?.prescriptionIdRef, token, urlById]);
+  }, [mediaItems, signedIn, store]);
 
-  const ensurePrescription = useCallback(async (): Promise<string> => {
-    if (!rxForm) throw new Error("RxForm unavailable");
-    const existingId = shell?.prescriptionIdRef.current;
-    if (existingId) return existingId;
-    const res = await createPrescription(token, {
-      appointmentId,
-      patientId: patientId ?? undefined,
-      type: shell?.entryMode ?? "structured",
-    });
-    const id = res.data.prescription.id;
-    if (shell) {
-      shell.prescriptionIdRef.current = id;
-      shell.setPrescription(res.data.prescription);
-    }
-    return id;
-  }, [appointmentId, patientId, rxForm, shell, token]);
+  const ensurePrescription = useEnsurePrescription();
 
   const patchPending = useCallback((id: string, patch: Partial<PendingUpload>) => {
     setPendings((prev) =>
@@ -257,6 +252,7 @@ export function PrescriptionMediaStrip({
           filePath: path,
           fileType: contentType,
         });
+        await store.put(regRes.data.attachment.id, pending.file).catch(() => undefined);
         shell?.setAttachments((prev) => [...prev, regRes.data.attachment]);
         dropPending(pending.id);
       } catch {
@@ -267,7 +263,7 @@ export function PrescriptionMediaStrip({
         window.clearInterval(tick);
       }
     },
-    [category, complaintId, dropPending, patchPending, shell, token],
+    [category, complaintId, dropPending, patchPending, shell, store, token],
   );
 
   const handleFileSelect = useCallback(
@@ -329,19 +325,16 @@ export function PrescriptionMediaStrip({
     ],
   );
 
-  const handleOpen = useCallback(
-    async (att: PrescriptionAttachment) => {
-      const prescriptionId = shell?.prescriptionIdRef.current;
-      if (!prescriptionId) return;
-      try {
-        const res = await getPrescriptionDownloadUrl(token, prescriptionId, att.id);
-        window.open(res.data.downloadUrl, "_blank", "noopener,noreferrer");
-      } catch {
-        setError("Could not open file. Please try again.");
-      }
-    },
-    [shell?.prescriptionIdRef, token],
+  const viewerFiles = useMemo(
+    () =>
+      mediaItems.map((att) => ({
+        id: att.id,
+        name: attachmentFilename(att),
+        fileType: att.file_type,
+      })),
+    [mediaItems],
   );
+
 
   const handleRemove = useCallback(
     async (att: PrescriptionAttachment) => {
@@ -353,11 +346,12 @@ export function PrescriptionMediaStrip({
         restoreAt = prev.findIndex((item) => item.id === att.id);
         return prev.filter((item) => item.id !== att.id);
       });
-      setUrlById((prev) => {
+      setThumbById((prev) => {
         const next = { ...prev };
         delete next[att.id];
         return next;
       });
+      store.drop(att.id);
       try {
         await deletePrescriptionAttachment(token, prescriptionId, att.id);
       } catch {
@@ -371,7 +365,7 @@ export function PrescriptionMediaStrip({
         setError("Could not remove file. Please try again.");
       }
     },
-    [disabled, shell, token],
+    [disabled, shell, store, token],
   );
 
   if (!rxForm) {
@@ -392,7 +386,7 @@ export function PrescriptionMediaStrip({
   }
 
   const showList = mediaItems.length > 0 || pendings.length > 0;
-  const showEmpty = !showList && !isCompact;
+  const showEmpty = !showList && !isCompact && !topItems;
 
   return (
     <div className={isCompact ? "space-y-1" : "space-y-2"} data-testid={stripTestId}>
@@ -434,6 +428,8 @@ export function PrescriptionMediaStrip({
         <p className="text-xs text-muted-foreground">{helpText}</p>
       ) : null}
 
+      {topItems}
+
       {showEmpty ? (
         <p
           className="rounded-md border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground"
@@ -444,7 +440,7 @@ export function PrescriptionMediaStrip({
       ) : showList ? (
         <ul className="flex flex-wrap gap-1.5" aria-label={listAriaLabel}>
           {mediaItems.map((att, itemIndex) => {
-            const url = urlById[att.id];
+            const url = thumbById[att.id];
             const isImage = isImageAttachment(att);
             const name = attachmentFilename(att);
             const itemLabel = `Attachment ${itemIndex + 1}`;
@@ -460,13 +456,14 @@ export function PrescriptionMediaStrip({
                 <div className={`relative flex ${thumbClass} flex-col items-center justify-center`}>
                   <button
                     type="button"
-                    onClick={() => void handleOpen(att)}
+                    onClick={() => setOpenId(att.id)}
+                    {...fetchAhead(att.id)}
                     className="flex h-full w-full flex-col items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     title={name}
                     aria-label={`Open ${itemLabel}`}
                   >
                     {isImage && url ? (
-                      // eslint-disable-next-line @next/next/no-img-element -- signed, short-lived URL
+                      // eslint-disable-next-line @next/next/no-img-element -- in-memory file
                       <img src={url} alt={itemLabel} className="h-full w-full object-cover" />
                     ) : (
                       <span className="flex flex-col items-center gap-0.5 px-0.5 text-center">
@@ -545,6 +542,13 @@ export function PrescriptionMediaStrip({
           {error}
         </p>
       ) : null}
+
+      <AttachmentViewerDialog
+        files={viewerFiles}
+        openId={openId}
+        onOpenIdChange={setOpenId}
+        store={store}
+      />
     </div>
   );
 }

@@ -17,6 +17,7 @@ import {
   type PrescribePagePartTemplate,
 } from "@/components/cockpit/rx/prescribe/prescribe-page-bulk";
 import type { PlacementTab } from "@/components/cockpit/rx/placement/SectionPlacement";
+import { NOTHING_TO_ADD } from "@/lib/cockpit/template-add";
 import type { DoctorRxTemplate } from "@/types/rx-template";
 
 function part(hasClearable: boolean, bullets: readonly string[]): PrescribePagePartActions {
@@ -169,8 +170,8 @@ describe("Rx pad whole-visit template", () => {
   });
 
   it("applies only the parts the template carries", async () => {
-    const subjective = { savePayload: () => null, apply: vi.fn() };
-    const plan = { savePayload: () => null, apply: vi.fn() };
+    const subjective = { savePayload: () => null, apply: vi.fn(() => NOTHING_TO_ADD) };
+    const plan = { savePayload: () => null, apply: vi.fn(() => NOTHING_TO_ADD) };
     const bulk = mount({}, { subjective, plan });
     await act(async () => {
       await bulk.current.applyVisitTemplate(

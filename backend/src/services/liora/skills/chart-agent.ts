@@ -14,6 +14,8 @@ import {
   operationFreeText,
   visitReplyContext,
 } from '../../chart-ai/clinical-reply-check';
+import { inDoctorsWords } from '../../chart-ai/doctor-words';
+import type { ChartEditOperation } from '../../chart-ai/edit-operations';
 import { clinicalCue, finalQuestionType } from '../../chart-ai/question-router';
 import { fillSaidItem, traceChartOperations } from '../../chart-ai/trace-edits';
 import { currentNameCatalogs } from '../../chart-ai/name-catalog';
@@ -82,6 +84,13 @@ function visitLocked(bundle: string): boolean {
   return /^Writable:\s*no\b/im.test(bundle);
 }
 
+/** A new complaint is written the way the doctor said it. */
+function withDoctorsWords(operation: ChartEditOperation, question: string): ChartEditOperation {
+  if (operation.section !== 'complaints' || operation.op !== 'add') return operation;
+  const value = operation.value as { name: string };
+  return { ...operation, value: { ...value, name: inDoctorsWords(value.name, question) } };
+}
+
 export function checkChartReply(raw: unknown, input?: LioraTurnInput): LioraReply | null {
   if (!raw || typeof raw !== 'object') return null;
   const row = raw as { kind?: unknown; text?: unknown; operations?: unknown; undo?: unknown };
@@ -96,7 +105,8 @@ export function checkChartReply(raw: unknown, input?: LioraTurnInput): LioraRepl
   const screened = original.trim() ? checkReplyDocument(original, context) : null;
   const traced = visitLocked(context.bundle) ? [] : traceChartOperations(operationList(row.operations), context.source);
   let reason = screened?.reason ?? null;
-  let operations = traced.filter((operation) => {
+  const said = traced.map((operation) => withDoctorsWords(operation, input?.question ?? ''));
+  let operations = said.filter((operation) => {
     const trip = operationFreeText(operation)
       .map((text) =>
         operation.section === 'complaints' ? (adviceHit(text) ? 'advice' : null) : freeTextTrip(text, context.source)
@@ -164,7 +174,7 @@ export const chartAgentSkill: LioraSkill = {
     'Never name the patient or use a mask label.',
     'Write the generic they named. PCM, Crocin, Dolo, and Calpol are Paracetamol. Azithro is Azithromycin. Pan and Pantocid are Pantoprazole. Omez is Omeprazole. Rantac is Ranitidine. Ondem is Ondansetron. Domstal is Domperidone. Meftal is Mefenamic acid. Combiflam is Ibuprofen. Zerodol is Aceclofenac. Telma is Telmisartan. Rosuvas is Rosuvastatin. Glycomet is Metformin. Thyronorm is Levothyroxine. Shelcal is Calcium. Orofer is Iron. Limcee is Vitamin C. Supradyn is Multivitamin. Deriphyllin is Etofylline. Asthalin is Salbutamol.',
     'SOS means PRN. BD means BID. TDS means TID. HS means QHS. OD stays OD. STAT stays STAT.',
-    'Hindi complaints are written in English. Bukhar is Fever. Khansi is Cough. Gale mein dard is Sore throat. Ulti is Vomiting. Loose motion is Loose motions. Pet dard is Abdominal pain. Saans phoolna is Breathlessness. Din means days.',
+    'A complaint keeps the doctor\'s own words and language. Never translate, reword, or re-order it: bukhar stays bukhar, and pain in left leg stays pain in left leg. Only the time leaves its name and goes in duration, in English. Din means days. "Bukhar 3 din" is name Bukhar, duration 3 days.',
     'If the visit is locked, talk and propose no changes.',
     'operations is a JSON array encoded as a string. A dictated complaint, medicine, test, vital, advice, follow-up, referral, or note goes in operations, not only in the words. Use [] only when nothing changes. Complaints, medicines, tests, and diagnoses use add. Vitals, advice, follow-up, referral, and notes use change. undo is true only when they asked to undo.',
   ].join(' '),

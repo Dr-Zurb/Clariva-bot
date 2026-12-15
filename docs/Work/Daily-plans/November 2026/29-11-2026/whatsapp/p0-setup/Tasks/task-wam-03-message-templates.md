@@ -96,6 +96,31 @@ On 2 Dec 2026 the Graph API listed all 13 utility templates as APPROVED. The row
 
 Button host for every URL is `https://axolem.com/{{1}}`. The variable is the path and query, for example `my-visit?token=demo`. Owner set the brand to Axolem on 29 Nov 2026. `https://axolem.com/my-visit` already answers. Local `APP_BASE_URL` is the Tailscale dev host and must not be saved into a template. The number's verified name on 29 Nov 2026 was `kivshop`. The owner says the chat header change was done on 30 Nov 2026.
 
+
+**14 Dec 2026 — the approved templates do not match the app.** Read from Meta's API on the Axolem account. Nothing was sent or changed there.
+
+| Problem | Effect | Fix |
+|---|---|---|
+| The button address on every visit template is `https://axolem.com/{{1}}` typed as text, with the real variable added after it | Every visit button opens a 404 page | In Meta: edit `visit_booked`, `visit_reminder`, `visit_checkin`, `visit_starting` so the address is `https://axolem.com/` plus the variable. Meta reviews them again |
+| The Hindi versions have their own names, such as `visit_booked_hindi`. `visit_booked_hindi` is filed under English | The app asks for `visit_booked` in Hindi, so Meta rejects it | In Meta: add Hindi as a language of `visit_booked`, `visit_reminder`, `visit_checkin`, `visit_starting` and `rx_ready_pdf`. The `_hindi` ones are then unused |
+| `visit_starting` takes one value. The app sent two | Meta rejects it | Fixed in code (`backend/src/utils/whatsapp-templates.ts`) |
+| There are no Punjabi templates | Punjabi patients got no WhatsApp | Fixed in code: they get English until Punjabi is approved |
+| `rx_ready_link` does not exist, and link mode is the default | Prescriptions fail on WhatsApp | At go-live set `WHATSAPP_RX_MODE=pdf` and the counsel flag on Render. `rx_ready_pdf` in English is approved and has no button, so it can be tested now |
+
+**Fixed in Meta the same day, with the owner's yes.** Through Meta's API, read back afterwards:
+
+| Template | Language | Change | Status on 14 Dec 2026 |
+|---|---|---|---|
+| `visit_booked`, `visit_reminder`, `visit_checkin`, `visit_starting` | en | Button address corrected. Wording unchanged | In review |
+| `visit_booked`, `visit_reminder`, `visit_checkin`, `visit_starting` | hi | Added, with the approved Hindi wording and the STOP line | In review |
+| `rx_ready_pdf` | hi | Not added. Meta's sample-file upload timed out. The app uses the approved `rx_ready_pdf_hindi` instead | Approved |
+
+The old `_hindi` visit templates are unused and were left in place. 
+
+**Phone test, 14 Dec 2026, 12:49 pm:** one made-up `rx_ready_pdf` (English) was sent to the owner's phone through Meta's API, outside the app. It arrived within the minute with the PDF attached, although Meta's first answer was `held_for_quality_assessment`. The app's own route, a signed link to the stored PDF, is still untested. So are the visit templates.
+
+`visit_booked_prep` has the same button fault. The app does not send it, so it is left alone. Three Hindi templates have no STOP line. Add it when they are recreated.
+
 ---
 
 ## 🔗 Related Tasks

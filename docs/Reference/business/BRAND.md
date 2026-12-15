@@ -57,6 +57,24 @@ All values are defined as CSS variables in `frontend/app/globals.css`. The Tailw
 
 **Dark mode:** The `.dark` block in `globals.css` is the dim palette. The profile menu switches light and dim, and the choice is kept in this browser under `clariva.theme`. Do not add per-component dark overrides — the `.dark` class owns the palette.
 
+On the visit screen, dark mode gives every typing box and dropdown the page background (a base rule in `globals.css`), because a browser otherwise paints them white under near-white text. A box on an always-light card sets `bg-white` and a dark text colour itself.
+
+## Section colour rule
+
+One quiet colour for each part of a visit, so a doctor finds a section before reading its title (owner, 13 Dec 2026).
+
+| Token | Part | Light | Dark |
+|---|---|---|---|
+| `--soap-subjective` | Subjective, blue | `215 75% 41%` | `213 80% 70%` |
+| `--soap-objective` | Objective, teal | `180 80% 23%` | `176 50% 55%` |
+| `--soap-assessment` | Assessment, pink | `325 65% 41%` | `325 70% 74%` |
+| `--soap-plan` | Plan, orange-brown | `20 75% 35%` | `22 70% 67%` |
+
+- Used on the section icon and its tile, the left edge, the "has data" dots, the tab icon and the S · O · A · P buttons. The Rx pad and the SOAP tabs share them.
+- Never on titles, writing areas, or as a card or page background.
+- One colour per part, not per section. Do not add a fifth.
+- Colour is never the only marker: the icon, letter and title stay.
+
 ## AI colour rule
 
 Violet means AI, and only AI.
@@ -178,7 +196,7 @@ Live files are in `frontend/public/brand/axolem/`. The source package is `Axolem
 
 | Date | Change | By |
 |---|---|---|
-| 2026-12-13 | Product name on this doc is Axolem. Patient messages and the sender name changed from Halo Aid. | Owner |
+| 2026-12-13 | Product name on this doc is Axolem. Patient messages, the sender name and PDFs changed from Halo Aid. | Owner |
 | 2026-11-29 | Primary recorded as royal blue. Accent is the hover slate. AI violet added. Marketing gradient is cyan → blue → violet, with navy `#0B1020`. Assets point at Axial Center. | Agent (AXT-01) |
 | 2026-09-12 | Clinic opener is records / visits / Rx, not receptionist. | Agent (clinics pitch) |
 | 2026-09-12 | `/clinics` noted as the second public pitch. `/` stays creator-first. | Agent (clinic-path P1) |

@@ -458,7 +458,7 @@ payout_schedule         TEXT NULL  -- per_appointment | daily | weekly | monthly
 payout_minor            BIGINT NULL  -- (025)
 razorpay_linked_account_id TEXT NULL  -- (025)
 opd_mode                TEXT NOT NULL DEFAULT 'slot'  -- CHECK (slot | queue); migration 028
-opd_policies            JSONB NULL   -- optional keys (OPD-08): `slot_join_grace_minutes` (int; patient join window after scheduled start, slot mode); `reschedule_payment_policy` (`forfeit` | `transfer_entitlement`); `queue_reinsert_default` (`end_of_queue` | `after_current`); `medicine_combo_resets` (map habit-signature → ISO; count reset, no PHI); `complaint_combo_resets` (map habit-signature → ISO; count reset, no PHI); `medicine_pack_dismissals` (map pack-signature → ISO); `medicine_pack_suggestion_seen` (string[] of pack signatures); plus earlier queue caps
+opd_policies            JSONB NULL   -- optional keys (OPD-08): `slot_join_grace_minutes` (int; patient join window after scheduled start, slot mode); `reschedule_payment_policy` (`forfeit` | `transfer_entitlement`); `queue_reinsert_default` (`end_of_queue` | `after_current`); `medicine_combo_resets` (map habit-signature → ISO; count reset, no PHI); `complaint_combo_resets` (map habit-signature → ISO; count reset, no PHI); `investigation_habit_resets` (map test key such as `panel:cbc` → ISO; count reset, no PHI); `medicine_pack_dismissals` (map pack-signature → ISO); `medicine_pack_suggestion_seen` (string[] of pack signatures); plus earlier queue caps
 instagram_receptionist_paused BOOLEAN NOT NULL DEFAULT false  -- migration 033; pause DM + comment automation
 instagram_receptionist_pause_message TEXT NULL  -- optional custom patient DM when paused (RBH-09)
 logo_path               TEXT NULL  -- clinic-branding-v1 / 211; Storage key in bucket `clinic-branding`, never a URL
@@ -472,6 +472,7 @@ preprint_margin_bottom_mm INTEGER NOT NULL DEFAULT 30  -- 211
 visit_writing_mode      TEXT NOT NULL DEFAULT 'soap'  -- migration 297 (prescribe-pad); CHECK (soap | prescribe); UI-only; a doctor with no row reads soap unless PRESCRIBE_DEFAULT_FOR_ACCOUNTS_FROM is set and the account is newer (pad-14)
 prescribe_section_order JSONB NOT NULL DEFAULT '[]'  -- 297; array of tab-qualified section names ("plan:medications", "subjective:custom_block:<uuid>"); empty = canonical Prescribe page; independent of the SOAP tab orders
 prescribe_section_hidden JSONB NOT NULL DEFAULT '[]'  -- 297; delta array of tab-qualified section names hidden on the Prescribe page
+exam_cards              JSONB NOT NULL DEFAULT '[]'  -- 305; array of exam card ids in the doctor's order ("skin", "general"); empty = starting cards for the speciality; UI-only; CHECK is an array
 created_at              TIMESTAMPTZ NOT NULL DEFAULT now()
 updated_at              TIMESTAMPTZ NOT NULL DEFAULT now()
 ```
@@ -554,8 +555,8 @@ appointment_id          UUID NOT NULL REFERENCES appointments(id) ON DELETE CASC
 patient_id              UUID NULL REFERENCES patients(id) ON DELETE SET NULL  -- Denormalized for list-by-patient
 doctor_id               UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE
 type                    TEXT NOT NULL CHECK (type IN ('structured', 'photo', 'both'))
-cc                      TEXT NULL   -- Chief complaint (SOAP Subjective)
-hopi                    TEXT NULL   -- History of present illness
+cc                      TEXT NULL   -- Chief complaint (SOAP Subjective); built from `complaints`, title and duration
+hopi                    TEXT NULL   -- History of present illness; what the complaint cards add, then the doctor's note
 provisional_diagnosis   TEXT NULL   -- SOAP Assessment
 investigations          TEXT NULL   -- Plan: labs, imaging ordered
 follow_up               TEXT NULL   -- Plan: when to return
@@ -652,6 +653,28 @@ uploaded_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 
 ---
 
+### Handout library (migrations 302 to 304)
+
+A doctor's own patient guides, and the QR page that shows them. Columns and checks are in `302_doctor_handouts.sql` and `303_doctor_handout_folders.sql`.
+
+| Table | Holds |
+|---|---|
+| `doctor_handout_folders` | A folder. `parent_id` is the folder it is in, or null at the top level. Two folders in use in the same place cannot share a name. `removed_at` puts it in the trash, and everything in it gets the same time. |
+| `doctor_handouts` | One guide: title, `folder_id`, how often it was given. `removed_at` hides it from new visits. `withdrawn_at` also hides it from patients, and is set only on a removed guide. |
+| `doctor_handout_versions` | Every file or link a guide has had. The highest `version` is the current one. Rows are never changed. |
+| `prescription_handouts` | A guide given at a visit. `version_id` is what the doctor gave that day. |
+| `handout_share_links` | The 16-character code in the QR, one per prescription, with `expires_at`. |
+
+**Files:** private bucket `doctor-handouts`, at `{doctor_id}/{uuid}.{ext}`. PDF, JPEG, PNG or WebP up to 10 MB, and since 304 MP4 or MOV up to 50 MB. The bucket has one limit, 100 MB, so the server checks both. The Supabase project itself refuses any file over 50 MB. A video also gets a smaller copy at `{doctor_id}/{uuid}.play.mp4`, which no table mentions.
+
+**RLS:** a doctor can read their own rows in every table but the last. `handout_share_links` has no policy. The service role does all writes.
+
+**Not here:** a file added for one patient stays in `prescription_attachments` under `advice/`. It is never on the QR page.
+
+**Do not log:** the code, the title, the link, or the file path.
+
+---
+
 ### `visit_documents` (migrations 233, 236)
 
 **Purpose:** Appointment-scoped clinical documents captured at the front desk (lab reports, old prescriptions, imaging). Parent row holds the label; pages are separate files.
@@ -709,7 +732,7 @@ UNIQUE (document_id, page_index)
 id              UUID PRIMARY KEY
 doctor_id       UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE
 appointment_id  UUID NOT NULL REFERENCES appointments(id) ON DELETE CASCADE
-order_id        TEXT NOT NULL  -- investigations_orders_json[].id; not a FK
+order_id        TEXT NOT NULL  -- investigations_orders_json[].id, or members[].id for a test in a package; not a FK
 status          TEXT NOT NULL  -- uploaded | not_done
 reason_code     TEXT NULL      -- sample_not_collected | patient_refused | sample_rejected | machine_down | done_outside | other
 reason_note     TEXT NULL      -- required when reason_code = other; max 200

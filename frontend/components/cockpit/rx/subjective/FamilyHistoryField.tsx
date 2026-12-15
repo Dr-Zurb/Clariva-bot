@@ -10,6 +10,11 @@ import { useDepthToneSurface } from "@/components/ui/sticky-stack";
 import { SectionReorderLeadingAction } from "@/components/cockpit/rx/subjective/SortableSectionShell";
 import { LastVisitFamilyHistoryStrip } from "@/components/cockpit/rx/last-visit/LastVisitParchiStrips";
 import { RemoveIconButton } from "@/components/cockpit/rx/subjective/RemoveIconButton";
+import { TemplateNoticeLine } from "@/components/cockpit/rx/templates/TemplateNoticeLine";
+import { TemplateOptionRow } from "@/components/cockpit/rx/templates/TemplateOptionRow";
+import { useTemplateSearch } from "@/hooks/useTemplateSearch";
+import { addScopedTemplate } from "@/lib/cockpit/apply-subjective-template";
+import type { SectionTemplateSuggestion } from "@/lib/cockpit/section-template-suggestions";
 import {
   addFamilyHistoryCatalogCondition,
   addFamilyHistoryOtherCondition,
@@ -77,13 +82,13 @@ const CHIP_CLASS =
   "min-h-9 rounded-full border px-3 text-xs transition-colors disabled:opacity-50";
 const ADD_CHIP_CLASS =
   "min-h-9 rounded-full border border-dashed border-border px-3 text-xs text-muted-foreground transition-colors hover:border-primary/60 hover:text-foreground disabled:opacity-50";
-const COMPACT_INPUT_CLASS = cn(RX_FIELD_INPUT_CLASS, "h-8 px-2 py-1 text-xs");
 const COMBOBOX_INPUT_CLASS = cn(
-  COMPACT_INPUT_CLASS,
+  RX_FIELD_INPUT_CLASS,
   "w-full min-w-0 transition-[border-radius,box-shadow]",
 );
 
 type ComboboxRow =
+  | { kind: "template"; suggestion: SectionTemplateSuggestion }
   | { kind: "catalog"; value: FamilyHistoryCondition; label: string }
   | { kind: "custom"; text: string };
 
@@ -92,16 +97,20 @@ export type FamilyHistoryConditionCommitPayload =
   | { kind: "custom"; text: string };
 
 function buildConditionComboboxRows(
+  templates: readonly SectionTemplateSuggestion[],
   filteredDefs: (typeof FAMILY_HISTORY_CONDITION_CATALOG)[number][],
   query: string,
 ): ComboboxRow[] {
   const trimmed = query.trim();
   const catalogMatch = trimmed ? resolveCatalogConditionFromQuery(trimmed) : undefined;
-  const rows: ComboboxRow[] = filteredDefs.map((def) => ({
-    kind: "catalog",
-    value: def.value,
-    label: def.label,
-  }));
+  const rows: ComboboxRow[] = templates.map((suggestion) => ({ kind: "template", suggestion }));
+  rows.push(
+    ...filteredDefs.map((def) => ({
+      kind: "catalog" as const,
+      value: def.value,
+      label: def.label,
+    })),
+  );
   if (trimmed && !catalogMatch) {
     rows.push({ kind: "custom", text: trimmed });
   }
@@ -130,7 +139,8 @@ function FamilyHistoryConditionCombobox({
   const containerRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [highlighted, setHighlighted] = useState(0);
+  /** Null until the doctor moves, so Enter never takes a template by default. */
+  const [movedTo, setHighlighted] = useState<number | null>(null);
 
   const atMax = entries.length >= MAX_FAMILY_HISTORY_CONDITIONS_PER_RELATIVE;
 
@@ -148,31 +158,36 @@ function FamilyHistoryConditionCombobox({
     [catalogDefs, query],
   );
 
+  const { suggestions: templates, pickTemplate } = useTemplateSearch(
+    "family_history",
+    trimmedQuery,
+    (template, fields) => addScopedTemplate("family_history", template, fields),
+  );
   const rows = useMemo(
-    () => buildConditionComboboxRows(filteredDefs, query),
-    [filteredDefs, query],
+    () => buildConditionComboboxRows(templates, filteredDefs, query),
+    [filteredDefs, query, templates],
   );
 
-  useEffect(() => {
-    if (highlighted >= rows.length) setHighlighted(Math.max(0, rows.length - 1));
-  }, [rows.length, highlighted]);
+  const highlighted = movedTo !== null && movedTo < rows.length ? movedTo : templates.length;
 
   const finishCommit = useCallback(() => {
     setQuery("");
-    setHighlighted(0);
+    setHighlighted(null);
     setOpen(false);
   }, []);
 
   const commitRow = useCallback(
     (row: ComboboxRow) => {
-      if (row.kind === "catalog") {
+      if (row.kind === "template") {
+        pickTemplate(row.suggestion.template);
+      } else if (row.kind === "catalog") {
         onCommit({ kind: "catalog", condition: row.value });
       } else {
         onCommit({ kind: "custom", text: row.text });
       }
       finishCommit();
     },
-    [finishCommit, onCommit],
+    [finishCommit, onCommit, pickTemplate],
   );
 
   const tryCommitOnEnter = useCallback(
@@ -211,7 +226,7 @@ function FamilyHistoryConditionCombobox({
       if (el && !el.contains(e.target as Node)) {
         setOpen(false);
         setQuery("");
-        setHighlighted(0);
+        setHighlighted(null);
       }
     };
     document.addEventListener("mousedown", onDoc);
@@ -224,7 +239,7 @@ function FamilyHistoryConditionCombobox({
       e.preventDefault();
       setOpen(false);
       setQuery("");
-      setHighlighted(0);
+      setHighlighted(null);
       return;
     }
     if (e.key === "Enter") {
@@ -236,18 +251,18 @@ function FamilyHistoryConditionCombobox({
       e.preventDefault();
       if (!open) {
         setOpen(true);
-        setHighlighted(rows.length > 0 ? 0 : -1);
+        setHighlighted(null);
         return;
       }
       if (rows.length > 0) {
-        setHighlighted((i) => Math.min(i + 1, rows.length - 1));
+        setHighlighted(Math.min(highlighted + 1, rows.length - 1));
       }
       return;
     }
     if (e.key === "ArrowUp") {
       e.preventDefault();
       if (rows.length > 0) {
-        setHighlighted((i) => Math.max(i - 1, 0));
+        setHighlighted(Math.max(highlighted - 1, 0));
       }
     }
   };
@@ -272,7 +287,7 @@ function FamilyHistoryConditionCombobox({
         onChange={(e) => {
           setQuery(e.target.value);
           setOpen(true);
-          setHighlighted(0);
+          setHighlighted(null);
         }}
         onFocus={() => {
           if (!disabled) setOpen(true);
@@ -295,6 +310,16 @@ function FamilyHistoryConditionCombobox({
         >
           {rows.map((row, index) => {
             const active = index === highlighted;
+            if (row.kind === "template") {
+              return (
+                <TemplateOptionRow
+                  key={row.suggestion.id}
+                  suggestion={row.suggestion}
+                  active={active}
+                  onPick={() => commitRow(row)}
+                />
+              );
+            }
             const label =
               row.kind === "catalog"
                 ? row.label
@@ -364,7 +389,7 @@ function ConditionEntryRow({
           placeholder="Condition name"
           aria-label="Other condition name"
           maxLength={FAMILY_HISTORY_CONDITION_OTHER_MAX}
-          className={cn(COMPACT_INPUT_CLASS, "min-w-0 font-semibold")}
+          className={cn(RX_FIELD_INPUT_CLASS, "min-w-0 font-semibold")}
           data-testid={`family-history-entry-other-name-${entry.id}`}
           onChange={(e) => onPatch({ conditionOther: e.target.value })}
         />
@@ -378,7 +403,7 @@ function ConditionEntryRow({
         placeholder={FAMILY_HISTORY_CONDITION_NOTE_PLACEHOLDER}
         aria-label={`${label} note`}
         maxLength={FAMILY_HISTORY_CONDITION_NOTE_MAX}
-        className={cn(COMPACT_INPUT_CLASS, "min-w-0")}
+        className={cn(RX_FIELD_INPUT_CLASS, "min-w-0")}
         data-testid={`family-history-note-${rowKey}-${entry.id}`}
         onChange={(e) => onPatch({ notes: e.target.value })}
       />
@@ -765,7 +790,7 @@ function OtherRelativeCard({
           disabled={disabled}
           placeholder="e.g. Paternal uncle"
           aria-label="Other relative name"
-          className={COMPACT_INPUT_CLASS}
+          className={RX_FIELD_INPUT_CLASS}
           maxLength={FAMILY_HISTORY_OTHER_RELATIVE_MAX}
           data-testid="family-history-other"
           onChange={(e) => onChange(setFamilyHistoryOtherRelative(structured, e.target.value))}
@@ -958,6 +983,9 @@ export function FamilyHistoryField({
           )}
         </div>
       )}
+
+      {/* A template can add to several relatives, so the line sits under all of them. */}
+      <TemplateNoticeLine scope="family_history" />
 
       {!noneSelected && (
         <div className="space-y-1.5" data-testid="family-history-section-notes">

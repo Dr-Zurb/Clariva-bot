@@ -230,8 +230,8 @@ async function tryCatalogComplaint(
         complaintNamesEquivalent(query, row.name) ||
         row.synonyms.some((syn) => complaintNamesEquivalent(query, syn))
     );
-    if (!hit) return null;
-    return { name: hit.name, patch: {}, associated: [] };
+    // The list only tells us it is a complaint. The title stays as typed.
+    return hit ? { name: query, patch: {}, associated: [] } : null;
   } catch (err) {
     if (isAbortError(err)) throw err;
     return null;

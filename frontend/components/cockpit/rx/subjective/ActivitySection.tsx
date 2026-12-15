@@ -86,7 +86,7 @@ function ActivityItemRow({
           onChange={(e) => onPatch({ typeOther: e.target.value || undefined })}
           className={cn(
             RX_FIELD_INPUT_CLASS,
-            "h-7 min-w-[5rem] max-w-[8rem] px-2 py-0.5 text-xs font-medium",
+            "h-8 min-w-[5rem] max-w-[8rem] px-2 py-1 text-xs font-medium",
           )}
         />
       ) : (
@@ -486,7 +486,7 @@ export function ActivitySection({
                 barriers: e.target.value.trim() || undefined,
               })
             }
-            className={cn(RX_FIELD_INPUT_CLASS, "h-8 text-xs")}
+            className={RX_FIELD_INPUT_CLASS}
           />
         )}
       </div>
@@ -516,7 +516,7 @@ export function ActivitySection({
               notes: e.target.value.trim() || undefined,
             })
           }
-          className={cn(RX_FIELD_INPUT_CLASS, "h-8 text-xs")}
+          className={RX_FIELD_INPUT_CLASS}
         />
       </div>
 

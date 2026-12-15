@@ -95,6 +95,12 @@ const config: Config = {
           DEFAULT: "hsl(var(--ai))",
           foreground: "hsl(var(--ai-foreground))",
         },
+        soap: {
+          subjective: "hsl(var(--soap-subjective))",
+          objective: "hsl(var(--soap-objective))",
+          assessment: "hsl(var(--soap-assessment))",
+          plan: "hsl(var(--soap-plan))",
+        },
         "cockpit-canvas": "hsl(var(--cockpit-canvas))",
         "cockpit-pane": "hsl(var(--cockpit-pane))",
       },

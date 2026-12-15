@@ -152,10 +152,8 @@ function sanitizeEdemaSiteEntry(raw: unknown): EdemaSiteEntry | null {
     if (context.length > 0) entry.context = context;
   }
 
-  if (typeof row.notes === "string") {
-    const notes = row.notes.trim();
-    if (notes) entry.notes = notes;
-  }
+  // Kept as typed. Trimming here would remove each space while it is typed.
+  if (typeof row.notes === "string" && row.notes.trim()) entry.notes = row.notes;
 
   return entry;
 }

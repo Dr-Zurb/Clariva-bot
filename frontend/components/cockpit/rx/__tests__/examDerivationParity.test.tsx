@@ -152,7 +152,8 @@ describe("obj-04 close-gate · examination_findings byte-parity", () => {
     ).toBe(
       [
         "General: Normal",
-        "Cardiovascular: Abnormal (soft murmur)",
+        // Nothing ticked, so the doctor's own words are the whole line.
+        "Cardiovascular: Soft murmur",
         "Abdomen: Abnormal",
       ].join("\n"),
     );

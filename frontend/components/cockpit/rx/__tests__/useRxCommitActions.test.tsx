@@ -12,6 +12,7 @@ import {
 } from "@/lib/cockpit/rx-print-advance";
 import {
   RxFormProvider,
+  buildRxPayload,
   createEmptyComplaint,
   createEmptyRxFormFields,
   deriveHopiFromComplaints,
@@ -50,6 +51,12 @@ vi.mock("@/lib/api", async (importOriginal) => {
     }),
   };
 });
+
+vi.mock("@/lib/api/handouts", () => ({
+  fetchPrescriptionHandouts: vi.fn().mockResolvedValue([]),
+  fetchPrintableHandouts: vi.fn().mockResolvedValue([]),
+  fetchHandoutsPdf: vi.fn(),
+}));
 
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
@@ -321,6 +328,43 @@ describe("useRxCommitActions", () => {
     expect(result.current.previewVM?.hopi).not.toContain(
       "raw fallback that must not print"
     );
+  });
+
+  it("previews the same examination text that a remote visit saves and prints", async () => {
+    const fields = createEmptyRxFormFields();
+    fields.examFindings = [
+      { systemId: "cvs", status: "normal", findings: [], notes: null },
+      {
+        systemId: "general",
+        status: "abnormal",
+        findings: [{ findingId: "pallor", attributes: {} }],
+        notes: null,
+      },
+    ];
+
+    const shell = makeShell(fields);
+    shell.providerProps = { ...shell.providerProps, consultationType: "video" };
+    const { result } = renderHook(
+      () =>
+        useRxCommitActions({
+          appointmentId: "appt-1",
+          patientId: "pat-1",
+          token: "token",
+          cockpitState: "live",
+          registerActions: false,
+        }),
+      { wrapper: wrapper(shell) }
+    );
+
+    await act(async () => {
+      result.current.openPreview();
+    });
+
+    const saved = buildRxPayload(fields, {
+      consultationType: "video",
+    }).examinationFindings;
+    expect(saved).toContain("teleconsultation");
+    expect(result.current.previewVM?.examinationFindings).toBe(saved);
   });
 
   it("prints the vitals section note on the preview vitals line", async () => {
@@ -1441,6 +1485,161 @@ describe("useRxCommitActions rxl-25", () => {
     await waitFor(() => {
       expect(sendPrescriptionToPatient).toHaveBeenCalledWith("token", "rx-1");
     });
+  });
+});
+
+describe("library guides on paper", () => {
+  const guide = (handoutId: string, kind: "pdf" | "video" = "pdf", hidden = false) => ({
+    handoutId,
+    title: handoutId,
+    kind,
+    linkHost: null,
+    youtubeId: null,
+    replacedSince: false,
+    hiddenFromPatients: hidden,
+  });
+  const pdfFile = {
+    blob: new Blob(["pdf"], { type: "application/pdf" }),
+    filename: "prescription.pdf",
+  };
+  let printStub: ReturnType<typeof installPrintIframe>;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+    const { fetchPrescriptionPdf } = await import("@/lib/api");
+    const handouts = await import("@/lib/api/handouts");
+    vi.mocked(fetchPrescriptionPdf).mockResolvedValue(pdfFile);
+    vi.mocked(handouts.fetchHandoutsPdf).mockResolvedValue(pdfFile.blob);
+    vi.mocked(handouts.fetchPrescriptionHandouts).mockResolvedValue([
+      guide("diet"),
+      guide("film", "video"),
+      guide("old", "pdf", true),
+      guide("locked"),
+    ]);
+    vi.mocked(handouts.fetchPrintableHandouts).mockResolvedValue([
+      { handoutId: "diet", title: "diet", pages: 2 },
+      { handoutId: "locked", title: "locked", pages: null },
+    ]);
+    printStub = installPrintIframe(vi.fn());
+  });
+
+  afterEach(() => {
+    printStub.restore();
+    printIframes().forEach((el) => el.remove());
+    localStorage.clear();
+  });
+
+  async function openWindow(token = "token") {
+    const shell = makeShell();
+    shell.prescription = { id: "rx-1", attested_at: null } as never;
+    const { result } = renderHook(
+      () =>
+        useRxCommitActions({
+          appointmentId: "appt-1",
+          patientId: "pat-1",
+          token,
+          cockpitState: "live",
+          registerActions: false,
+        }),
+      { wrapper: wrapper(shell) },
+    );
+    await act(async () => {
+      result.current.openPreview();
+    });
+    await waitFor(() =>
+      expect(result.current.guidesOnPaper.guides.map(({ id, pages }) => [id, pages])).toEqual([
+        ["diet", 2],
+        ["locked", null],
+      ]),
+    );
+    return result;
+  }
+
+  it("prints none until asked, then the ticked ones after the prescription", async () => {
+    const { fetchPrescriptionPdf } = await import("@/lib/api");
+    const result = await openWindow();
+    expect(result.current.guidesOnPaper.guides.some((item) => item.picked)).toBe(false);
+    expect(result.current.guidesOnPaper.onPrintApart).toBeUndefined();
+    await act(async () => {
+      await result.current.printPrescription();
+    });
+    expect(fetchPrescriptionPdf).toHaveBeenLastCalledWith("token", "rx-1", { medicineKey: "" });
+
+    act(() => result.current.guidesOnPaper.onPick("diet", true));
+    await act(async () => {
+      await result.current.printPrescription();
+    });
+    expect(fetchPrescriptionPdf).toHaveBeenLastCalledWith("token", "rx-1", {
+      medicineKey: "",
+      handoutIds: ["diet"],
+    });
+  });
+
+  it("remembers the tick for the next patient, but not for a file that is now locked", async () => {
+    localStorage.setItem("rx/print-guides", JSON.stringify(["diet", "locked", "film", "old"]));
+    const { fetchPrescriptionPdf } = await import("@/lib/api");
+    const result = await openWindow();
+    await waitFor(() =>
+      expect(result.current.guidesOnPaper.guides.map((item) => item.picked)).toEqual([true, false]),
+    );
+    await act(async () => {
+      await result.current.printPrescription();
+    });
+    expect(fetchPrescriptionPdf).toHaveBeenLastCalledWith("token", "rx-1", {
+      medicineKey: "",
+      handoutIds: ["diet"],
+    });
+  });
+
+  it("makes the waiting file again when a tick changes", async () => {
+    const { fetchPrescriptionPdf } = await import("@/lib/api");
+    const result = await openWindow();
+    await waitFor(() => expect(fetchPrescriptionPdf).toHaveBeenCalled());
+    vi.mocked(fetchPrescriptionPdf).mockClear();
+    act(() => result.current.guidesOnPaper.onPick("diet", true));
+    await waitFor(() =>
+      expect(fetchPrescriptionPdf).toHaveBeenCalledWith("token", "rx-1", {
+        medicineKey: "",
+        handoutIds: ["diet"],
+      }),
+    );
+  });
+
+  it("leaves the guides out of a download", async () => {
+    localStorage.setItem("rx/print-guides", JSON.stringify(["diet"]));
+    const { fetchPrescriptionPdf } = await import("@/lib/api");
+    const result = await openWindow();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    await act(async () => {
+      await result.current.downloadPrescription();
+    });
+    expect(fetchPrescriptionPdf).toHaveBeenLastCalledWith("token", "rx-1", { medicineKey: "" });
+  });
+
+  it("keeps guides off the clinic's own pad, and prints them apart", async () => {
+    localStorage.setItem("rx/print-guides", JSON.stringify(["diet"]));
+    const { fetchPrescriptionPdf, getDoctorSettings } = await import("@/lib/api");
+    const { fetchHandoutsPdf } = await import("@/lib/api/handouts");
+    vi.mocked(getDoctorSettings).mockResolvedValueOnce({
+      data: { settings: { letterhead_preset: "preprinted" } },
+    } as never);
+    const result = await openWindow("pad-token");
+    await act(async () => {
+      await result.current.printPrescription();
+    });
+    expect(fetchPrescriptionPdf).toHaveBeenLastCalledWith("pad-token", "rx-1", {
+      medicineKey: "",
+    });
+    await act(async () => {
+      result.current.guidesOnPaper.onPrintApart!();
+    });
+    await waitFor(() =>
+      expect(fetchHandoutsPdf).toHaveBeenCalledWith("pad-token", "rx-1", ["diet"]),
+    );
+    // Printing goes on for a moment, and must not reach into the next test.
+    await waitFor(() => expect(result.current.printBusy).toBe(false));
   });
 });
 

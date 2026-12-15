@@ -1,13 +1,10 @@
 /**
- * Apply / save subjective-only Rx templates (subj-08).
+ * Apply / save subjective-only Rx templates (subj-08). A template adds and
+ * never replaces (TPL-D1).
  */
 
 import type { RxFormAction, RxFormFields } from "@/components/cockpit/rx/RxFormContext";
-import {
-  buildSubjectiveCarryForwardActions,
-  cloneComplaintsForCarryForward,
-  COPY_ALL_SUBJECTIVE_SELECTION,
-} from "@/lib/cockpit/carry-forward-subjective";
+import { cloneComplaintsForCarryForward } from "@/lib/cockpit/carry-forward-subjective";
 import {
   hasCustomSubsectionsContent,
   sanitizeCustomSubsectionForStorage,
@@ -15,6 +12,19 @@ import {
   type CustomSubsection,
 } from "@/lib/cockpit/custom-subsections";
 import { pmhTemplateHasContent } from "@/lib/chart/use-pmh-template-apply";
+import { complaintAlreadyOnNote } from "@/lib/cockpit/last-visit-apply";
+import {
+  addTemplateCustomSections,
+  addTextToField,
+  joinTemplateAdds,
+  NOTHING_TO_ADD,
+  type TemplateAdd,
+} from "@/lib/cockpit/template-add";
+import {
+  addFamilyHistory,
+  addPastSurgicalHistory,
+  addSocialHistory,
+} from "@/lib/cockpit/template-add-history";
 import type {
   DoctorRxTemplate,
   RxTemplatePmh,
@@ -23,7 +33,6 @@ import type {
 } from "@/types/rx-template";
 import type { Complaint } from "@/types/prescription";
 import type { CreateRxTemplatePayload } from "@/types/rx-template";
-import type { SubjectiveCarryForwardSelection } from "@/lib/cockpit/carry-forward-subjective";
 import {
   EMPTY_FAMILY_HISTORY_STRUCTURED,
   hasFamilyHistoryStructuredContent,
@@ -60,17 +69,6 @@ export const FORM_STATE_TEMPLATE_SCOPES: FormStateTemplateScope[] = [
   "social_history",
   "free_text_notes",
 ];
-
-function scopeToCarryForwardSelection(
-  scope: FormStateTemplateScope,
-): SubjectiveCarryForwardSelection {
-  return {
-    complaints: scope === "chief_complaints",
-    familyHistory: scope === "family_history",
-    socialHistory: scope === "social_history",
-    pastSurgicalHistory: scope === "past_surgical",
-  };
-}
 
 export function scopeHasContent(scope: FormStateTemplateScope, fields: RxFormFields): boolean {
   switch (scope) {
@@ -146,27 +144,59 @@ export function buildScopedTemplateSavePayload(
   }
 }
 
-/** Build reducer actions for a single scoped template apply (subj-16). */
-export function buildScopedTemplateApplyActions(
+/**
+ * A template describes a kind of complaint. How long this patient has had it
+ * and how bad it is are left blank for the doctor to ask.
+ */
+function withoutPatientDetails(complaint: Complaint): Complaint {
+  return {
+    ...complaint,
+    duration: undefined,
+    severity: undefined,
+    ...(complaint.associatedComplaints
+      ? { associatedComplaints: complaint.associatedComplaints.map(withoutPatientDetails) }
+      : {}),
+  };
+}
+
+/**
+ * New cards go on top, as typed ones do. `SET_COMPLAINTS` is not used because it
+ * also clears Additional notes.
+ */
+function addComplaints(template: RxTemplateSubjective, fields: RxFormFields): TemplateAdd {
+  const offered = cloneComplaintsForCarryForward(template.complaints ?? []).map(
+    withoutPatientDetails,
+  );
+  const missing = offered.filter((c) => !complaintAlreadyOnNote(fields.complaints, c));
+  return {
+    actions:
+      missing.length > 0
+        ? [{ type: "SET_FIELD", key: "complaints", value: [...missing, ...fields.complaints] }]
+        : [],
+    added: missing.length,
+    skipped: offered.length - missing.length,
+  };
+}
+
+/** Add one section's template to what is written (subj-16). */
+export function addScopedTemplate(
   scope: FormStateTemplateScope,
   template: DoctorRxTemplate,
-): RxFormAction[] {
-  if (scope === "free_text_notes") {
-    return [{ type: "SET_FIELD", key: "hopi", value: template.hopi?.trim() ?? "" }];
+  fields: RxFormFields,
+): TemplateAdd {
+  const subjective = templateSubjective(template);
+  switch (scope) {
+    case "chief_complaints":
+      return addComplaints(subjective, fields);
+    case "past_surgical":
+      return addPastSurgicalHistory(subjective, fields);
+    case "family_history":
+      return addFamilyHistory(subjective, fields);
+    case "social_history":
+      return addSocialHistory(subjective, fields);
+    case "free_text_notes":
+      return addTextToField(fields, "hopi", template.hopi);
   }
-  const subj = templateSubjective(template);
-  return buildSubjectiveCarryForwardActions(
-    {
-      complaints: cloneComplaintsForCarryForward(subj.complaints ?? []),
-      familyHistory: subj.familyHistory ?? null,
-      familyHistoryStructured: subj.familyHistoryStructured ?? null,
-      socialHistory: subj.socialHistory ?? null,
-      socialHistoryStructured: subj.socialHistoryStructured ?? null,
-      pastSurgicalHistory: subj.pastSurgicalHistory ?? null,
-      pastSurgicalHistoryStructured: subj.pastSurgicalHistoryStructured ?? null,
-    },
-    scopeToCarryForwardSelection(scope),
-  );
 }
 
 export function templateSubjective(template: DoctorRxTemplate): RxTemplateSubjective {
@@ -382,79 +412,35 @@ export function buildSubjectiveTemplateSavePayload(
   return payload;
 }
 
-/** Build reducer actions for subjective-only template apply. */
-export function buildSubjectiveTemplateApplyActions(
-  template: DoctorRxTemplate,
-  fields?: RxFormFields,
-): RxFormAction[] {
-  const subj = templateSubjective(template);
-  const actions = buildSubjectiveCarryForwardActions(
-    {
-      complaints: cloneComplaintsForCarryForward(subj.complaints ?? []),
-      familyHistory: subj.familyHistory ?? null,
-      familyHistoryStructured: subj.familyHistoryStructured ?? null,
-      socialHistory: subj.socialHistory ?? null,
-      socialHistoryStructured: subj.socialHistoryStructured ?? null,
-      pastSurgicalHistory: subj.pastSurgicalHistory ?? null,
-      pastSurgicalHistoryStructured: subj.pastSurgicalHistoryStructured ?? null,
-    },
-    COPY_ALL_SUBJECTIVE_SELECTION,
+function addCustomSections(
+  offered: CustomSubsection[] | undefined,
+  fields: RxFormFields,
+  targetId?: string,
+): TemplateAdd {
+  const { sections, added, skipped } = addTemplateCustomSections(
+    fields.customSubsections,
+    offered?.filter((section) => section?.id?.trim()).map(sanitizeCustomSubsectionForStorage),
+    targetId,
   );
-
-  if (fields) {
-    actions.push(...buildFullTemplateCustomSubsectionsApplyActions(subj.customSubsections, fields));
-  }
-
-  return actions;
+  return {
+    actions: added > 0 ? [{ type: "SET_CUSTOM_SUBSECTIONS", sections }] : [],
+    added,
+    skipped,
+  };
 }
 
-/**
- * Merge template custom sections into live form state by stable id (subj-41).
- * Overwrites body/children (+ title) for existing ids; appends absent ones.
- */
-export function buildFullTemplateCustomSubsectionsApplyActions(
-  templateSections: CustomSubsection[] | undefined,
+/** Add a whole-subjective template. Past medical history goes on the chart separately. */
+export function addSubjectiveTemplate(
+  template: DoctorRxTemplate,
   fields: RxFormFields,
-): RxFormAction[] {
-  if (!templateSections?.length) return [];
-
-  const actions: RxFormAction[] = [];
-  let working = [...fields.customSubsections];
-
-  for (const raw of templateSections) {
-    if (!raw || typeof raw.id !== "string" || !raw.id.trim()) continue;
-    if (typeof raw.title !== "string" || !raw.title.trim()) continue;
-
-    const section = sanitizeCustomSubsectionForStorage({
-      id: raw.id,
-      title: raw.title,
-      body: raw.body ?? null,
-      children: (raw.children ?? []).map((child) => ({
-        id: child.id,
-        title: child.title ?? "",
-        body: child.body ?? null,
-      })),
-    });
-
-    const index = working.findIndex((existing) => existing.id === section.id);
-    if (index >= 0) {
-      actions.push({
-        type: "UPDATE_CUSTOM_SUBSECTION",
-        index,
-        patch: {
-          title: section.title,
-          body: section.body,
-          children: section.children,
-        },
-      });
-      working[index] = { ...working[index]!, ...section };
-    } else {
-      actions.push({ type: "ADD_CUSTOM_SUBSECTION", section });
-      working.push(section);
-    }
-  }
-
-  return actions;
+): TemplateAdd {
+  return joinTemplateAdds([
+    addScopedTemplate("chief_complaints", template, fields),
+    addScopedTemplate("past_surgical", template, fields),
+    addScopedTemplate("family_history", template, fields),
+    addScopedTemplate("social_history", template, fields),
+    addCustomSections(templateSubjective(template).customSubsections, fields),
+  ]);
 }
 
 export function subjectiveComplaintCount(template: DoctorRxTemplate): number {
@@ -501,44 +487,13 @@ export function buildCustomBlockTemplateSavePayload(
   };
 }
 
-/**
- * Build reducer actions to apply a `custom_block` template onto the current header's
- * section (subj-40). Overwrites when the target id exists; creates when absent.
- * Cross-apply fills the current section's body/children without duplicating by title.
- */
-export function buildCustomBlockTemplateApplyActions(
+/** Add a `custom_block` template to one of the doctor's own sections (subj-40). */
+export function addCustomBlockTemplate(
   targetSectionId: string,
   template: DoctorRxTemplate,
   fields: RxFormFields,
-): RxFormAction[] {
-  const source = templateCustomBlockSection(template);
-  if (!source || !customBlockSectionHasContent(source)) return [];
-
-  const body = source.body ?? null;
-  const children = (source.children ?? []).map((child) => ({
-    id: child.id,
-    title: child.title,
-    body: child.body ?? null,
-  }));
-
-  const targetIndex = fields.customSubsections.findIndex((section) => section.id === targetSectionId);
-  if (targetIndex >= 0) {
-    const patch: Partial<CustomSubsection> = { body, children };
-    if (source.id === targetSectionId) {
-      patch.title = source.title;
-    }
-    return [{ type: "UPDATE_CUSTOM_SUBSECTION", index: targetIndex, patch }];
-  }
-
-  return [
-    {
-      type: "ADD_CUSTOM_SUBSECTION",
-      section: {
-        id: source.id,
-        title: source.title,
-        body,
-        children,
-      },
-    },
-  ];
+): TemplateAdd {
+  const section = templateCustomBlockSection(template);
+  if (!section || !customBlockSectionHasContent(section)) return NOTHING_TO_ADD;
+  return addCustomSections([section], fields, targetSectionId);
 }

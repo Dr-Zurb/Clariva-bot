@@ -213,7 +213,7 @@ export function ExamCnsSystemBody({
       systemId: "cns",
       status: "abnormal",
       findings: entries,
-      notes: trimmed || null,
+      notes: trimmed ? notes : null,
     });
   }
 
@@ -241,7 +241,7 @@ export function ExamCnsSystemBody({
       <ExamSystemStatusToolbar
         systemId="cns"
         status={status}
-        normalLine={normalLine}
+        normalLine={finding?.notes?.trim() ? null : normalLine}
         disabled={disabled}
         onMarkNormal={markNormal}
         onClear={clearSection}

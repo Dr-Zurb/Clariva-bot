@@ -6,7 +6,6 @@ import { ChartQuickAddChips } from "@/components/ehr/chart/ChartQuickAddChips";
 import { ChartEditorFieldRow } from "@/components/ehr/chart/ConditionTimingField";
 import {
   CHART_CARD_OPTION_CHIP_CLASS,
-  CHART_COMPACT_INPUT_CLASS,
 } from "@/components/ehr/chart/chart-chip-styles";
 import { scrollAllergyCardHeaderIntoView } from "@/lib/chart/chart-allergy-scroll";
 import { scrollCollapsibleToStickyTop } from "@/lib/cockpit/collapse-scroll";
@@ -18,6 +17,7 @@ import { Collapse } from "@/components/ui/Collapse";
 import { StickyStackProvider, useStickyHeader } from "@/components/ui/sticky-stack";
 import { cn } from "@/lib/utils";
 import type { PatientAllergy, PatientAllergySeverity } from "@/types/patient-chart";
+import { RX_FIELD_INPUT_CLASS } from "@/components/cockpit/rx/sections/field-styles";
 
 type AllergySeverityChip = Exclude<PatientAllergySeverity, "unknown">;
 
@@ -326,7 +326,7 @@ export function AllergyCard({
                     disabled={busy}
                     placeholder="e.g. Rash, anaphylaxis"
                     aria-label={`Reaction for ${allergy.allergen}`}
-                    className={cn(CHART_COMPACT_INPUT_CLASS, "h-8 w-full min-w-0")}
+                    className={cn(RX_FIELD_INPUT_CLASS, "mt-0 min-w-0")}
                     data-testid={`${testIdPrefix}-reaction-${allergy.id}`}
                     onChange={(e) => setReactionDraft(e.target.value)}
                     onBlur={commitReaction}
@@ -340,7 +340,7 @@ export function AllergyCard({
                   disabled={busy}
                   placeholder="Additional context"
                   aria-label={`Note for ${allergy.allergen}`}
-                  className={cn(CHART_COMPACT_INPUT_CLASS, "h-8 w-full min-w-0")}
+                  className={cn(RX_FIELD_INPUT_CLASS, "mt-0 min-w-0")}
                   data-testid={`${testIdPrefix}-note-${allergy.id}`}
                   onChange={(e) => setNoteDraft(e.target.value)}
                   onBlur={commitNote}

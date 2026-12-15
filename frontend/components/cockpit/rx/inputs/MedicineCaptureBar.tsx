@@ -6,6 +6,8 @@
  * Bare names open one dropdown: frequent/saved combos commit a full card;
  * drug_master names only autocomplete into the field. Enter on the typed
  * line still parses + silently merges catalog. Sig tokens hide the picker.
+ * Saved medicine templates sit under the combos (TPL-D1); Enter skips them
+ * until the doctor moves to one.
  */
 
 import {
@@ -18,6 +20,7 @@ import {
 import DrugAutocomplete from "@/components/ehr/DrugAutocomplete";
 import { type RxMedicine } from "@/components/cockpit/rx/RxFormContext";
 import { useDoctorMedicineCombos } from "@/hooks/useDoctorMedicineCombos";
+import { countTemplateUse, useSectionTemplates } from "@/hooks/useSectionTemplates";
 import { searchDrugs } from "@/lib/api";
 import {
   lineHasSigDetails,
@@ -28,6 +31,7 @@ import {
   formatMedicineComboHint,
   matchMedicineCombos,
 } from "@/lib/cockpit/medicine-combos";
+import { matchSectionTemplates } from "@/lib/cockpit/section-template-suggestions";
 import { MAX_CLEAN_NAME_WORDS } from "@/lib/cockpit/should-request-ai-med-parse";
 import { formatDrugMasterCaptureLine } from "@/lib/drug-master-catalog";
 import {
@@ -39,6 +43,7 @@ import {
 } from "@/lib/cockpit/rx-medicine-from-capture";
 import { formatMedicineSigLine } from "@/lib/medicineCodes";
 import type { DrugMasterRow } from "@/types/drug-master";
+import type { DoctorRxTemplate } from "@/types/rx-template";
 
 export interface MedicineCaptureBarProps {
   token: string;
@@ -48,12 +53,15 @@ export interface MedicineCaptureBarProps {
    * Parent owns insert / densification.
    */
   onAddMedicines: (medicines: RxMedicine[]) => void;
+  /** Add a saved medicines template to the list. */
+  onPickTemplate: (template: DoctorRxTemplate) => void;
 }
 
 export function MedicineCaptureBar({
   token,
   disabled = false,
   onAddMedicines,
+  onPickTemplate,
 }: MedicineCaptureBarProps) {
   const [text, setText] = useState("");
   const committingRef = useRef(false);
@@ -64,6 +72,7 @@ export function MedicineCaptureBar({
    */
   const pickedDrugRef = useRef<DrugMasterRow | null>(null);
   const { combos, clearCombo } = useDoctorMedicineCombos(token);
+  const templates = useSectionTemplates(token, "medicines");
 
   const focusInput = useCallback(() => {
     requestAnimationFrame(() =>
@@ -94,14 +103,24 @@ export function MedicineCaptureBar({
     [combos, isSigLine, text]
   );
 
-  const extraOptions = useMemo(
+  const matchingTemplates = useMemo(
     () =>
-      matchingCombos.map((combo, idx) => ({
+      isSigLine
+        ? []
+        : matchSectionTemplates({ query: text, templates, scope: "medicines" }),
+    [isSigLine, templates, text]
+  );
+
+  const extraOptions = useMemo(
+    () => [
+      ...matchingCombos.map((combo, idx) => ({
         id: `${combo.nameKey}:${combo.lastUsedAt}:${idx}`,
         label: formatMedicineComboHint(combo),
         badge: idx === 0 ? "Most frequent" : undefined,
       })),
-    [matchingCombos]
+      ...matchingTemplates,
+    ],
+    [matchingCombos, matchingTemplates]
   );
 
   const previewResidue = parsedPreview
@@ -148,14 +167,31 @@ export function MedicineCaptureBar({
     [token, commitMedicines]
   );
 
-  const commitComboById = useCallback(
+  const pickExtraById = useCallback(
     (id: string) => {
+      const picked = matchingTemplates.find((option) => option.id === id);
+      if (picked) {
+        onPickTemplate(picked.template);
+        countTemplateUse(token, picked.template);
+        pickedDrugRef.current = null;
+        setText("");
+        focusInput();
+        return;
+      }
       const idx = extraOptions.findIndex((option) => option.id === id);
       const combo = matchingCombos[idx];
       if (!combo) return;
       commitMedicines([rxMedicineFromCombo(combo)]);
     },
-    [extraOptions, matchingCombos, commitMedicines]
+    [
+      extraOptions,
+      matchingCombos,
+      matchingTemplates,
+      commitMedicines,
+      focusInput,
+      onPickTemplate,
+      token,
+    ]
   );
 
   const clearComboById = useCallback(
@@ -214,7 +250,7 @@ export function MedicineCaptureBar({
               setText(formatDrugMasterCaptureLine(drug));
             }}
             extraOptions={extraOptions}
-            onSelectExtra={commitComboById}
+            onSelectExtra={pickExtraById}
             onClearExtra={clearComboById}
             token={token}
             placeholder="Add medicine — type a full line and press Enter (e.g. amlodipine 5 mg 2 tab od 30 days after food)"

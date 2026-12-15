@@ -33,6 +33,14 @@ import {
   sendPrescriptionToPatientHandler,
   reissuePrescriptionHandler,
 } from '../../../controllers/prescription-controller';
+import {
+  getHandoutsPdfHandler,
+  giveHandoutsHandler,
+  listPrescriptionHandoutsHandler,
+  listPrintableHandoutsHandler,
+  openPrescriptionHandoutHandler,
+  takeBackHandoutHandler,
+} from '../../../controllers/prescription-handout-controller';
 
 const router = Router();
 
@@ -63,6 +71,14 @@ router.post(
 // objective-tab (obj-22) — remove a mis-uploaded objective media file. Reuses the shipped
 // DELETE RLS policy (migration 026); no new policy.
 router.delete('/:id/attachments/:attachmentId', deleteAttachmentHandler);
+
+// Library guides given at this visit (migration 302)
+router.get('/:id/handouts', listPrescriptionHandoutsHandler);
+router.post('/:id/handouts', giveHandoutsHandler);
+router.get('/:id/handouts/printable', listPrintableHandoutsHandler);
+router.get('/:id/handouts/pdf', getHandoutsPdfHandler);
+router.get('/:id/handouts/:handoutId/open-url', openPrescriptionHandoutHandler);
+router.delete('/:id/handouts/:handoutId', takeBackHandoutHandler);
 
 // Same-day revise — clone as Version N+1. Reason required (RXL-Q8).
 router.post('/:id/reissue', reissuePrescriptionHandler);

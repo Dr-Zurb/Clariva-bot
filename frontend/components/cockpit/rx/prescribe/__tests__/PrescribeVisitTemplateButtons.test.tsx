@@ -3,15 +3,21 @@
  * (`visit_full`). Dummy values only.
  */
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render as renderPlain, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { RxFormProvider, createEmptyRxFormFields } from "@/components/cockpit/rx/RxFormContext";
 import {
   PrescribeVisitTemplateButtons,
   RX_PAD_TEMPLATE_EMPTY_MESSAGE,
   RX_PAD_TEMPLATE_SAVE_FAILED_MESSAGE,
 } from "@/components/cockpit/rx/prescribe/PrescribeVisitTemplateButtons";
 
-const api = vi.hoisted(() => ({ createRxTemplate: vi.fn() }));
+const api = vi.hoisted(() => ({
+  createRxTemplate: vi.fn(),
+  listRxTemplates: vi.fn(),
+  updateRxTemplate: vi.fn(),
+}));
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
   return { ...actual, ...api };
@@ -20,9 +26,27 @@ vi.mock("@/components/ehr/TemplatePicker", () => ({
   default: ({ open }: { open: boolean }) => (open ? <div data-testid="picker-open" /> : null),
 }));
 
+/** The buttons sit on an open visit, whose form Undo writes to. */
+const render = (ui: ReactNode) =>
+  renderPlain(
+    <RxFormProvider
+      appointmentId="appt-1"
+      patientId="pat-1"
+      token="test-token"
+      entryMode="structured"
+      initialFields={createEmptyRxFormFields()}
+      autosaveEnabled={false}
+      prescriptionIdRef={{ current: null }}
+      onPrescriptionCreated={() => {}}
+    >
+      {ui}
+    </RxFormProvider>,
+  );
+
 const alertSpy = vi.fn();
 beforeEach(() => {
   vi.clearAllMocks();
+  api.listRxTemplates.mockResolvedValue({ data: { templates: [] } });
   vi.spyOn(window, "alert").mockImplementation(alertSpy);
   vi.spyOn(window, "prompt").mockReturnValue("Dummy fever visit");
 });
@@ -42,7 +66,7 @@ describe("PrescribeVisitTemplateButtons", () => {
   });
 
   it("saves one visit_full template under the name given", async () => {
-    api.createRxTemplate.mockResolvedValue({});
+    api.createRxTemplate.mockResolvedValue({ data: { template: { id: "tpl-new" } } });
     render(
       <PrescribeVisitTemplateButtons
         token="test-token"

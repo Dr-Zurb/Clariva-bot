@@ -24,7 +24,7 @@ export function VoiceGuestNotice({ recordingMode }: { recordingMode: RecordingMo
         <label className="shrink-0 text-xs text-gray-600">
           <span className="sr-only">Language</span>
           <select
-            className="rounded border border-gray-300 px-1.5 py-0.5 text-xs text-gray-900"
+            className="rounded border border-gray-300 bg-white px-1.5 py-0.5 text-xs text-gray-900"
             value={lang}
             onChange={(event) => setLang(event.target.value as VoiceNoticeLang)}
             aria-label="Language"

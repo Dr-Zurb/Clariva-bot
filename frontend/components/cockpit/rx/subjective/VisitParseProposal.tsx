@@ -14,6 +14,7 @@ import type { ReactNode } from "react";
 import { Plus, Sparkles, X } from "lucide-react";
 
 import type { AiParsedComplaint } from "@/lib/api/complaint-parse";
+import { formatComplaintDisplayName } from "@/lib/cockpit/complaint-display";
 import type { AiParsedMedicine } from "@/lib/api/medicine-parse";
 import type {
   VisitInvestigationItem,
@@ -107,7 +108,7 @@ function groupHeading(tab: VisitParseTabId, count: number): string {
 function appliedSummaryParts(applied: VisitParseProposalDto): string[] {
   const parts: string[] = [];
   for (const complaint of applied.subjective) {
-    if (complaint.name.trim()) parts.push(complaint.name);
+    if (complaint.name.trim()) parts.push(formatComplaintDisplayName(complaint.name));
   }
   for (const vital of applied.vitals) {
     parts.push(summarizeVital(vital));
@@ -327,14 +328,14 @@ export function VisitParseProposal({
           onAddTab={onAddTab}
         >
           {visibleSubjective.map((row) => {
-            const detail = summarizeComplaint(row.complaint);
+            const name = formatComplaintDisplayName(row.complaint.name);
             return (
               <ProposalRow
-                key={`${row.complaint.name}-${row.index}`}
-                name={row.complaint.name}
-                detail={detail}
+                key={`${name}-${row.index}`}
+                name={name}
+                detail={summarizeComplaint(row.complaint)}
                 quote={row.resolved.kind === "quote" ? row.resolved.quote : undefined}
-                addLabel={`Add ${row.complaint.name}`}
+                addLabel={`Add ${name}`}
                 onAdd={() => onAdd("subjective", row.index)}
               />
             );

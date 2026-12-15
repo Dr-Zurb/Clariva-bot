@@ -104,6 +104,33 @@ export function normalizeTestResults(
   return out;
 }
 
+/**
+ * The tests a template asks for, each once. Value, flag, remark and date were the
+ * old patient's, so they are left out (TPL-D1). Unit and normal range stay.
+ * `date` is the day the doctor is adding results for, when that is known.
+ */
+export function testResultsToFillIn(
+  saved: TestResultRow[] | null | undefined,
+  date: string | null = null,
+): TestResultRow[] {
+  const seen = new Set<string>();
+  const rows: TestResultRow[] = [];
+  for (const row of normalizeTestResults(saved)) {
+    const key = `${row.source}:${row.name.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push({
+      ...row,
+      value: null,
+      interpretation: null,
+      notes: null,
+      date,
+      reportId: null,
+    });
+  }
+  return rows;
+}
+
 const LAB_REPORT_KINDS: readonly LabReportKind[] = ["lab", "imaging"];
 const LAB_REPORT_ENTRY_METHODS: readonly LabReportEntryMethod[] = [
   "manual",
@@ -156,10 +183,8 @@ export function normalizeLabReports(
 
 /** Render one normalized row into a derived `test_results` line. */
 function renderTestResultLine(row: TestResultRow): string {
-  const measurement = [row.value, row.unit]
-    .map((s) => (typeof s === "string" ? s.trim() : ""))
-    .filter(Boolean)
-    .join(" ");
+  // A unit means nothing without its value.
+  const measurement = row.value ? [row.value, row.unit].filter(Boolean).join(" ") : "";
   let line = measurement ? `${row.name}: ${measurement}` : row.name;
   if (row.interpretation) {
     line += ` (${INTERPRETATION_LABELS[row.interpretation]})`;
@@ -171,15 +196,23 @@ function renderTestResultLine(row: TestResultRow): string {
   return line;
 }
 
+/** A test with a unit or a range that nobody has filled in yet. */
+function isWaitingForResult(row: TestResultRow): boolean {
+  if (row.value || row.interpretation || row.notes) return false;
+  return Boolean(row.unit || row.refText) || row.refLow != null || row.refHigh != null;
+}
+
 /**
- * Derive the legacy `test_results` text from structured rows (OBJ-D2). Pure +
+ * Derive the legacy `test_results` text from structured rows (OBJ-D2). Tests not
+ * filled in yet are left out; a name on its own, like "ECG normal", stays. Pure +
  * stable (array order, no `Date.now`). An empty / all-dropped list returns ""
  * so the caller can fall back to the legacy free-text passthrough.
  */
 export function deriveTestResults(rows: TestResultRow[]): string {
-  const normalized = normalizeTestResults(rows);
-  if (normalized.length === 0) return "";
-  return normalized.map(renderTestResultLine).join("\n");
+  return normalizeTestResults(rows)
+    .filter((row) => !isWaitingForResult(row))
+    .map(renderTestResultLine)
+    .join("\n");
 }
 
 /** Format one row for read-only display (card summary / disabled mode). */

@@ -13,6 +13,7 @@ import { createPortal } from "react-dom";
 import { Archive, LayoutTemplate, X } from "lucide-react";
 import { formatMedicineComboHint } from "@/lib/cockpit/medicine-combos";
 import type { DoctorMedicineCombo } from "@/lib/api/doctor-medicine-combos";
+import { refreshSectionTemplates } from "@/hooks/useSectionTemplates";
 import {
   archiveRxTemplate,
   listRxTemplates,
@@ -325,6 +326,7 @@ export default function TemplatePicker({
       setError(null);
       try {
         await archiveRxTemplate(token, template.id);
+        refreshSectionTemplates();
         setTemplates((prev) => prev.filter((t) => t.id !== template.id));
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to archive template");

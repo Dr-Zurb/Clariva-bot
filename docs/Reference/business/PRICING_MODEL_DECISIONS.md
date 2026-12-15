@@ -54,6 +54,8 @@ aggregator" and "don't take a percentage" are the same decision wearing two hats
 
 > **3 Nov 2026 — not applied.** The launch no longer includes the message bot, so this sheet is under review. Cost rebuild, the leaned numbers, and what is still open: [`NOTE-2026-11-03-launch-repricing.md`](./NOTE-2026-11-03-launch-repricing.md). The website still shows the sheet below until that note is accepted.
 
+> **14 Dec 2026 — not applied.** The current sheet is flat plans at Clinic ₹1,999 and Creator ₹3,499 a month: [`NOTE-2026-12-14-price-sheet.md`](./NOTE-2026-12-14-price-sheet.md). It replaces the 4 Dec prices in the next paragraph.
+>
 > **4 Dec 2026 — not applied.** The owner chose flat plans as the working sheet: Clinic ₹1,499 and Creator ₹2,499 a month, no charge per consult, add-ons sold inside the app. It changes locked rules 5, 7, and 8 and reopens three entries in Ruled out. It replaces the 3 Nov lean. [`NOTE-2026-12-04-flat-plans-repricing.md`](./NOTE-2026-12-04-flat-plans-repricing.md). The website still shows the sheet below until the owner says apply.
 
 > Structure locked 2026-08-20 after surviving attack from both directions — "the cap limits our earnings"

@@ -56,7 +56,8 @@ export function buildParsedCueItems(
 ): ParsedCueItem[] {
   const fields = resolveComplaintAttributeFields({
     complaintName: complaint.name,
-    category: complaint.category ?? null,
+    category: complaint.category,
+    laterality: complaint.laterality,
   });
   const items: ParsedCueItem[] = [];
   for (const key of Object.keys(patch) as (keyof ParsedComplaintPatch)[]) {

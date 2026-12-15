@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  addInvestigationSetToFlat,
   applyPanelSelectionToChips,
   canonicalizeOrderLabel,
   createCustomBasket,
   createImagingBasket,
   createPanelBasket,
   deriveInvestigationOrdersJson,
+  findRowWithOrder,
   inferPanelSelectionFromChips,
   isBasketCustomized,
   isBasketMembershipCustomized,
@@ -16,6 +18,7 @@ import {
   parseInvestigationOrdersFromFlat,
   resolveInvestigationOrderCatalog,
   serializeInvestigationOrdersToFlat,
+  splitNamedSetsInFlat,
   suggestInvestigationOrders,
 } from "@/lib/cockpit/investigation-order-catalog";
 import {
@@ -383,5 +386,172 @@ describe("investigation-order-catalog structured derivation (inv-lib-05 / INV-D8
       "Haemoglobin",
       "Chest X-ray",
     ]);
+  });
+});
+
+describe("named sets (INV-D12)", () => {
+  const add = addInvestigationSetToFlat;
+
+  it("opens a set into its tests for counting and saving", () => {
+    expect(splitNamedSetsInFlat("Routine test 2: CBC, ESR; ECG")).toBe("CBC; ESR; ECG");
+    const kept = "LFT: SGOT (AST); Chest X-ray: PA; My film: PA, Lateral; Odd test";
+    expect(splitNamedSetsInFlat(kept)).toBe(kept);
+  });
+
+  it("adds a template under its name and keeps the rest of the list", () => {
+    expect(add("ECG", "Routine test 2", "CBC; ESR")).toMatchObject({
+      value: "ECG; Routine test 2: CBC, ESR",
+      title: "Routine test 2",
+      added: 2,
+    });
+  });
+
+  it("skips a test already listed on its own, or inside a listed panel", () => {
+    expect(add("CBC; LFT", "Routine", "complete blood count; SGOT (AST); ESR; TSH")).toMatchObject({
+      value: "CBC; LFT; Routine: ESR, TSH",
+      added: 2,
+      alreadyListed: 2,
+    });
+  });
+
+  it("keeps two overlapping sets whole, so removing one never empties the other", () => {
+    expect(add("Routine: CBC, ESR", "ANC", "CBC; ESR; HIV")).toMatchObject({
+      value: "Routine: CBC, ESR; ANC: CBC, ESR, HIV",
+      added: 3,
+      sharedWith: [{ title: "Routine", count: 2 }],
+    });
+  });
+
+  it("puts back only what is missing when the same set is added again", () => {
+    expect(add("Routine: CBC, TSH; ECG", "routine", "CBC; ESR")).toMatchObject({
+      value: "Routine: CBC, TSH, ESR; ECG",
+      added: 1,
+      alreadyListed: 1,
+    });
+    expect(add("Routine: CBC, ESR", "Routine", "CBC; ESR")).toMatchObject({
+      value: "Routine: CBC, ESR",
+      added: 0,
+    });
+  });
+
+  it("adds a one-test template as just that test", () => {
+    expect(add("", "Sugar", "HbA1c")).toMatchObject({ value: "HbA1c", title: null });
+  });
+
+  it("keeps a panel with picked tests inside, and gets the same list back", () => {
+    const template =
+      "KFT / RFT; Urine routine; CBC: Haemoglobin, ESR, Odd test; Thyroid profile: TSH; LFT: SGOT (AST), SGPT (ALT)";
+    const { value, added } = add("", "Investigations (4)", template);
+    expect(value).toBe(
+      "Investigations (4): KFT / RFT, Urine routine, CBC (Haemoglobin, ESR, Odd test), Thyroid profile (TSH), LFT (SGOT (AST), SGPT (ALT))",
+    );
+    expect(added).toBe(5);
+    expect(splitNamedSetsInFlat(value)).toBe(template);
+
+    const [pack, ...others] = parseInvestigationOrdersFromFlat(value);
+    expect(others).toEqual([]);
+    expect(pack!.members!.map((m) => [m.label, m.members?.length ?? 0])).toEqual([
+      ["KFT / RFT", 0],
+      ["Urine routine", 0],
+      ["CBC", 3],
+      ["Thyroid profile", 1],
+      ["LFT", 2],
+    ]);
+    expect(serializeInvestigationOrdersToFlat([pack!])).toBe(value);
+    expect(add(value, "Investigations (4)", template)).toMatchObject({ value, added: 0 });
+  });
+
+  it.each([
+    ["Chest X-ray: PA", "Chest X-ray (PA)"],
+    ["CT brain (CECT, left, urgent) — headache, vomiting", "CT brain (CECT, left, urgent, for headache, vomiting)"],
+    ["My film: PA, Lateral", "My film (PA, Lateral)"],
+    ["MRI: knee", "MRI (knee)"],
+    ["USG abdomen, urgent please", "(USG abdomen, urgent please)"],
+    ["Odd (test", "Odd test"],
+  ])("keeps %s inside a package", (order, inside) => {
+    const { value } = add("", "Pack", `CBC; ${order}`);
+    expect(value).toBe(`Pack: CBC, ${inside}`);
+    const [pack, ...others] = parseInvestigationOrdersFromFlat(value);
+    expect(others).toEqual([]);
+    expect(pack!.members).toHaveLength(2);
+    expect(serializeInvestigationOrdersToFlat([pack!])).toBe(value);
+    expect(add(value, "Pack", `CBC; ${order}`).added).toBe(0);
+  });
+
+  it("gives a scan its details back when the package is opened up", () => {
+    const { value } = add("", "Pack", "CBC; CT brain (CECT, left, urgent) — headache, vomiting");
+    const [, scan] = parseInvestigationOrdersFromFlat(splitNamedSetsInFlat(value));
+    expect(scan).toMatchObject({
+      kind: "imaging",
+      requisition: {
+        contrast: "contrast",
+        site: "left",
+        urgency: "urgent",
+        indication: "headache, vomiting",
+      },
+    });
+  });
+
+  it("does not take a trimmed panel for the whole one", () => {
+    // Listed CBC is only Hb, so the package still brings the whole CBC.
+    expect(add("CBC: Haemoglobin", "Pack", "CBC; ESR").added).toBe(2);
+    expect(add("CBC", "Pack", "CBC: Haemoglobin; ESR; TSH")).toMatchObject({
+      added: 2,
+      alreadyListed: 1,
+    });
+    // Saving both as one template keeps the wider request.
+    expect(splitNamedSetsInFlat("Pack: CBC (Haemoglobin), ESR; CBC")).toBe("CBC; ESR");
+  });
+
+  it("keeps a scan's details inside the set, and finds it again", () => {
+    const once = add("", "Headache", "CBC; CT brain (CECT)").value;
+    expect(once).toBe("Headache: CBC, CT brain (CECT)");
+    expect(add(once, "Headache", "CBC; CT brain (CECT)").added).toBe(0);
+    expect(splitNamedSetsInFlat(once)).toBe("CBC; CT brain (CECT)");
+  });
+
+  it.each([
+    ["Routine test (2)", "Routine test (2): CBC, ESR"],
+    ["Fever: adult; day 3, review", "Fever adult day 3 review: CBC, ESR"],
+    ["LFT", "LFT set: CBC, ESR"],
+    ["LFT (2)", "LFT (2) set: CBC, ESR"],
+    ["Investigations (4)", "Investigations (4): CBC, ESR"],
+    ["Fever workup", "Fever workup set: CBC, ESR"],
+    ["Fever profile", "Fever profile: CBC, ESR"],
+    ["ECG", "ECG set: CBC, ESR"],
+  ])("reads back a template named %s as one set", (name, flat) => {
+    const { value } = add("", name, "CBC; ESR");
+    expect(value).toBe(flat);
+    const [order, ...others] = parseInvestigationOrdersFromFlat(value);
+    expect(others).toEqual([]);
+    expect(order).toMatchObject({ kind: "custom", label: flat.split(":")[0] });
+    expect(order!.members).toHaveLength(2);
+    expect(serializeInvestigationOrdersToFlat([order!])).toBe(flat);
+  });
+
+  it("keeps a long name inside the save limit", () => {
+    const { value } = add("", "x".repeat(100), "CBC; ESR");
+    expect(parseInvestigationOrdersFromFlat(value)[0]!.id.length).toBeLessThanOrEqual(64);
+  });
+
+  it("stops at the save limit and says how many were left out", () => {
+    const many = Array.from({ length: 45 }, (_, i) => `Odd test ${i}`).join("; ");
+    const set = add("", "Big", many);
+    expect(set).toMatchObject({ added: 40, leftOut: 5 });
+    expect(parseInvestigationOrdersFromFlat(set.value)[0]!.members).toHaveLength(40);
+
+    const full = Array.from({ length: 40 }, (_, i) => `Odd test ${i}`).join("; ");
+    expect(add(full, "Routine", "CBC; ESR")).toMatchObject({ value: full, added: 0, leftOut: 2 });
+  });
+
+  it("finds the row that already asks for a test", () => {
+    const orders = parseInvestigationOrdersFromFlat("Routine: LFT, CBC; ECG");
+    const rowWith = (text: string) =>
+      findRowWithOrder(parseInvestigationOrdersFromFlat(text)[0]!, orders)?.label;
+    expect(rowWith("CBC")).toBe("Routine");
+    expect(rowWith("routine")).toBe("Routine");
+    expect(rowWith("ECG")).toBe("ECG");
+    // LFT covers it, but the doctor can still ask for it by name.
+    expect(rowWith("SGOT (AST)")).toBeUndefined();
   });
 });

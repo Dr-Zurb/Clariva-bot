@@ -227,12 +227,12 @@ describe("vh-05 · opted-in depth stacks", () => {
 
     const inspection = screen.getByTestId("cvs-subsection-inspection");
     expect(inspection.className).toContain(DEPTH_TONE_RECESSED_SURFACE);
-    expect(inspection.className).not.toContain(DEPTH_TONE_RAIL);
+    expect(inspection.className).not.toContain(DEPTH_TONE_RAIL_BY_FAMILY.objective);
     expect(inspection.querySelector("span.h-1\\.5.rounded-sm")).toBeTruthy();
 
     fireEvent.click(screen.getByTestId("cvs-subsection-toggle-auscultation"));
     const findingCard = screen.getByTestId("cvs-chip-group-card-auscultation-s1_s2");
-    expect(findingCard.className).toContain(DEPTH_TONE_RAIL);
+    expect(findingCard.className).toContain(DEPTH_TONE_RAIL_BY_FAMILY.objective);
   });
 
   it("subsection status dots reflect captured data on smoking cards", () => {
@@ -251,7 +251,7 @@ describe("vh-05 · opted-in depth stacks", () => {
 
     const smokingSection = screen.getByTestId("social-smoking-card");
     const smokingDot = smokingSection.querySelector("span.h-1\\.5.rounded-sm");
-    expect(smokingDot?.className).toContain("bg-primary");
+    expect(smokingDot?.className).toContain("bg-soap-subjective");
   });
 
   it("general appearance finding rows are uniformly raised with depth rails", () => {
@@ -297,11 +297,19 @@ describe("vh-05 · opted-in depth stacks", () => {
 });
 
 describe("vh-05 · L1 family accent (vh-04)", () => {
-  it("SOAP families share one primary L1 rail token", () => {
-    expect(SOAP_TAB_FAMILY_ACCENT.subjective).toBe(SOAP_TAB_FAMILY_ACCENT.objective);
-    expect(SOAP_TAB_FAMILY_ACCENT.assessment).toBe(SOAP_TAB_FAMILY_ACCENT.objective);
-    expect(SOAP_TAB_FAMILY_ACCENT.plan).toBe(SOAP_TAB_FAMILY_ACCENT.objective);
-    expect(SOAP_TAB_FAMILY_ACCENT.objective).toContain("border-l-primary");
+  it("each SOAP family has its own L1 rail hue (owner, 13 Dec 2026)", () => {
+    for (const family of ["subjective", "objective", "assessment", "plan"] as const) {
+      expect(SOAP_TAB_FAMILY_ACCENT[family]).toContain(`border-l-soap-${family}`);
+    }
+  });
+
+  it("tints the section icon with the family it is drawn in, and stays plain outside one", () => {
+    const { container, rerender } = render(
+      <SoapTabFamilyProvider family="plan">{sectionHeaderIcon(Activity)}</SoapTabFamilyProvider>,
+    );
+    expect(container.querySelector('[data-soap-family="plan"]')).toHaveClass("text-soap-plan");
+    rerender(<>{sectionHeaderIcon(Activity)}</>);
+    expect(container.querySelector("[data-soap-family]")).toBeNull();
   });
 
   it("applies family accent only on L1 section shells, not subsections", () => {

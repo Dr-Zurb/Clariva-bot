@@ -121,6 +121,12 @@ describe("buildComplaintSummary", () => {
     ).toBe("sharp · ↑ bending · ↓ standing");
   });
 
+  it("names the box when it is not about better or worse", () => {
+    const fever: Complaint = { id: "f1", name: "Fever", category: "fever", aggravating: "yes" };
+    expect(buildComplaintSummary(fever)).toBe("Chills: yes");
+    expect(buildComplaintSummary({ ...fever, name: "Fever, chills" })).toBe("");
+  });
+
   it("excludes notes from the inline summary (shown beside it)", () => {
     expect(
       buildComplaintSummary({

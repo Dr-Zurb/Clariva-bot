@@ -19,6 +19,10 @@ import {
   type LetterheadPreviewMedicine,
 } from "@/components/settings/LetterheadPagePreview";
 import { LetterheadPreviewPane } from "@/components/settings/LetterheadPreviewPane";
+import {
+  GuidesOnPaper,
+  type GuidesOnPaperProps,
+} from "@/components/cockpit/rx/GuidesOnPaper";
 import { Button } from "@/components/ui/button";
 import { parseDoseSchedulePattern } from "@/lib/chart/chart-medication";
 import {
@@ -163,6 +167,7 @@ export function letterheadPreviewModelFromRx(
       planCustomSections: vm.planCustomSections,
       objectiveCustomSections: vm.objectiveCustomSections,
       medicines: (vm.medicines ?? []).map(formatPreviewMedicine),
+      guideTitles: vm.guideTitles,
     },
   };
 }
@@ -185,6 +190,8 @@ export interface PrescriptionPatientPreviewProps {
   onFinish?: () => void;
   onPrint?: () => void;
   onDownload?: () => void;
+  /** Library guides of this visit that can be printed too. */
+  guidesOnPaper?: Omit<GuidesOnPaperProps, "busy">;
 }
 
 const PrescriptionPatientPreview: React.FC<PrescriptionPatientPreviewProps> = ({
@@ -205,6 +212,7 @@ const PrescriptionPatientPreview: React.FC<PrescriptionPatientPreviewProps> = ({
   onFinish,
   onPrint,
   onDownload,
+  guidesOnPaper,
 }) => {
   const busy = sending || printBusy || finishBusy;
   const hasCommitActions = Boolean(
@@ -304,6 +312,10 @@ const PrescriptionPatientPreview: React.FC<PrescriptionPatientPreviewProps> = ({
               <p role="status" className="text-sm text-green-700">
                 {commitSuccess}
               </p>
+            ) : null}
+
+            {canPrint && guidesOnPaper ? (
+              <GuidesOnPaper {...guidesOnPaper} busy={busy} />
             ) : null}
 
             {hasCommitActions ? (

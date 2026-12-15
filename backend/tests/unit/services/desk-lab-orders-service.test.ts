@@ -43,6 +43,21 @@ const NEW_RX = '00000000-0000-0000-0000-0000000000a2';
 const CBC = { id: 'ord-cbc', label: 'CBC', kind: 'panel' };
 const LFT = { id: 'ord-lft', label: 'LFT', kind: 'panel' };
 
+const PACK = {
+  id: 'custom:routine',
+  label: 'Routine',
+  kind: 'custom',
+  members: [{ ...CBC, members: [{ id: 'hb', label: 'Haemoglobin', kind: 'analyte' }] }, LFT],
+};
+const packRow = {
+  appointment_id: APT_ID,
+  order_id: PACK.id,
+  status: 'not_done',
+  reason_code: 'done_outside',
+  reason_note: null,
+  document_id: null,
+};
+
 type QueryResult = { data: unknown; error: unknown };
 
 function listChain(result: QueryResult) {
@@ -88,6 +103,28 @@ describe('projectInvestigationOrders', () => {
         documentId: null,
       },
     ]);
+  });
+});
+
+describe('a package on the desk list (INV-D12)', () => {
+  const ids = (orders: Array<{ orderId: string }>) => orders.map((order) => order.orderId);
+
+  it('lists each test once, and a panel as one line whatever was picked in it', () => {
+    expect(ids(projectInvestigationOrders([LFT, PACK]))).toEqual(['ord-lft', 'ord-cbc']);
+  });
+
+  it('keeps a renamed X-ray as one line', () => {
+    const film = {
+      id: 'custom:my film',
+      label: 'My film',
+      kind: 'custom',
+      members: [{ id: 'pa', label: 'PA', kind: 'custom' }],
+    };
+    expect(ids(projectInvestigationOrders([film]))).toEqual(['custom:my film']);
+  });
+
+  it('leaves a package the desk already closed as one line', () => {
+    expect(ids(projectInvestigationOrders([PACK], new Set([PACK.id])))).toEqual([PACK.id]);
   });
 });
 
@@ -456,6 +493,27 @@ describe('listPendingLabAppointments', () => {
     });
   });
 
+  it('counts each test of a package, and does not reopen one closed as a whole', async () => {
+    const prescriptions = [{ ...attestedRx, investigations_orders_json: [PACK] }];
+    mockPending({
+      appointments: [baseApt],
+      prescriptions,
+      documents: [],
+      fulfillments: [{ ...packRow, order_id: 'ord-cbc' }],
+    });
+    const [open] = await listPendingLabAppointments(DOCTOR_ID, 'cid', ACTOR_ID);
+    expect(open).toMatchObject({ orders_total: 2, orders_closed: 1, report_uploaded: false });
+
+    mockPending({
+      appointments: [baseApt],
+      prescriptions,
+      documents: [],
+      fulfillments: [packRow],
+    });
+    const [closed] = await listPendingLabAppointments(DOCTOR_ID, 'cid', ACTOR_ID);
+    expect(closed).toMatchObject({ orders_total: 1, orders_closed: 1, report_uploaded: true });
+  });
+
   it('keeps an appointment that only has papers / outside documents', async () => {
     mockPending({
       appointments: [baseApt],
@@ -635,6 +693,32 @@ describe('upsertLabOrderFulfillments', () => {
     });
     return { fulfill };
   }
+
+  it('opens a package into its tests when the desk undoes closing it', async () => {
+    const { fulfill } = mockWrite({
+      prescriptions: [
+        {
+          id: NEW_RX,
+          appointment_id: APT_ID,
+          attested_at: '2026-09-13T00:00:00.000Z',
+          superseded_by_id: null,
+          created_at: '2026-09-13T00:00:00.000Z',
+          investigations_orders_json: [PACK],
+        },
+      ],
+    });
+    fulfill.order
+      .mockResolvedValueOnce({ data: [packRow], error: null })
+      .mockResolvedValueOnce({ data: [], error: null });
+    const orders = await upsertLabOrderFulfillments(APT_ID, DOCTOR_ID, 'cid', ACTOR_ID, [
+      { orderId: PACK.id, status: 'pending' },
+    ]);
+    expect(fulfill.delete).toHaveBeenCalled();
+    expect(orders.map((order) => [order.orderId, order.status])).toEqual([
+      ['ord-cbc', 'pending'],
+      ['ord-lft', 'pending'],
+    ]);
+  });
 
   it('rejects an order that is not on the attested visit', async () => {
     mockWrite({});

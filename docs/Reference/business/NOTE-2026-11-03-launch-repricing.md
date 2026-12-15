@@ -2,7 +2,7 @@
 
 **Date:** 3 Nov 2026.
 **Status:** Parked. Read this, then pick a sheet. Nothing below is locked, and nothing on the site has changed.
-**4 Dec 2026:** the ₹999 / 30 / ₹29 lean below is replaced by [`NOTE-2026-12-04-flat-plans-repricing.md`](./NOTE-2026-12-04-flat-plans-repricing.md), which is also not applied. The cost rebuild in this note still stands.
+**4 Dec 2026:** the ₹999 / 30 / ₹29 lean below is replaced by [`NOTE-2026-12-04-flat-plans-repricing.md`](./NOTE-2026-12-04-flat-plans-repricing.md), which is also not applied. The cost rebuild in this note still stands. **14 Dec 2026:** the current prices are in [`NOTE-2026-12-14-price-sheet.md`](./NOTE-2026-12-14-price-sheet.md).
 **Still published:** ₹999 a month, 20 teleconsults included, ₹49 after that, cap ₹12,499. Home card and [`/pricing`](../../../frontend/app/pricing/page.tsx).
 **Owner:** Founder (commercial). Track **G2** in [`tracks.md`](../../Work/Business/tracks.md).
 **6 Dec 2026:** the transcript and recording lines below describe the old Twilio path. Transcription is off and Twilio records nothing, in code, not yet deployed; consult voice kept by the doctor's choice is free ([browser-recording plan](../../Work/Product%20plans/browser-recording/v1.md), BR-2, BR-11).

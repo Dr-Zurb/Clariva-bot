@@ -12,6 +12,7 @@
 
 import type { PrescriptionMedicine } from '../../types/prescription';
 import type { OutputCustomSubsection } from '../../utils/custom-subsections';
+import type { HandoutPrint } from '../../types/handout';
 import type {
   LetterheadBackgroundPreset,
   LetterheadImageFit,
@@ -153,6 +154,8 @@ export interface PrescriptionPdfBodyData {
    * Empty/absent → no block rendered.
    */
   objectiveCustomSections?: OutputCustomSubsection[];
+  /** Library guides given at this visit, printed with a QR code. Null when none. */
+  handouts?: HandoutPrint | null;
 }
 
 export interface PrescriptionPdfData {

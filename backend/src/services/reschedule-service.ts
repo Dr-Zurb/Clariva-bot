@@ -17,10 +17,11 @@ import {
 import { handleSupabaseError } from '../utils/db-helpers';
 import { getAvailableSlots } from './availability-service';
 import { getDoctorSettings } from './doctor-settings-service';
-import { resolveOpdModeFromSettings } from './opd/opd-mode-service';
+import { resolveSessionDayMode } from './opd/opd-mode-service';
 import {
   createQueueEntryAfterBooking,
   deleteQueueEntryByAppointmentId,
+  sessionDateFromAppointmentDate,
 } from './opd/opd-queue-service';
 
 const SLOT_INTERVAL_MS = env.SLOT_INTERVAL_MINUTES * 60 * 1000;
@@ -39,11 +40,12 @@ async function loadReschedulableAppointment(
   id: string;
   doctor_id: string;
   status: string;
+  appointment_date: string;
   consultation_type: string | null;
 }> {
   const { data, error } = await supabase
     .from('appointments')
-    .select('id, doctor_id, status, consultation_type')
+    .select('id, doctor_id, status, appointment_date, consultation_type')
     .eq('id', appointmentId)
     .single();
 
@@ -92,18 +94,19 @@ async function checkSlotConflict(
 
 async function applyRescheduleDate(
   supabase: SupabaseClient,
-  appointmentId: string,
-  doctorId: string,
+  row: { id: string; doctor_id: string; appointment_date: string },
   newSlotStart: Date,
   correlationId: string
 ): Promise<void> {
+  const { id: appointmentId, doctor_id: doctorId } = row;
   const settings = await getDoctorSettings(doctorId);
-  const opdMode = resolveOpdModeFromSettings(settings);
   const timezone = settings?.timezone ?? 'Asia/Kolkata';
+  const oldSession = sessionDateFromAppointmentDate(new Date(row.appointment_date), timezone);
+  const newSession = sessionDateFromAppointmentDate(newSlotStart, timezone);
+  // The new day's own mode, which can differ from the clinic's usual one.
+  const { mode: opdMode } = await resolveSessionDayMode(supabase, doctorId, newSession);
 
-  if (opdMode === 'queue') {
-    await deleteQueueEntryByAppointmentId(appointmentId, correlationId);
-  } else {
+  if (opdMode === 'slot') {
     const slotEnd = new Date(newSlotStart.getTime() + SLOT_INTERVAL_MS);
     const hasConflict = await checkSlotConflict(
       supabase,
@@ -116,6 +119,10 @@ async function applyRescheduleDate(
     if (hasConflict) {
       throw new ConflictError('This time slot is no longer available');
     }
+  }
+  // Leaving a day also leaves its queue, even when the new day uses clock times.
+  if (opdMode === 'queue' || newSession !== oldSession) {
+    await deleteQueueEntryByAppointmentId(appointmentId, correlationId);
   }
 
   const { error } = await supabase
@@ -196,7 +203,7 @@ export async function rescheduleAppointmentToNextAvailable(
     throw new ValidationError('Cannot reschedule to a slot in the past');
   }
 
-  await applyRescheduleDate(supabase, appointmentId, row.doctor_id, nextStart, correlationId);
+  await applyRescheduleDate(supabase, row, nextStart, correlationId);
 
   logger.info(
     {
@@ -229,7 +236,7 @@ export async function rescheduleAppointmentToSpecificSlot(
   }
 
   const row = await loadReschedulableAppointment(supabase, appointmentId, correlationId);
-  await applyRescheduleDate(supabase, appointmentId, row.doctor_id, newSlotStart, correlationId);
+  await applyRescheduleDate(supabase, row, newSlotStart, correlationId);
 
   logger.info(
     {

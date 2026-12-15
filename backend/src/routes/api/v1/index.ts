@@ -12,6 +12,7 @@ import availabilityRoutes from './availability';
 import blockedTimesRoutes from './blocked-times';
 import prescriptionRoutes from './prescriptions';
 import publicPrescriptionRoutes from './public-prescription-routes';
+import publicHandoutRoutes from './public-handout-routes';
 import publicDoctorRoutes from './public-doctor-routes';
 import drugMasterRoutes from './drug-master';
 import drugInteractionsRoutes from './drug-interactions-routes';
@@ -41,6 +42,8 @@ import doctorDrugUsageRoutes from './doctor-drug-usage';
 import doctorMedicineComboRoutes from './doctor-medicine-combo';
 import doctorMedicinePackSuggestionRoutes from './doctor-medicine-pack-suggestion';
 import doctorComplaintComboRoutes from './doctor-complaint-combo';
+import doctorHandoutRoutes from './doctor-handouts';
+import doctorInvestigationHabitRoutes from './doctor-investigation-habit';
 import complaintMasterRoutes from './complaint-master';
 import medicinesRoutes from './medicines';
 import noteFavoritesRoutes from './note-favorites';
@@ -115,6 +118,9 @@ router.use('/prescriptions', prescriptionRoutes);
 // HMAC-token gate inside the controller (no auth middleware here).
 // GET /api/v1/public/prescriptions/:id?t=<token>
 router.use('/public/prescriptions', publicPrescriptionRoutes);
+
+// Guides a patient opens from the prescription QR. The code is the gate.
+router.use('/public/handouts', publicHandoutRoutes);
 
 // Patient clinical-AI notice. More specific than `/public`.
 router.use('/public/clinical-ai', publicClinicalAiRoutes);
@@ -216,6 +222,10 @@ router.use('/doctors/me/drug-usage', doctorDrugUsageRoutes);
 router.use('/doctors/me/medicine-combos', doctorMedicineComboRoutes);
 router.use('/doctors/me/medicine-pack-suggestions', doctorMedicinePackSuggestionRoutes);
 router.use('/doctors/me/complaint-combos', doctorComplaintComboRoutes);
+// Handout library: the doctor's own patient guides (migration 302)
+router.use('/doctors/me/handouts', doctorHandoutRoutes);
+// Per-doctor attested single-test habits for the Investigations search box
+router.use('/doctors/me/investigation-habits', doctorInvestigationHabitRoutes);
 
 // subjective-tab · subj-06: complaint lookup + per-doctor note favourites
 router.use('/complaints', complaintMasterRoutes);

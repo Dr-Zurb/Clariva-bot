@@ -1,7 +1,13 @@
 /**
  * Patient-facing Rx lines. Keep in lockstep with
- * `backend/src/utils/vitals-format.ts` and `allergy-format.ts`.
+ * `backend/src/utils/vitals-format.ts`, `allergy-format.ts` and
+ * `social-history-format.ts`.
  */
+
+import {
+  serializeSocialHistory,
+  type SocialHistoryStructured,
+} from "@/lib/cockpit/social-history";
 
 export function formatAllergiesForOutput(
   allergies:
@@ -30,6 +36,18 @@ export function formatAllergiesForOutput(
   // print a false negative over a real allergy.
   if (parts.length > 0) return parts.join(" · ");
   return options.noKnownAllergies ? "No known allergies" : null;
+}
+
+/**
+ * Social history as it prints. Sexual history is for the doctor only, because
+ * family members often read the prescription.
+ */
+export function formatSocialHistoryForOutput(
+  text: string | null | undefined,
+  structured?: SocialHistoryStructured | null
+): string | null {
+  if (!structured) return text?.trim() || null;
+  return serializeSocialHistory({ ...structured, sexual: undefined }) || null;
 }
 
 export function formatVitalsForOutput(v: {

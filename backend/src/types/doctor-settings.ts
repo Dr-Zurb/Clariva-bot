@@ -438,6 +438,12 @@ export interface DoctorSettingsRow {
    */
   prescribe_section_hidden: string[];
   /**
+   * Exam cards / migration 305: the exam cards the doctor keeps on the
+   * Examination section, in their order. Empty = the starting cards for the
+   * speciality. Card ids only (not PHI). View-only.
+   */
+  exam_cards: string[];
+  /**
    * assessment-plan-custom-sections / migration 178: per-doctor default custom
    * Assessment-tab sections. Seeds fresh visits when empty; doctor-authored
    * headings/structure only (mirrors objective_custom_sections). Not PHI.

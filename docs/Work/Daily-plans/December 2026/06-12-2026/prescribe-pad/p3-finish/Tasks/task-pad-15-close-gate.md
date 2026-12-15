@@ -141,6 +141,8 @@ Owner decision 9 in the product plan. The switch reads `Rx pad | SOAP` (at first
 
 ### The switch: first on the row, no caption, a slide — 6 Dec 2026
 
+> **Position changed 13 Dec 2026 (owner):** the switch now sits just after the pane buttons (`CockpitPalette.tsx`). Their number differs by mode, but everything after them is the same, so the 90 px jump described here does not return. The same day the small AxoAid icon was taken out of the pane buttons; the named AxoAid button opens and closes it.
+
 The owner, with a screenshot: two "layouts" side by side were confusing (the "Layout" caption next to the Layouts menu), and switching was glitchy, sharp and flickery.
 
 - **Seen (frame recorder on `…a2`, 1440 wide, development build):** after a click nothing changed for 112–186 ms, the switch highlight included; switching to SOAP then showed the Objective tab's placeholder bars for ~110 ms; the switch jumped 90 px sideways, because the pane buttons after it differ by mode. Column widths were steady on the retest.

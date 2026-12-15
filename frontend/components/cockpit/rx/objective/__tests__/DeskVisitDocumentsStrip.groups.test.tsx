@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { DeskVisitDocumentsStrip } from "@/components/cockpit/rx/objective/DeskVisitDocumentsStrip";
 import type { VisitDocument } from "@/types/visit-documents";
 
@@ -13,6 +13,13 @@ const harness = vi.hoisted(() => ({
     seedFields: () => undefined,
     state: { fields: { labReports: [], testResultsStructured: [] } },
   },
+}));
+
+const mockPageUrl = vi.hoisted(() => vi.fn());
+
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
+  getVisitDocumentPageDownloadUrl: (...args: unknown[]) => mockPageUrl(...args),
 }));
 
 vi.mock("@tanstack/react-query", () => ({
@@ -76,5 +83,20 @@ describe("DeskVisitDocumentsStrip groups", () => {
     expect(screen.queryByText("From staff")).not.toBeInTheDocument();
     expect(screen.getByText("From the patient")).toBeInTheDocument();
     expect(screen.queryByTestId("desk-lab-extract")).not.toBeInTheDocument();
+  });
+
+  it("opens a patient's photo in a popup with a link to the original", async () => {
+    const doc = document("patient-1", "patient");
+    doc.pages[0]!.file_type = "image/jpeg";
+    harness.documents = [doc];
+    mockPageUrl.mockResolvedValue({ data: { downloadUrl: "https://signed/page.jpg" } });
+    render(<DeskVisitDocumentsStrip />);
+
+    fireEvent.click(screen.getByRole("button", { name: /^Open .*file 1$/ }));
+    expect(await screen.findByRole("link", { name: "Open original" })).toHaveAttribute(
+      "href",
+      "https://signed/page.jpg",
+    );
+    expect(mockPageUrl).toHaveBeenCalledWith("tok", "appt-1", "patient-1", "patient-1-page");
   });
 });

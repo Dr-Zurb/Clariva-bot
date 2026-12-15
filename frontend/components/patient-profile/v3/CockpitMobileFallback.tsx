@@ -83,7 +83,7 @@ export default function CockpitMobileFallback({
       data-testid="cockpit-v3-mobile-fallback"
       className="flex h-full min-h-0 flex-col"
     >
-      <ChartSenseOpenButton className="mx-2 mt-2 h-11 justify-center border border-border bg-background text-sm" />
+      <ChartSenseOpenButton className="mx-2 mt-2 h-11 justify-center border border-border bg-background text-sm text-ai" />
       {safetyDock ? (
         <div
           data-testid="cockpit-v3-mobile-safety-dock"

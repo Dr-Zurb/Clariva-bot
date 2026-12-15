@@ -135,6 +135,7 @@ import {
 } from "@/lib/cockpit/social-history-wellbeing";
 import { RX_FIELD_INPUT_CLASS } from "@/components/cockpit/rx/sections/field-styles";
 import { SubjectiveSectionTemplateButton } from "@/components/cockpit/rx/subjective/SubjectiveSectionTemplateButton";
+import { TemplateNoticeLine } from "@/components/cockpit/rx/templates/TemplateNoticeLine";
 import {
   durationUnitChipLabel,
   maxForDurationUnit,
@@ -1125,6 +1126,7 @@ export function SocialHistoryField({
       actions={!disabled ? <SubjectiveSectionTemplateButton scope="social_history" /> : undefined}
     >
         <LastVisitSocialHistoryStrip disabled={disabled} />
+        <TemplateNoticeLine scope="social_history" />
         <CollapsibleContainer
           title="Tobacco, alcohol & drugs"
           toggleLabel="Toggle tobacco, alcohol and drugs cluster"
@@ -2564,7 +2566,7 @@ export function SocialHistoryField({
         </CollapsibleContainer>
 
         <CollapsibleContainer
-          title="Sexual history"
+          title="Sexual history (private)"
           toggleLabel="Toggle sexual history"
           ariaLabel="Sexual history"
           variant="subsection"

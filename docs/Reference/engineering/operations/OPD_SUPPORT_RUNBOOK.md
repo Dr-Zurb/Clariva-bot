@@ -91,6 +91,8 @@ OPD-tab tray surfaces flagged rows. Bulk actions:
 
 Per-row overrides supported.
 
+Both reschedule actions follow the new day's own mode (`resolveSessionDayMode`) and remove the visit from the old day's queue. Rows moved before this rule may still have a queue entry on the old day.
+
 ### Auto-reschedule fallback (DL-8)
 
 If the doctor does not action within **24h**, the fallback worker (`runOpdOverrunFallbackCron`, hourly) auto-reschedules with `triggered_by = 'system_overrun_fallback'`.

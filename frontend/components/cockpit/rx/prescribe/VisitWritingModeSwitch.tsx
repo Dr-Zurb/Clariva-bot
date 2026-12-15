@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * prescribe-pad (pad-05): the `Rx pad | SOAP` switch at the start of the visit
- * screen's top row (PP-6). Named "Rx pad" from 6 Dec 2026 (owner); the stored
+ * prescribe-pad (pad-05): the `Rx pad | SOAP` switch on the visit screen's
+ * top row, just after the pane buttons (PP-6). Named "Rx pad" from 6 Dec 2026 (owner); the stored
  * value stays `prescribe`. It carries no "Layout" caption, so it is not
  * confused with the Layouts menu on the same row.
  *

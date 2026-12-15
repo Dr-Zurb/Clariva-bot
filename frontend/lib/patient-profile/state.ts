@@ -353,6 +353,16 @@ export function shouldAutoStartInClinicVisit(
   return apptDay <= today;
 }
 
+/**
+ * A cancelled or no-show visit cannot be moved, so "Reschedule" books a new
+ * one for the same patient. Any other visit is moved.
+ */
+export function isBookAgain(appointment: {
+  status: CockpitAppointmentStatus;
+}): boolean {
+  return appointment.status === "cancelled" || appointment.status === "no_show";
+}
+
 export function primaryCtaFor(
   state: CockpitState,
   modality: CockpitConsultationModality | null | undefined,

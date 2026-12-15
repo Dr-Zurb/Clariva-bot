@@ -8,6 +8,8 @@ import {
   type LabExtractConfirmRow,
   type LabExtractVerifyGroup,
 } from "@/components/cockpit/rx/objective/LabExtractVerifyDialog";
+import { AttachmentViewerDialog } from "@/components/cockpit/rx/media/AttachmentViewerDialog";
+import { useAttachmentFiles } from "@/components/cockpit/rx/media/useAttachmentFiles";
 import { todayIsoDate } from "@/components/cockpit/rx/objective/TestResultsList";
 import { useOptionalRxForm } from "@/components/cockpit/rx/RxFormContext";
 import { usePrescriptionFormShell } from "@/components/cockpit/rx/PrescriptionFormShellContext";
@@ -78,6 +80,10 @@ export function DeskVisitDocumentsStrip({
   const [extractError, setExtractError] = useState<string | null>(null);
   const [extractingPageId, setExtractingPageId] = useState<string | null>(null);
   const [extractingDocId, setExtractingDocId] = useState<string | null>(null);
+  const [openPage, setOpenPage] = useState<{
+    documentId: string;
+    pageId: string;
+  } | null>(null);
   const [verifyOpen, setVerifyOpen] = useState(false);
   const [reportDate, setReportDate] = useState(todayIsoDate);
   const [groups, setGroups] = useState<LabExtractVerifyGroup[]>([]);
@@ -130,18 +136,39 @@ export function DeskVisitDocumentsStrip({
 
   const busy = extractingPageId !== null || extractingDocId !== null;
 
-  async function openPage(documentId: string, pageId: string) {
-    if (!token || !appointmentId) return;
-    const res = await getVisitDocumentPageDownloadUrl(
-      token,
-      appointmentId,
-      documentId,
-      pageId
-    );
-    if (res.data.downloadUrl) {
-      window.open(res.data.downloadUrl, "_blank", "noopener,noreferrer");
-    }
-  }
+  const openDocumentId = openPage?.documentId ?? null;
+  const viewerFiles = useMemo(() => {
+    const doc = documents.find((item) => item.id === openDocumentId);
+    if (!doc) return [];
+    return doc.pages.map((page) => ({
+      id: page.id,
+      name: documentHeading(doc),
+      fileType: page.file_type,
+    }));
+  }, [documents, openDocumentId]);
+
+  const requestPageLink = useCallback(
+    async (pageId: string) => {
+      const doc = documents.find((item) =>
+        item.pages.some((page) => page.id === pageId)
+      );
+      if (!doc) throw new Error("Document unavailable");
+      const res = await getVisitDocumentPageDownloadUrl(
+        token,
+        appointmentId,
+        doc.id,
+        pageId
+      );
+      return res.data.downloadUrl;
+    },
+    [appointmentId, documents, token]
+  );
+  const { store, fetchAhead } = useAttachmentFiles(
+    requestPageLink,
+    documents.some((doc) =>
+      doc.pages.some((page) => !page.file_type.startsWith("image/"))
+    )
+  );
 
   const ensurePrescription = useCallback(async (): Promise<string> => {
     if (!rxForm || !shell) throw new Error("RxForm unavailable");
@@ -362,7 +389,11 @@ export function DeskVisitDocumentsStrip({
                       <button
                         type="button"
                         className="flex h-12 w-12 items-center justify-center rounded-md border bg-background text-xs text-muted-foreground"
-                        onClick={() => void openPage(doc.id, page.id)}
+                        onClick={() =>
+                          setOpenPage({ documentId: doc.id, pageId: page.id })
+                        }
+                        {...fetchAhead(page.id)}
+                        aria-label={`Open ${documentHeading(doc)}, file ${page.page_index + 1}`}
                       >
                         {isImage ? (
                           `p${page.page_index + 1}`
@@ -419,6 +450,17 @@ export function DeskVisitDocumentsStrip({
           {extractError}
         </p>
       ) : null}
+
+      <AttachmentViewerDialog
+        files={viewerFiles}
+        openId={openPage?.pageId ?? null}
+        onOpenIdChange={(pageId) =>
+          setOpenPage((prev) =>
+            prev && pageId ? { documentId: prev.documentId, pageId } : null
+          )
+        }
+        store={store}
+      />
 
       <LabExtractVerifyDialog
         open={verifyOpen}

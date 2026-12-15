@@ -2,13 +2,12 @@
 
 import { useState } from "react";
 import { BookmarkPlus, LayoutTemplate } from "lucide-react";
-import { useRxForm, type RxMedicine } from "@/components/cockpit/rx/RxFormContext";
+import { useRxForm } from "@/components/cockpit/rx/RxFormContext";
+import { useSaveRxTemplate } from "@/components/cockpit/rx/templates/useSaveRxTemplate";
 import TemplatePicker from "@/components/ehr/TemplatePicker";
 import { useDoctorMedicinePackSuggestions } from "@/hooks/useDoctorMedicinePackSuggestions";
-import { createRxTemplate } from "@/lib/api";
 import type { DoctorMedicinePackSuggestion } from "@/lib/api/doctor-medicine-pack-suggestions";
 import {
-  buildMedicinesFromTemplate,
   buildMedicinesTemplateSavePayload,
   defaultMedicinesSaveName,
   MEDICINES_TEMPLATE_SCOPE,
@@ -25,11 +24,8 @@ const ICON_BTN_CLASS =
 
 export interface MedicinesSectionTemplateButtonProps {
   disabled?: boolean;
-  /**
-   * Parent owns instance-id regeneration after a scoped replace
-   * (SET_MEDICINES alone is not enough for stable row keys).
-   */
-  onMedicinesApplied: (medicines: RxMedicine[]) => void;
+  /** Parent adds the medicines, because it owns the row ids. */
+  onApplyTemplate: (template: DoctorRxTemplate) => void;
 }
 
 /**
@@ -38,17 +34,13 @@ export interface MedicinesSectionTemplateButtonProps {
  */
 export function MedicinesSectionTemplateButton({
   disabled = false,
-  onMedicinesApplied,
+  onApplyTemplate,
 }: MedicinesSectionTemplateButtonProps): JSX.Element {
   const { token, state } = useRxForm();
   const [open, setOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const { saving, saveTemplate, sameNameDialog } = useSaveRxTemplate(token);
   const { suggestions, unseenCount, dismissPack, markSeen, removePack } =
     useDoctorMedicinePackSuggestions(token);
-
-  const handleApply = async (template: DoctorRxTemplate) => {
-    onMedicinesApplied(buildMedicinesFromTemplate(template));
-  };
 
   const handleSaveCurrent = async () => {
     if (!medicinesScopeHasContent(state.fields)) {
@@ -56,48 +48,22 @@ export function MedicinesSectionTemplateButton({
       return;
     }
 
-    const payload = buildMedicinesTemplateSavePayload(state.fields);
-    const nameSeed = defaultMedicinesSaveName(state.fields);
-    const name = window.prompt(
-      "Save current medicines as template — enter a short name:",
-      nameSeed,
-    );
-    if (!name?.trim()) return;
-
-    setSaving(true);
-    try {
-      await createRxTemplate(token, { name: name.trim(), ...payload });
-      setOpen(false);
-    } catch (err) {
-      window.alert(err instanceof Error ? err.message : "Failed to save template");
-    } finally {
-      setSaving(false);
-    }
+    await saveTemplate({
+      payload: buildMedicinesTemplateSavePayload(state.fields),
+      promptText: "Save current medicines as template — enter a short name:",
+      nameSeed: defaultMedicinesSaveName(state.fields),
+    });
   };
 
   const handleSaveSuggestion = async (pack: DoctorMedicinePackSuggestion) => {
     const medicines = rxMedicinesFromPackSuggestion(pack);
-    const payload = buildMedicinesTemplateSavePayload({ medicines });
-    const nameSeed = defaultMedicinesSaveName({ medicines });
-    const name = window.prompt(
-      "Save this pack as a template — enter a short name:",
-      nameSeed,
-    );
-    if (!name?.trim()) return;
-
-    setSaving(true);
-    try {
-      const created = await createRxTemplate(token, {
-        name: name.trim(),
-        ...payload,
-      });
-      removePack(pack);
-      return created.data.template;
-    } catch (err) {
-      window.alert(err instanceof Error ? err.message : "Failed to save template");
-    } finally {
-      setSaving(false);
-    }
+    const saved = await saveTemplate({
+      payload: buildMedicinesTemplateSavePayload({ medicines }),
+      promptText: "Save this pack as a template — enter a short name:",
+      nameSeed: defaultMedicinesSaveName({ medicines }),
+    });
+    if (saved) removePack(pack);
+    return saved;
   };
 
   const templateLabel =
@@ -153,12 +119,13 @@ export function MedicinesSectionTemplateButton({
         token={token}
         variant="subjective"
         scope={MEDICINES_TEMPLATE_SCOPE}
-        onApply={handleApply}
+        onApply={onApplyTemplate}
         packSuggestions={suggestions}
         onSavePackSuggestion={handleSaveSuggestion}
         onDismissPackSuggestion={(pack) => void dismissPack(pack)}
         onPackSuggestionsOpened={() => void markSeen()}
       />
+      {sameNameDialog}
     </>
   );
 }

@@ -47,4 +47,6 @@ desk logins free. Relock numbers after the first five paying doctors.
 [`NOTE-2026-11-03-launch-repricing.md`](./NOTE-2026-11-03-launch-repricing.md). Not applied.
 **4 Dec 2026:** the owner chose flat plans as the working sheet: Clinic ₹1,499 and Creator ₹2,499 a month,
 no charge per consult. [`NOTE-2026-12-04-flat-plans-repricing.md`](./NOTE-2026-12-04-flat-plans-repricing.md). Not applied.
+**14 Dec 2026:** the prices are now Clinic ₹1,999 and Creator ₹3,499 a month. Current sheet and margins:
+[`NOTE-2026-12-14-price-sheet.md`](./NOTE-2026-12-14-price-sheet.md). Not applied.
 **Capital context:** Bootstrapping (GTM-Q1 answered) — every customer must be gross-margin positive from month one.

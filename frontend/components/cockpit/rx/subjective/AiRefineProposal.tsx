@@ -3,6 +3,7 @@
 import { Sparkles, Plus, X } from "lucide-react";
 
 import type { AiParsedComplaint } from "@/lib/api/complaint-parse";
+import { formatComplaintDisplayName } from "@/lib/cockpit/complaint-display";
 
 export type AiRefineStatus = "loading" | "error" | "ready";
 
@@ -93,6 +94,7 @@ export function AiRefineProposal({
       {status === "ready" && complaints.length > 0 ? (
         <ul className="mt-1.5 space-y-1">
           {complaints.map((complaint, index) => {
+            const name = formatComplaintDisplayName(complaint.name);
             const detail = summarize(complaint);
             return (
               <li
@@ -100,7 +102,7 @@ export function AiRefineProposal({
                 className="flex items-start gap-1.5 rounded-sm bg-background/60 px-1.5 py-1"
               >
                 <div className="min-w-0 flex-1">
-                  <span className="text-sm font-medium text-foreground">{complaint.name}</span>
+                  <span className="text-sm font-medium text-foreground">{name}</span>
                   {detail ? (
                     <span className="ml-1 text-xs text-muted-foreground">{detail}</span>
                   ) : null}
@@ -121,7 +123,7 @@ export function AiRefineProposal({
                       type="button"
                       onClick={() => onApply(index)}
                       className="flex items-center gap-0.5 rounded-sm border border-primary/40 px-1.5 py-0.5 text-xs font-medium text-primary hover:bg-primary/10"
-                      aria-label={`Apply ${complaint.name} to this complaint`}
+                      aria-label={`Apply ${name} to this complaint`}
                     >
                       Apply
                     </button>
@@ -130,7 +132,7 @@ export function AiRefineProposal({
                       type="button"
                       onClick={() => onAdd(index)}
                       className="flex items-center gap-0.5 rounded-sm border border-primary/40 px-1.5 py-0.5 text-xs font-medium text-primary hover:bg-primary/10"
-                      aria-label={`Add ${complaint.name}`}
+                      aria-label={`Add ${name}`}
                     >
                       <Plus className="h-3 w-3" aria-hidden />
                       Add

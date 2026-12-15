@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildInvestigationsTemplateApplyActions,
+  addInvestigationsTemplate,
   buildInvestigationsTemplateSavePayload,
   defaultInvestigationsSaveName,
   INVESTIGATIONS_TEMPLATE_SCOPE,
@@ -14,7 +14,7 @@ function makeTemplate(investigations: string | null): DoctorRxTemplate {
   return {
     id: "tpl-1",
     doctor_id: "doc-1",
-    name: "Fever workup",
+    name: "Routine fever",
     description: null,
     scope: INVESTIGATIONS_TEMPLATE_SCOPE,
     medicines_json: [],
@@ -69,15 +69,58 @@ describe("apply-investigations-template", () => {
     });
   });
 
-  it("applies by replacing investigationsOrders", () => {
-    const actions = buildInvestigationsTemplateApplyActions(
-      makeTemplate("Chest X-ray: PA, Lateral; ECG"),
-    );
+  it("saves the tests of a set, not its old name", () => {
+    const payload = buildInvestigationsTemplateSavePayload({
+      ...createEmptyRxFormFields(),
+      investigationsOrders: "Routine test 2: CBC, LFT; ECG",
+    });
+    expect(payload.investigations).toBe("CBC; LFT; ECG");
+  });
+
+  it("saves the picked tests of a panel inside a package", () => {
+    const payload = buildInvestigationsTemplateSavePayload({
+      ...createEmptyRxFormFields(),
+      investigationsOrders: "Routine: KFT / RFT, CBC (Haemoglobin, ESR)",
+    });
+    expect(payload.investigations).toBe("KFT / RFT; CBC: Haemoglobin, ESR");
+  });
+
+  it("adds the template under its name without removing what is there", () => {
+    const result = addInvestigationsTemplate(makeTemplate("CBC; LFT"), {
+      investigationsOrders: "ECG",
+    });
+    expect(result).toMatchObject({
+      added: 2,
+      notice: "Added 2 tests from “Routine fever”",
+      actions: [
+        {
+          type: "SET_FIELD",
+          key: "investigationsOrders",
+          value: "ECG; Routine fever: CBC, LFT",
+        },
+      ],
+    });
+  });
+
+  it("does nothing when every test is already listed", () => {
+    expect(
+      addInvestigationsTemplate(makeTemplate("CBC"), { investigationsOrders: "CBC; LFT" }),
+    ).toMatchObject({
+      actions: [],
+      added: 0,
+      notice: "Every test in “Routine fever” is already listed",
+    });
+  });
+
+  it("keeps picked X-ray views inside the package", () => {
+    const { actions } = addInvestigationsTemplate(makeTemplate("Chest X-ray: PA; ECG"), {
+      investigationsOrders: "",
+    });
     expect(actions).toEqual([
       {
         type: "SET_FIELD",
         key: "investigationsOrders",
-        value: "Chest X-ray: PA, Lateral; ECG",
+        value: "Routine fever: Chest X-ray (PA), ECG",
       },
     ]);
   });
@@ -95,5 +138,12 @@ describe("apply-investigations-template", () => {
         investigationsOrders: "CBC; LFT; KFT",
       }),
     ).toBe("Investigations (3)");
+    // One set on its own offers its own name. Saving over it still asks first.
+    expect(
+      defaultInvestigationsSaveName({
+        ...createEmptyRxFormFields(),
+        investigationsOrders: "Routine test 2: CBC, LFT",
+      }),
+    ).toBe("Routine test 2");
   });
 });

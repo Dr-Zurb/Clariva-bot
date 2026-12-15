@@ -11,23 +11,13 @@ import type { AiParsedMedicine } from "@/lib/api/medicine-parse";
 import type { DiagnosisResolveSuggestion } from "@/lib/api/diagnosis-parse";
 import type { RxHiddenTarget } from "@/components/cockpit/rx/command-bar/rx-hidden-set";
 import {
-  createEmptyComplaint,
+  examFindingsWithPlainText,
   type Complaint,
   type RxFormFields,
   type RxMedicine,
 } from "@/components/cockpit/rx/RxFormContext";
-import {
-  buildConfirmedDefaultsPatch,
-  filterSuggestionsForEmptyFields,
-} from "@/lib/cockpit/complaint-defaults";
-import { formatComplaintDisplayName } from "@/lib/cockpit/complaint-display";
 import { complaintNamesEquivalent } from "@/lib/cockpit/complaint-search-normalize";
-import type { ComplaintAttributeKey } from "@/lib/cockpit/complaint-schema";
-import { isLateralityValidForComplaint } from "@/lib/cockpit/parse-complaint-text";
-import {
-  buildParsedCueItems,
-  recordParsedFields,
-} from "@/lib/cockpit/parsed-fields-signal";
+import { takeComplaintDuration } from "@/lib/cockpit/complaint-time-text";
 import {
   applySetVitalWrites,
   type SetVitalOption,
@@ -43,6 +33,7 @@ import {
   parseInvestigationOrdersFromFlat,
   serializeInvestigationOrdersToFlat,
 } from "@/lib/cockpit/investigation-order-catalog";
+import { applyExamText } from "@/lib/cockpit/apply-exam-text";
 import { appendUniquePlanPhrase } from "@/lib/cockpit/plan-quick-picks";
 import {
   rxMedicineFromAiMedicine,
@@ -59,109 +50,15 @@ import {
   type VisitTranscriptEvidence,
   type VisitVitalItem,
 } from "@/lib/cockpit/visit-parse-orchestrator";
-import type { DiagnosisRow } from "@/types/prescription";
+import type { DiagnosisRow, ExamSystemFinding } from "@/types/prescription";
 
-function buildAssociatedChildren(names: string[], parentName: string): Complaint[] {
-  const children: Complaint[] = [];
-  for (const raw of names) {
-    const name = formatComplaintDisplayName(raw.trim());
-    if (!name) continue;
-    if (complaintNamesEquivalent(name, parentName)) continue;
-    if (children.some((child) => complaintNamesEquivalent(child.name, name))) continue;
-    const child = createEmptyComplaint();
-    child.name = name;
-    children.push(child);
-  }
-  return children;
-}
-
-/** Build a form complaint the same way ComplaintList.addAiComplaint does. */
-export function complaintFromAiParsed(parsed: AiParsedComplaint): Complaint | null {
-  const finalName = formatComplaintDisplayName(parsed.name);
-  if (!finalName) return null;
-
-  const complaint = createEmptyComplaint();
-  complaint.name = finalName;
-  Object.assign(complaint, parsed.patch);
-
-  if (
-    !isLateralityValidForComplaint(
-      complaint.name,
-      complaint.category ?? undefined,
-      complaint.laterality
-    )
-  ) {
-    delete complaint.laterality;
-  }
-
-  const children = buildAssociatedChildren(parsed.associated, complaint.name);
-  if (children.length > 0) complaint.associatedComplaints = children;
-
-  recordParsedFields(
-    complaint.id,
-    buildParsedCueItems(
-      complaint,
-      parsed.patch,
-      children.map((child) => child.name)
-    )
-  );
-
-  return complaint;
-}
-
-/**
- * Merge an AI parse onto a card the doctor already added.
- * Empty fields and new associated names only — never overwrites typed field
- * values. `suggestedName` is the AI title when it differs; Apply / Apply all
- * write it onto the card. `Use “…”` writes the name only.
- */
-export function mergeAiParsedIntoComplaint(
+/** AxoAid's own name for a complaint, when it says something else than the title. */
+export function otherNameFromAi(
   existing: Complaint,
   parsed: AiParsedComplaint
-): {
-  fieldPatch: Partial<Complaint>;
-  associatedNames: string[];
-  suggestedName: string | null;
-} {
-  const keys = Object.keys(parsed.patch) as ComplaintAttributeKey[];
-  const fieldPatch = buildConfirmedDefaultsPatch(
-    filterSuggestionsForEmptyFields(existing, parsed.patch, keys)
-  );
-
-  if (
-    typeof fieldPatch.laterality === "string" &&
-    !isLateralityValidForComplaint(
-      existing.name,
-      existing.category ?? undefined,
-      fieldPatch.laterality
-    )
-  ) {
-    delete fieldPatch.laterality;
-  }
-
-  const existingAssociated = new Set(
-    (existing.associatedComplaints ?? [])
-      .map((child) => child.name.trim().toLowerCase())
-      .filter(Boolean)
-  );
-  const associatedNames: string[] = [];
-  for (const raw of parsed.associated) {
-    const name = formatComplaintDisplayName(raw.trim());
-    if (!name) continue;
-    if (complaintNamesEquivalent(name, existing.name)) continue;
-    const key = name.toLowerCase();
-    if (existingAssociated.has(key)) continue;
-    if (associatedNames.some((entry) => entry.toLowerCase() === key)) continue;
-    associatedNames.push(name);
-  }
-
-  const suggested = formatComplaintDisplayName(parsed.name);
-  const suggestedName =
-    suggested && !complaintNamesEquivalent(suggested, existing.name)
-      ? suggested
-      : null;
-
-  return { fieldPatch, associatedNames, suggestedName };
+): string | null {
+  const { title } = takeComplaintDuration(parsed.name);
+  return title && !complaintNamesEquivalent(title, existing.name) ? title : null;
 }
 
 /** Plan rows via the existing AI → RxMedicine mapper. */
@@ -376,19 +273,37 @@ export function appendVisitProse(
 
 export function applyVisitProseItems(
   setField: <K extends keyof RxFormFields>(key: K, value: RxFormFields[K]) => void,
-  fields: Pick<RxFormFields, "examinationFindings" | "advice" | "clinicalNotes">,
-  items: readonly VisitProseItem[]
+  fields: Pick<
+    RxFormFields,
+    "examFindings" | "examinationFindings" | "advice" | "clinicalNotes"
+  >,
+  items: readonly VisitProseItem[],
+  keptExamCards?: readonly string[]
 ): void {
-  const next: Record<VisitProseTarget, string> = {
-    exam: fields.examinationFindings,
+  const next: Record<Exclude<VisitProseTarget, "exam">, string> = {
     advice: fields.advice,
     note: fields.clinicalNotes,
   };
+  let examFindings: ExamSystemFinding[] | null = null;
   for (const item of items) {
-    next[item.target] = appendVisitProse(next[item.target], item);
+    if (item.target !== "exam") {
+      next[item.target] = appendVisitProse(next[item.target], item);
+      continue;
+    }
+    // The cards are what is saved and printed, so the examination goes there.
+    const result = applyExamText(
+      examFindings ?? examFindingsWithPlainText(fields),
+      item.text,
+      keptExamCards
+    );
+    if (result.tooLong) {
+      next.note = appendVisitProse(next.note, item);
+      continue;
+    }
+    examFindings = result.examFindings;
   }
-  if (next.exam !== fields.examinationFindings) {
-    setField("examinationFindings", next.exam);
+  if (examFindings) {
+    setField("examFindings", examFindings);
   }
   if (next.advice !== fields.advice) {
     setField("advice", next.advice);

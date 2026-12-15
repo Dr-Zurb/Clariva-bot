@@ -19,6 +19,7 @@ import { Mic, Square } from "lucide-react";
 
 import type { AiParsedComplaint } from "@/lib/api/complaint-parse";
 import type { AiParsedMedicine } from "@/lib/api/medicine-parse";
+import { useKeptExamCards } from "@/components/cockpit/rx/inputs/useExamCards";
 import { useRxForm } from "@/components/cockpit/rx/RxFormContext";
 import { useRxSectionLock } from "@/components/cockpit/rx/useRxLock";
 import {
@@ -33,9 +34,12 @@ import {
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import {
+  captureAiComplaints,
+  captureChanges,
+} from "@/lib/cockpit/complaint-capture";
+import {
   applyVisitProseItems,
   applyVisitVitalItems,
-  complaintFromAiParsed,
   diagnosisFromSuggestion,
   isVisitProposalEmpty,
   medicineFromVisitPlanItem,
@@ -69,6 +73,7 @@ import {
 } from "@/lib/text/use-speech-recognition";
 import { paneIdsFromVisitProposal } from "@/lib/cockpit/visit-parse-pane";
 import { useDestinationFlash } from "@/lib/patient-profile/v3/destination-flash";
+import { RX_FIELD_INPUT_CLASS } from "@/components/cockpit/rx/sections/field-styles";
 
 export const VISIT_DESCRIBE_ARIA_LABEL = "Describe this visit";
 
@@ -417,8 +422,8 @@ export function VisitDescribeBar({
         placeholder={VISIT_DESCRIBE_PLACEHOLDER}
         aria-label={VISIT_DESCRIBE_ARIA_LABEL}
         className={cn(
-          "min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-1 focus-visible:ring-ring",
-          embedded ? "h-7" : "h-9",
+          RX_FIELD_INPUT_CLASS,
+          "mt-0 min-w-0 flex-1",
         )}
       />
       {canParse ? (
@@ -492,6 +497,7 @@ export function VisitDescribeFormBar({
   const { contentLocked } = useRxSectionLock(disabledProp);
   const disabled = contentLocked;
   const { dispatch, setField, state } = useRxForm();
+  const keptExamCards = useKeptExamCards();
   const hidden = useRxHiddenTargets();
   const { flashPanes } = useDestinationFlash();
 
@@ -511,29 +517,27 @@ export function VisitDescribeFormBar({
         hidden,
         showHiddenTarget
       );
-      for (const item of applied.subjective) {
-        const complaint = complaintFromAiParsed(item);
-        if (complaint) dispatch({ type: "ADD_COMPLAINT", complaint });
-      }
+      captureChanges(
+        captureAiComplaints(applied.subjective, state.fields.complaints)
+      ).forEach((change) => dispatch(change));
       applied.plan.forEach((_, index) => {
         const row = medicineFromVisitPlanItem(applied, index);
         if (row) dispatch({ type: "ADD_MEDICINE", medicine: row });
       });
-      applyVisitProseItems(setField, state.fields, applied.prose);
+      applyVisitProseItems(setField, state.fields, applied.prose, keptExamCards);
       flashApplied(applied);
     },
-    [dispatch, flashApplied, hidden, setField, state.fields]
+    [dispatch, flashApplied, hidden, keptExamCards, setField, state.fields]
   );
 
   const onAcceptComplaints = useCallback(
     (items: AiParsedComplaint[]) => {
-      for (const item of items) {
-        const complaint = complaintFromAiParsed(item);
-        if (complaint) dispatch({ type: "ADD_COMPLAINT", complaint });
-      }
+      captureChanges(
+        captureAiComplaints(items, state.fields.complaints)
+      ).forEach((change) => dispatch(change));
       if (items.length > 0) flashPanes(["subjective"]);
     },
-    [dispatch, flashPanes]
+    [dispatch, flashPanes, state.fields.complaints]
   );
 
   const onAcceptMedicines = useCallback(
@@ -590,7 +594,7 @@ export function VisitDescribeFormBar({
 
   const onAcceptProse = useCallback(
     (items: VisitProseItem[]) => {
-      applyVisitProseItems(setField, state.fields, items);
+      applyVisitProseItems(setField, state.fields, items, keptExamCards);
       if (items.length > 0) {
         flashPanes(paneIdsFromVisitProposal({
           subjective: [],
@@ -602,7 +606,7 @@ export function VisitDescribeFormBar({
         }));
       }
     },
-    [flashPanes, setField, state.fields]
+    [flashPanes, keptExamCards, setField, state.fields]
   );
 
   const onKeepAsTyped = useCallback((_sourceText: string) => {

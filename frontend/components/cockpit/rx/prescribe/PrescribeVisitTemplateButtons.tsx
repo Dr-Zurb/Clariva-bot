@@ -14,13 +14,16 @@ import TemplatePicker from "@/components/ehr/TemplatePicker";
 import { Button } from "@/components/ui/button";
 import { IconTooltip, IconTooltipGroup } from "@/components/ui/icon-tooltip";
 import { SOAP_TAB_CHROME_ICON_BTN_CLASS } from "@/components/cockpit/rx/SoapTabChromeActions";
+import { useRxForm } from "@/components/cockpit/rx/RxFormContext";
+import { TemplateNoticeLine } from "@/components/cockpit/rx/templates/TemplateNoticeLine";
+import { useSaveRxTemplate } from "@/components/cockpit/rx/templates/useSaveRxTemplate";
 import type { PrescribePageBulk } from "@/components/cockpit/rx/prescribe/prescribe-page-bulk";
-import { createRxTemplate } from "@/lib/api";
+import { showTemplateNotice } from "@/hooks/useAddFromTemplate";
 import { cn } from "@/lib/utils";
 import type { DoctorRxTemplate } from "@/types/rx-template";
 
 export const RX_PAD_TEMPLATE_EMPTY_MESSAGE =
-  "Write something in the visit before saving it as a template.";
+  "Write something besides vitals before saving the visit as a template.";
 
 export const RX_PAD_TEMPLATE_SAVE_FAILED_MESSAGE =
   "Could not save the Rx pad template. Nothing was saved; try again.";
@@ -34,8 +37,9 @@ export function PrescribeVisitTemplateButtons({
   bulk: Pick<PrescribePageBulk, "visitTemplatePayload" | "applyVisitTemplate">;
   disabled?: boolean;
 }): JSX.Element {
+  const { appointmentId } = useRxForm();
   const [open, setOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const { saving, saveTemplate, sameNameDialog } = useSaveRxTemplate(token);
   const [applying, setApplying] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -45,27 +49,27 @@ export function PrescribeVisitTemplateButtons({
       window.alert(RX_PAD_TEMPLATE_EMPTY_MESSAGE);
       return;
     }
-    const name = window.prompt("Save the whole visit as a template — enter a short name:", "");
-    if (!name?.trim()) return;
-    setSaving(true);
     setNotice(null);
-    try {
-      await createRxTemplate(token, { name: name.trim(), ...payload });
-      setNotice("Rx pad template saved");
-    } catch {
+    const saved = await saveTemplate({
+      payload,
+      promptText: "Save the whole visit as a template — enter a short name:",
+      nameSeed: "",
       // The server's own message names internal values; say it plainly.
-      window.alert(RX_PAD_TEMPLATE_SAVE_FAILED_MESSAGE);
-    } finally {
-      setSaving(false);
-    }
+      failedMessage: RX_PAD_TEMPLATE_SAVE_FAILED_MESSAGE,
+    });
+    if (saved) setNotice("Rx pad template saved");
   };
 
   const handleApply = async (template: DoctorRxTemplate) => {
     setApplying(true);
     setNotice(null);
     try {
-      await bulk.applyVisitTemplate(template);
-      setNotice("Rx pad template applied");
+      showTemplateNotice({
+        visitId: appointmentId,
+        scope: "visit_full",
+        templateName: template.name,
+        result: await bulk.applyVisitTemplate(template),
+      });
     } finally {
       setApplying(false);
     }
@@ -84,6 +88,7 @@ export function PrescribeVisitTemplateButtons({
           {notice}
         </span>
       ) : null}
+      <TemplateNoticeLine scope="visit_full" inline />
       <IconTooltipGroup>
         <span className="inline-flex items-center gap-0.5">
           <IconTooltip label="Save the whole visit as a template">
@@ -100,7 +105,7 @@ export function PrescribeVisitTemplateButtons({
               <BookmarkPlus className="h-3.5 w-3.5" aria-hidden />
             </Button>
           </IconTooltip>
-          <IconTooltip label={applying ? "Applying…" : "Rx pad templates"}>
+          <IconTooltip label={applying ? "Adding…" : "Rx pad templates"}>
             <Button
               type="button"
               variant="ghost"
@@ -108,7 +113,7 @@ export function PrescribeVisitTemplateButtons({
               disabled={busy}
               className={cn(SOAP_TAB_CHROME_ICON_BTN_CLASS)}
               data-testid="prescribe-page-templates"
-              aria-label={applying ? "Applying template…" : "Rx pad templates"}
+              aria-label={applying ? "Adding template…" : "Rx pad templates"}
               onClick={() => setOpen(true)}
             >
               <LayoutTemplate className="h-3.5 w-3.5" aria-hidden />
@@ -124,6 +129,7 @@ export function PrescribeVisitTemplateButtons({
         scope="visit_full"
         onApply={handleApply}
       />
+      {sameNameDialog}
     </>
   );
 }

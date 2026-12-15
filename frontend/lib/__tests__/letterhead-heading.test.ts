@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  letterheadDoctorLine,
   letterheadHeading,
   letterheadImageFitClass,
   LETTERHEAD_PT_TO_PREVIEW_PX,
@@ -55,5 +56,28 @@ describe("letterheadHeading", () => {
     expect(letterheadTypeScreenPx("bodyText", "large")).toBeGreaterThan(
       letterheadTypeScreenPx("bodyText", "medium"),
     );
+  });
+});
+
+describe("letterheadDoctorLine", () => {
+  it.each([
+    ["Dr. Asha Sharma", "City Clinic"],
+    ["Dr. Asha Sharma", "Dr. Sharma's Skin Clinic"],
+    ["Dr. Asha Sharma", "Dr Rao Hospital"],
+    ["Dr. Asha Sharma", "Drishti Eye Care"],
+    ["Dr. Asha Sharma", "टेस्ट क्लिनिक"],
+  ])("prints %s under %s", (doctor, clinic) => {
+    expect(letterheadDoctorLine(doctor, clinic)).toBe(doctor);
+  });
+
+  it.each([
+    ["the same name", "Dr. Asha Sharma", "Dr Asha  Sharma"],
+    ["the same name without Dr", "Dr. Asha Sharma", "Asha Sharma"],
+    ["another spelling of the doctor", "Dr. Zurb", "Dr Abhishek Sahil"],
+    ["no clinic name, where the title is the doctor", "Dr. Asha Sharma", " "],
+    ["no doctor name", "Doctor", "City Clinic"],
+    ["an empty doctor name", "", "City Clinic"],
+  ])("prints nothing for %s", (_why, doctor, clinic) => {
+    expect(letterheadDoctorLine(doctor, clinic)).toBeNull();
   });
 });

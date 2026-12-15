@@ -226,6 +226,32 @@ describe('parseComplaintWithAI — multi-complaint, associated, negation', () =>
   });
 });
 
+describe("parseComplaintWithAI — the doctor's own words", () => {
+  it('tells the model to copy them, and puts back what it tidied', async () => {
+    const runLlm = runnerReturning({
+      complaints: [
+        { name: 'Left leg pain', patch: { laterality: 'Left' }, associated: ['Feet numbness'] },
+        { name: 'pet me jalan', patch: { duration: '3 days' }, associated: [] },
+      ],
+    });
+    const res = await parseComplaintWithAI(
+      {
+        text: 'severe pain in left leg with numbness in feet, pet me jalan 3 din se',
+        fieldSpec: FIELD_SPEC,
+      },
+      'c',
+      { runLlm },
+    );
+    expect(res.complaints.map((c) => [c.name, c.associated])).toEqual([
+      ['pain in left leg', ['numbness in feet']],
+      ['pet me jalan', []],
+    ]);
+    const [{ systemPrompt }] = (runLlm as jest.MockedFunction<ComplaintParseRunLlm>).mock.calls[0]!;
+    expect(systemPrompt).toContain("in the doctor's own words");
+    expect(systemPrompt).not.toContain('plain English');
+  });
+});
+
 describe('parseComplaintWithAI — fail soft', () => {
   it('returns empty list on malformed JSON (never throws)', async () => {
     const res = await parseComplaintWithAI(

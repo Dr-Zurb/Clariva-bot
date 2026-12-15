@@ -31,13 +31,14 @@ export type SoapTabFamily = "subjective" | "objective" | "assessment" | "plan";
 /**
  * Additive left-rail hue for L1 section shells. Never a card background — layered
  * on top of the neutral depth-tone cue (VH-D2/D5). Tokenised only (VH-D1).
- * All SOAP families share primary so the 4-up wall reads as one workspace.
+ * One hue per family (owner, 13 Dec 2026) so a part is found by colour before
+ * its title is read; the families shared primary until then.
  */
 export const SOAP_TAB_FAMILY_ACCENT: Record<SoapTabFamily, string> = {
-  subjective: "border-l-2 border-l-primary/35",
-  objective: "border-l-2 border-l-primary/35",
-  assessment: "border-l-2 border-l-primary/35",
-  plan: "border-l-2 border-l-primary/35",
+  subjective: "border-l-2 border-l-soap-subjective/60",
+  objective: "border-l-2 border-l-soap-objective/60",
+  assessment: "border-l-2 border-l-soap-assessment/60",
+  plan: "border-l-2 border-l-soap-plan/60",
 };
 
 /**
@@ -45,18 +46,21 @@ export const SOAP_TAB_FAMILY_ACCENT: Record<SoapTabFamily, string> = {
  * nesting does not jump between family colors.
  */
 export const DEPTH_TONE_RAIL_BY_FAMILY: Record<SoapTabFamily, string> = {
-  subjective: "border-l-2 border-l-primary/30",
-  objective: "border-l-2 border-l-primary/30",
-  assessment: "border-l-2 border-l-primary/30",
-  plan: "border-l-2 border-l-primary/30",
+  subjective: "border-l-2 border-l-soap-subjective/35",
+  objective: "border-l-2 border-l-soap-objective/35",
+  assessment: "border-l-2 border-l-soap-assessment/35",
+  plan: "border-l-2 border-l-soap-plan/35",
 };
+
+/** Outside the four parts (no family in context). */
+const NEUTRAL_DEPTH_TONE_RAIL = "border-l-2 border-l-primary/30";
 
 /** Resolves the depth rail for a tab family; defaults to primary when unknown. */
 export function resolveDepthToneRail(family: SoapTabFamily | null): string {
   if (family && family in DEPTH_TONE_RAIL_BY_FAMILY) {
     return DEPTH_TONE_RAIL_BY_FAMILY[family];
   }
-  return DEPTH_TONE_RAIL_BY_FAMILY.objective;
+  return NEUTRAL_DEPTH_TONE_RAIL;
 }
 
 /**
@@ -69,10 +73,10 @@ export type SoapNestedDotTier = "cluster" | "leaf";
 export type SubjectiveSubsectionDotTier = SoapNestedDotTier;
 
 const SOAP_NESTED_DOT_FILLED: Record<SoapTabFamily, string> = {
-  subjective: "bg-primary",
-  objective: "bg-primary",
-  assessment: "bg-primary",
-  plan: "bg-primary",
+  subjective: "bg-soap-subjective",
+  objective: "bg-soap-objective",
+  assessment: "bg-soap-assessment",
+  plan: "bg-soap-plan",
 };
 
 /** Status dot before nested SOAP card titles (L2 circle · L3 square). */
@@ -177,9 +181,34 @@ export function resolveSubjectiveSectionIcon(
 /** Shared icon sizing for L1 section headers — keeps sticky offset stable. */
 export const SECTION_HEADER_ICON_CLASS = "h-3.5 w-3.5 shrink-0 text-muted-foreground";
 
+/** Tinted tile behind an L1 section icon. Negative margin: the header keeps its height. */
+const SECTION_HEADER_ICON_TILE: Record<SoapTabFamily, string> = {
+  subjective: "bg-soap-subjective/10 text-soap-subjective",
+  objective: "bg-soap-objective/10 text-soap-objective",
+  assessment: "bg-soap-assessment/10 text-soap-assessment",
+  plan: "bg-soap-plan/10 text-soap-plan",
+};
+
+function SectionHeaderIcon({ icon: Icon }: { icon: LucideIcon }) {
+  const family = useSoapTabFamily();
+  if (!family) return <Icon className={SECTION_HEADER_ICON_CLASS} aria-hidden />;
+  return (
+    <span
+      className={cn(
+        "-my-1 inline-flex size-6 shrink-0 items-center justify-center rounded-md",
+        SECTION_HEADER_ICON_TILE[family],
+      )}
+      data-soap-family={family}
+      aria-hidden
+    >
+      <Icon className="size-3.5" />
+    </span>
+  );
+}
+
+/** Section icon in the colour of the part it is drawn in (from context). */
 export function sectionHeaderIcon(icon: LucideIcon) {
-  const Icon = icon;
-  return <Icon className={SECTION_HEADER_ICON_CLASS} aria-hidden />;
+  return <SectionHeaderIcon icon={icon} />;
 }
 
 /** Placeholder while doctor section order / visibility hydrates — avoids order flash. */

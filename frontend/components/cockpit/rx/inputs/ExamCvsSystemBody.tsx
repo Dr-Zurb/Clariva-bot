@@ -253,7 +253,7 @@ export function ExamCvsSystemBody({
       systemId: "cvs",
       status: "abnormal",
       findings: entries,
-      notes: trimmed || null,
+      notes: trimmed ? notes : null,
     });
   }
 
@@ -320,7 +320,7 @@ export function ExamCvsSystemBody({
       <ExamSystemStatusToolbar
         systemId="cvs"
         status={status}
-        normalLine={normalLine}
+        normalLine={finding?.notes?.trim() ? null : normalLine}
         disabled={disabled}
         onMarkNormal={markNormal}
         onClear={clearSection}
@@ -601,7 +601,7 @@ export function ExamCvsSystemBody({
                         onChange={(event) => setPulseRate(event.target.value)}
                         disabled={disabled}
                         placeholder="—"
-                        className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-7 w-16 py-1 text-xs")}
+                        className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-8 w-16 py-1 text-xs")}
                         aria-label="Pulse Rate (PR) in bpm"
                         data-testid="cvs-pulse-rate"
                       />

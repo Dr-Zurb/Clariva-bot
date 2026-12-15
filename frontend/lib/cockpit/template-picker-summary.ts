@@ -24,11 +24,13 @@ import {
 import { templatePlanScopeHasContent } from "@/lib/cockpit/apply-plan-template";
 import { templateAssessmentScopeHasContent } from "@/lib/cockpit/apply-assessment-template";
 import { normalizeDiagnoses } from "@/lib/cockpit/diagnoses";
+import { normalizeExamFindingEntries, renderFindingEntry } from "@/lib/cockpit/exam-finding-utils";
 import { resolveExamSystem } from "@/lib/cockpit/exam-schema";
 import { hasCustomSubsectionsContent } from "@/lib/cockpit/custom-subsections";
 import { hasFamilyHistoryStructuredContent } from "@/lib/cockpit/family-history";
 import { hasPastSurgicalHistoryStructuredContent } from "@/lib/cockpit/past-surgical-history";
 import { hasSocialHistoryStructuredContent } from "@/lib/cockpit/social-history";
+import { testResultsToFillIn } from "@/lib/cockpit/test-results";
 import { pmhTemplateHasContent } from "@/lib/chart/use-pmh-template-apply";
 import type { CustomSubsection } from "@/types/prescription";
 import type { DoctorRxTemplate, RxTemplateScope } from "@/types/rx-template";
@@ -79,7 +81,7 @@ export const SCOPE_PICKER_LABELS: Record<
   // scoped row summaries + content filtering land in obj-17.
   objective_full: {
     title: "Objective templates",
-    hint: "Vitals, exam findings & results",
+    hint: "Exam findings, tests & custom sections",
   },
   vitals: {
     title: "Vitals templates",
@@ -188,8 +190,8 @@ function templateResultRowCount(
   template: DoctorRxTemplate,
   source: "patient_report" | "in_clinic_poc",
 ): number {
-  return (templateObjective(template).testResultsJson ?? []).filter(
-    (row) => row?.source === source && typeof row?.name === "string" && row.name.trim(),
+  return testResultsToFillIn(templateObjective(template).testResultsJson).filter(
+    (row) => row.source === source,
   ).length;
 }
 
@@ -440,7 +442,7 @@ export function formatTemplateSummary(
       const count =
         templateResultRowCount(template, "patient_report") +
         templateResultRowCount(template, "in_clinic_poc");
-      return count > 0 ? plural(count, "result", "results") : "Empty template";
+      return count > 0 ? plural(count, "test") : "Empty template";
     }
     case "point_of_care": {
       const count = templateResultRowCount(template, "in_clinic_poc");
@@ -455,14 +457,12 @@ export function formatTemplateSummary(
     case "objective_full": {
       const parts: string[] = [];
       const objective = templateObjective(template);
-      if (templateObjectiveScopeHasContent(template, "vitals")) parts.push("vitals");
       const examCount = (objective.examinationJson ?? []).length;
       if (examCount > 0) parts.push(plural(examCount, "exam system", "exam systems"));
-      if (objective.testResults?.trim()) parts.push("test results");
       const resultRowCount =
         templateResultRowCount(template, "patient_report") +
         templateResultRowCount(template, "in_clinic_poc");
-      if (resultRowCount > 0) parts.push(plural(resultRowCount, "result row", "result rows"));
+      if (resultRowCount > 0) parts.push(plural(resultRowCount, "test"));
       const customCount = (objective.customSections ?? []).filter((s) =>
         hasCustomSubsectionsContent([s]),
       ).length;
@@ -649,12 +649,11 @@ export function templateMatchesSearch(
       const objective = templateObjective(template);
       for (const finding of objective.examinationJson ?? []) {
         if (finding.systemId?.toLowerCase().includes(q)) return true;
-        for (const chip of finding.findings ?? []) {
-          if (chip.toLowerCase().includes(q)) return true;
+        for (const entry of normalizeExamFindingEntries(finding.findings)) {
+          if (renderFindingEntry(finding.systemId, entry).toLowerCase().includes(q)) return true;
         }
         if (finding.notes?.toLowerCase().includes(q)) return true;
       }
-      if (objective.testResults?.toLowerCase().includes(q)) return true;
       if (scope === "objective_full") {
         for (const row of objective.testResultsJson ?? []) {
           if (resultRowMatchesQuery(row, q)) return true;

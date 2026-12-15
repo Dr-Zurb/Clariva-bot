@@ -7,12 +7,10 @@ import {
   RX_FIELD_LABEL_CLASS,
 } from "@/components/cockpit/rx/sections/field-styles";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  CHART_SELECT_CHIP_GROUP_CLASS,
+  chartSelectChipClass,
+} from "@/components/ehr/chart/chart-chip-styles";
+import { cn } from "@/lib/utils";
 
 const UNITS: { value: FollowUpUnit; label: string }[] = [
   { value: "days", label: "days" },
@@ -26,11 +24,13 @@ export interface FollowUpPickerProps {
   hideLabel?: boolean;
   /** When true, omits the helper hint (Plan zone owns copy). */
   hideHint?: boolean;
+  disabled?: boolean;
 }
 
 export function FollowUpPicker({
   hideLabel = false,
   hideHint = false,
+  disabled = false,
 }: FollowUpPickerProps = {}) {
   const { state, setField } = useRxForm();
   const unit = state.fields.followUpUnit;
@@ -44,15 +44,21 @@ export function FollowUpPicker({
     setField("followUpUnit", null);
   };
 
+  const pickUnit = (next: FollowUpUnit) => {
+    setField("followUpUnit", next);
+    if (next === "as_needed") setField("followUpValue", null);
+  };
+
   return (
     <div className="space-y-1.5">
       {!hideLabel ? (
         <span className={RX_FIELD_LABEL_CLASS}>Follow-up (structured)</span>
       ) : null}
       <div className={`${hideLabel ? "" : "mt-1 "}flex flex-wrap items-center gap-2`}>
-        {!isAsNeeded ? (
-          <span className="text-sm text-muted-foreground">in</span>
-        ) : null}
+        {/* Stays in place for "as needed", so the chips do not move under the pointer. */}
+        <span className={cn("text-sm text-muted-foreground", isAsNeeded && "opacity-50")}>
+          in
+        </span>
         <input
           type="number"
           inputMode="numeric"
@@ -73,31 +79,31 @@ export function FollowUpPicker({
             }
             setField("followUpValue", Math.round(n));
           }}
-          disabled={isAsNeeded}
+          disabled={disabled || isAsNeeded}
           placeholder={isAsNeeded ? "—" : "e.g. 1"}
-          className={`${RX_FIELD_INPUT_CLASS} mt-0 w-20`}
+          // cn, not a template string: the shared class is full width and would win.
+          className={cn(RX_FIELD_INPUT_CLASS, "mt-0 h-8 w-20 px-2 py-1 text-xs")}
           aria-label="Follow-up value"
         />
-        <Select
-          value={unit ?? ""}
-          onValueChange={(v) => {
-            const next = (v || null) as FollowUpUnit | null;
-            setField("followUpUnit", next);
-            if (next === "as_needed") setField("followUpValue", null);
-          }}
+        <div
+          className={CHART_SELECT_CHIP_GROUP_CLASS}
+          role="group"
+          aria-label="Follow-up unit"
         >
-          <SelectTrigger className="w-36" aria-label="Follow-up unit">
-            <SelectValue placeholder="When…" />
-          </SelectTrigger>
-          <SelectContent>
-            {UNITS.map((u) => (
-              <SelectItem key={u.value} value={u.value}>
-                {u.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {hasInterval ? (
+          {UNITS.map((u) => (
+            <button
+              key={u.value}
+              type="button"
+              disabled={disabled}
+              aria-pressed={unit === u.value}
+              onClick={() => pickUnit(u.value)}
+              className={cn(chartSelectChipClass(unit === u.value), "min-h-8")}
+            >
+              {u.label}
+            </button>
+          ))}
+        </div>
+        {hasInterval && !disabled ? (
           <button
             type="button"
             className="text-xs text-muted-foreground underline-offset-2 hover:underline"

@@ -218,6 +218,40 @@ async function main(): Promise<void> {
     );
   }
 
+  // The QR code stays with its titles and its link, wherever the page ends.
+  const guides = { titles: ['Guide one', 'Guide two'], url: 'https://app.test/g/Abcdefgh12345678' };
+  for (let before = 1; before <= 60; before += 3) {
+    const pages = await pagesOf(slip('a5', { advice: lines(before), handouts: guides }));
+    const texts = pages.map((rows) => rows.map((row) => row.text).join('\n'));
+    const withGuides = texts.filter((text) => /GUIDE|Guide|app\.test/.test(text));
+    assert.strictEqual(withGuides.length, 1, `the guides after ${before} lines were split`);
+    for (const part of ['GUIDES', 'Guide one', 'Guide two', 'app.test/g/']) {
+      assert.ok(withGuides[0]!.includes(part), `"${part}" is missing after ${before} lines`);
+    }
+    // At the bottom of the last page, close to the footer and not over it.
+    const last = pages[pages.length - 1]!;
+    const link = last.find((row) => row.text.includes('app.test/g/'));
+    const footer = last.find((row) => row.text.includes('Clinic hours'));
+    assert.ok(link && footer, `the guides after ${before} lines are not on the last page`);
+    const gap = link.y - footer.y;
+    assert.ok(gap > FOOTER_LINE && gap < 45, `the guides after ${before} lines are ${gap} away`);
+  }
+  const many = {
+    ...guides,
+    titles: numbered(8, (n) => `Guide ${n} with a long name that goes on and on and on`),
+  };
+  const crowded = await pagesOf(slip('a5', { advice: lines(3), handouts: many }));
+  assert.strictEqual(crowded.length, 1, 'eight long names pushed the QR code to a new page');
+  assert.ok(
+    crowded[0]!.some((row) => row.text.includes('and 5 more')),
+    'the count is missing'
+  );
+  const without = await pagesOf(slip('a4', { advice: lines(3), handouts: null }));
+  assert.ok(
+    !without.flat().some((row) => row.text.includes('GUIDES')),
+    'an empty QR block printed'
+  );
+
   assert.deepStrictEqual(warnings, []);
   console.log('page breaks ok');
 }

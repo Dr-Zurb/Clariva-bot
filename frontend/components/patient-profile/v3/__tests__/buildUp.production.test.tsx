@@ -289,7 +289,8 @@ describe("cv3t-02: production build-up path", () => {
     });
 
     expect(screen.queryByTestId("cockpit-v3-empty-state")).not.toBeInTheDocument();
-    expect(palettePaneIds()).toEqual([...COCKPIT_TAB_ORDER]);
+    // AxoAid is opened by its own named button, not an icon.
+    expect(palettePaneIds()).toEqual(COCKPIT_TAB_ORDER.filter((id) => id !== "halo-sense"));
     for (const wrapperId of V3_COLUMN_WRAPPER_IDS) {
       expect(palettePaneIds()).not.toContain(wrapperId);
     }

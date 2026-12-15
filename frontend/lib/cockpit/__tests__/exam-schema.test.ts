@@ -127,9 +127,11 @@ describe("exam-schema registry (obj-02 · obj-30)", () => {
     expect(msk.normalLine).toBe("Within normal limits");
     expect(listExamSystemChips(msk).length).toBeGreaterThanOrEqual(1);
 
-    const ent = resolveExamSystem("ent");
-    expect(ent.label).toBe("Ent");
-    expect(listExamSystemChips(ent)).toContain("Other");
+    const eye = resolveExamSystem("eye");
+    expect(eye.label).toBe("Eye");
+    expect(listExamSystemChips(eye)).toContain("Other");
+    // A card that is shown only when used still has its own name.
+    expect(resolveExamSystem("ent").label).toBe("Ear, nose and throat");
 
     const spaced = resolveExamSystem("  breast_exam  ");
     expect(spaced.systemId).toBe("breast_exam");

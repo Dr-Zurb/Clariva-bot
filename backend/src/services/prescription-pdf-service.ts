@@ -66,6 +66,7 @@ import { getDoctorSettings } from './doctor-settings-service';
 import { withPrescriptionMedicinesLock } from './prescription-medicine-lock';
 import { prescriptionMedicinePrintKey } from '../utils/prescription-medicine-print-key';
 import { resolveLetterhead } from './letterhead-service';
+import { getHandoutPrint } from './prescription-handout-service';
 import { loadPrintFonts } from '../templates/prescription-pdf/fonts/print-fonts';
 import { stampPrescriptionPageNumbers } from '../templates/prescription-pdf/page-numbers';
 import { PrescriptionDocument } from '../templates/prescription-pdf/PrescriptionDocument';
@@ -162,11 +163,15 @@ interface PrescriptionRow extends PrescriptionPdfSourceRow {
  *
  * Returns the prefixed `Dr. ...` string; `null` when lookup fails so
  * the caller can fall back to clinic_name + a literal "Doctor".
+ *
+ * `fromEmail` is a guess from the sign-in address, for an account without a
+ * name. It may stand in for a missing title, but never prints as the doctor's
+ * name under a clinic's.
  */
 async function getDoctorDisplayName(
   doctorId: string,
   correlationId: string
-): Promise<string | null> {
+): Promise<{ name: string; fromEmail: boolean } | null> {
   const admin = getSupabaseAdminClient();
   if (!admin) return null;
   try {
@@ -174,13 +179,16 @@ async function getDoctorDisplayName(
     if (error || !data?.user) return null;
     const meta =
       (data.user.user_metadata as { full_name?: string; name?: string } | null | undefined) ?? {};
-    const raw =
+    const own =
       (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
       (typeof meta.name === 'string' && meta.name.trim()) ||
-      (data.user.email ? data.user.email.split('@')[0] : '') ||
       '';
+    const raw = own || (data.user.email ? data.user.email.split('@')[0] : '');
     if (!raw) return null;
-    return raw.toLowerCase().startsWith('dr') ? raw.replace(/^dr\.?\s*/i, 'Dr. ') : `Dr. ${raw}`;
+    const name = raw.toLowerCase().startsWith('dr')
+      ? raw.replace(/^dr\.?\s*/i, 'Dr. ')
+      : `Dr. ${raw}`;
+    return { name, fromEmail: !own };
   } catch (err) {
     logger.warn(
       {
@@ -284,6 +292,7 @@ async function buildPdfData(
     letterhead,
     deskVitalsResult,
     previousIssueResult,
+    handouts,
   ] = await Promise.all([
     admin
       .from('appointments')
@@ -311,6 +320,7 @@ async function buildPdfData(
           .eq('id', rx.supersedes_id)
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
+    getHandoutPrint(prescriptionId, correlationId),
   ]);
 
   if (aptErr || !aptData) {
@@ -368,7 +378,8 @@ async function buildPdfData(
   // 4. Header from resolveLetterhead (BRD-D7). Missing fields stay null
   //    and the template hides them (T3-D4 graceful degrade).
   const clinicName = letterhead.clinicName;
-  const doctorName = doctorDisplayName?.trim() || (clinicName ? clinicName : 'Doctor');
+  const accountName = doctorDisplayName?.fromEmail && clinicName ? null : doctorDisplayName?.name;
+  const doctorName = accountName?.trim() || clinicName || 'Doctor';
 
   const data: PrescriptionPdfData = {
     header: {
@@ -447,11 +458,14 @@ async function buildPdfData(
       address: patient?.address?.trim() || null,
       medicalRecordNumber: patient?.medical_record_number?.trim() || null,
     },
-    body: mapPrescriptionToPdfBody(rx, medicines, {
-      allergies,
-      noKnownAllergies,
-      deskVitalsNote,
-    }),
+    body: {
+      ...mapPrescriptionToPdfBody(rx, medicines, {
+        allergies,
+        noKnownAllergies,
+        deskVitalsNote,
+      }),
+      handouts,
+    },
   };
 
   return { kind: 'ready', data, doctorId: rx.doctor_id };

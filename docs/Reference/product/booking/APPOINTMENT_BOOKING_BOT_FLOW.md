@@ -94,6 +94,8 @@ From scheduling chatbot guides (2024–2026):
 
 Reschedule DMs use queue-aware copy (“new day” vs “new date and time”) when `opd_mode === 'queue'`.
 
+The move itself follows the **new day's** own mode (`resolveSessionDayMode`), not `opd_mode`: a queue day gives a new token, a clock-time day checks that the time is free. Moving to another day always removes the visit from the old day's queue.
+
 Implementation: `backend/src/utils/booking-link-copy.ts`, `frontend/app/book/page.tsx`, `GET/POST /api/v1/bookings/*` responses include `opdMode`; `select-slot-and-pay` includes `tokenNumber` in queue mode when applicable.
 
 ---

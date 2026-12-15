@@ -17,7 +17,8 @@ export interface PmhIcdShortcut {
 
 /**
  * Common OPD chronic conditions — codes verified against diagnosis_catalog
- * (migration 162 curated seed + 163 full MMS import).
+ * (migration 162 curated seed + 163 full MMS import). Shown in this order
+ * (owner, 13 Dec 2026).
  */
 export const PMH_ICD_SHORTCUTS: readonly PmhIcdShortcut[] = [
   {
@@ -31,19 +32,9 @@ export const PMH_ICD_SHORTCUTS: readonly PmhIcdShortcut[] = [
     code: "5A11",
   },
   {
-    id: "asthma",
-    title: "Asthma",
-    code: "CA23",
-  },
-  {
-    id: "ckd",
-    title: "Chronic kidney disease",
-    code: "GB61",
-  },
-  {
-    id: "thyroid",
-    title: "Hypothyroidism",
-    code: "5A00",
+    id: "dyslipidemia",
+    title: "Hyperlipoproteinaemia",
+    code: "5C80",
   },
   {
     id: "cad",
@@ -51,9 +42,19 @@ export const PMH_ICD_SHORTCUTS: readonly PmhIcdShortcut[] = [
     code: "BA52",
   },
   {
-    id: "dyslipidemia",
-    title: "Hyperlipoproteinaemia",
-    code: "5C80",
+    id: "thyroid",
+    title: "Hypothyroidism",
+    code: "5A00",
+  },
+  {
+    id: "ckd",
+    title: "Chronic kidney disease",
+    code: "GB61",
+  },
+  {
+    id: "asthma",
+    title: "Asthma",
+    code: "CA23",
   },
 ] as const;
 

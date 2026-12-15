@@ -28,6 +28,7 @@ import {
   RX_FIELD_INPUT_CLASS,
   RX_FIELD_LABEL_CLASS,
 } from "@/components/cockpit/rx/sections/field-styles";
+import { TemplateNoticeLine } from "@/components/cockpit/rx/templates/TemplateNoticeLine";
 import { RemoveIconButton } from "@/components/cockpit/rx/subjective/RemoveIconButton";
 import { cn } from "@/lib/utils";
 import {
@@ -418,6 +419,9 @@ export function CustomSubsectionBlock({
             onChange={(e) => onUpdate({ body: e.target.value || null })}
           />
         )}
+        {templateActions ? (
+          <TemplateNoticeLine scope="custom_block" sectionId={section.id} />
+        ) : null}
       </div>
 
       {children.length > 0 ? (

@@ -4,9 +4,11 @@ import { useState } from "react";
 import { BookmarkPlus, LayoutTemplate } from "lucide-react";
 import { useRxForm } from "@/components/cockpit/rx/RxFormContext";
 import TemplatePicker from "@/components/ehr/TemplatePicker";
-import { createRxTemplate } from "@/lib/api";
+import { useSaveRxTemplate } from "@/components/cockpit/rx/templates/useSaveRxTemplate";
+import { TemplateNoticeLine } from "@/components/cockpit/rx/templates/TemplateNoticeLine";
+import { showTemplateNotice, useAddFromTemplate } from "@/hooks/useAddFromTemplate";
 import {
-  buildAssessmentTemplateApplyActions,
+  addAssessmentTemplate,
   buildAssessmentTemplateSavePayload,
   defaultAssessmentSaveName,
   assessmentScopeHasContent,
@@ -14,9 +16,8 @@ import {
   SAVE_PROMPT_LABELS,
   type AssessmentTemplateScope,
 } from "@/lib/cockpit/apply-assessment-template";
-import {
-  knownConditionsTemplateHasContent,
-} from "@/lib/chart/use-known-conditions-template-apply";
+import { knownConditionsTemplateHasContent } from "@/lib/chart/use-known-conditions-template-apply";
+import { joinTemplateAdds, type TemplateAdd } from "@/lib/cockpit/template-add";
 import type {
   DoctorRxTemplate,
   RxTemplateKnownCondition,
@@ -32,7 +33,10 @@ const ICON_BTN_CLASS =
 export interface KnownConditionsTemplateBridge {
   snapshotForSave: () => RxTemplateKnownCondition[];
   hasContent: () => boolean;
-  applyFromTemplate: (template: DoctorRxTemplate) => Promise<void>;
+  applyFromTemplate: (
+    template: DoctorRxTemplate,
+    opts?: { quiet?: boolean },
+  ) => Promise<TemplateAdd>;
 }
 
 export interface AssessmentSectionTemplateButtonProps {
@@ -49,19 +53,19 @@ export function AssessmentSectionTemplateButton({
   disabled = false,
   knownConditionsBridge = null,
 }: AssessmentSectionTemplateButtonProps): JSX.Element {
-  const { token, dispatch, state } = useRxForm();
+  const { token, state } = useRxForm();
+  const addFromTemplate = useAddFromTemplate();
+  const { saving, saveTemplate, sameNameDialog } = useSaveRxTemplate(token);
   const [open, setOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
 
   const handleApply = async (template: DoctorRxTemplate) => {
     if (scope === "known_conditions") {
       await knownConditionsBridge?.applyFromTemplate(template);
       return;
     }
-    const actions = buildAssessmentTemplateApplyActions(scope, template);
-    for (const action of actions) {
-      dispatch(action);
-    }
+    addFromTemplate(scope, template, (fields) =>
+      addAssessmentTemplate(scope, template, fields),
+    );
   };
 
   const handleSaveCurrent = async () => {
@@ -80,27 +84,11 @@ export function AssessmentSectionTemplateButton({
       return;
     }
 
-    const payload = buildAssessmentTemplateSavePayload(
-      scope,
-      state.fields,
-      knownSnap,
-    );
-    const nameSeed = defaultAssessmentSaveName(scope, state.fields, knownSnap);
-    const name = window.prompt(
-      `${SAVE_PROMPT_LABELS[scope]} — enter a short name:`,
-      nameSeed,
-    );
-    if (!name?.trim()) return;
-
-    setSaving(true);
-    try {
-      await createRxTemplate(token, { name: name.trim(), ...payload });
-      setOpen(false);
-    } catch (err) {
-      window.alert(err instanceof Error ? err.message : "Failed to save template");
-    } finally {
-      setSaving(false);
-    }
+    await saveTemplate({
+      payload: buildAssessmentTemplateSavePayload(scope, state.fields, knownSnap),
+      promptText: `${SAVE_PROMPT_LABELS[scope]} — enter a short name:`,
+      nameSeed: defaultAssessmentSaveName(scope, state.fields, knownSnap),
+    });
   };
 
   return (
@@ -146,6 +134,7 @@ export function AssessmentSectionTemplateButton({
         scope={scope}
         onApply={handleApply}
       />
+      {sameNameDialog}
     </>
   );
 }
@@ -163,21 +152,32 @@ export function AssessmentWholeTemplateButton({
   disabled = false,
   knownConditionsBridge = null,
 }: AssessmentWholeTemplateButtonProps): JSX.Element {
-  const { token, dispatch, state } = useRxForm();
+  const { appointmentId, token, state } = useRxForm();
+  const addFromTemplate = useAddFromTemplate();
+  const { saving, saveTemplate, sameNameDialog } = useSaveRxTemplate(token);
   const [open, setOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [applying, setApplying] = useState(false);
 
   const handleApply = async (template: DoctorRxTemplate) => {
     setApplying(true);
     try {
-      const actions = buildAssessmentTemplateApplyActions("assessment_full", template);
-      for (const action of actions) {
-        dispatch(action);
+      const parts = [
+        addFromTemplate(
+          "assessment_full",
+          template,
+          (fields) => addAssessmentTemplate("assessment_full", template, fields),
+          { quiet: true },
+        ),
+      ];
+      if (knownConditionsBridge && knownConditionsTemplateHasContent(template)) {
+        parts.push(await knownConditionsBridge.applyFromTemplate(template, { quiet: true }));
       }
-      if (knownConditionsTemplateHasContent(template)) {
-        await knownConditionsBridge?.applyFromTemplate(template);
-      }
+      showTemplateNotice({
+        visitId: appointmentId,
+        scope: "assessment_full",
+        templateName: template.name,
+        result: joinTemplateAdds(parts),
+      });
     } finally {
       setApplying(false);
     }
@@ -192,31 +192,11 @@ export function AssessmentWholeTemplateButton({
       return;
     }
 
-    const payload = buildAssessmentTemplateSavePayload(
-      "assessment_full",
-      state.fields,
-      knownSnap,
-    );
-    const nameSeed = defaultAssessmentSaveName(
-      "assessment_full",
-      state.fields,
-      knownSnap,
-    );
-    const name = window.prompt(
-      `${SAVE_PROMPT_LABELS.assessment_full} — enter a short name:`,
-      nameSeed,
-    );
-    if (!name?.trim()) return;
-
-    setSaving(true);
-    try {
-      await createRxTemplate(token, { name: name.trim(), ...payload });
-      setOpen(false);
-    } catch (err) {
-      window.alert(err instanceof Error ? err.message : "Failed to save template");
-    } finally {
-      setSaving(false);
-    }
+    await saveTemplate({
+      payload: buildAssessmentTemplateSavePayload("assessment_full", state.fields, knownSnap),
+      promptText: `${SAVE_PROMPT_LABELS.assessment_full} — enter a short name:`,
+      nameSeed: defaultAssessmentSaveName("assessment_full", state.fields, knownSnap),
+    });
   };
 
   const busy = disabled || saving || applying;
@@ -256,6 +236,8 @@ export function AssessmentWholeTemplateButton({
         </span>
       </IconTooltipGroup>
 
+      <TemplateNoticeLine scope="assessment_full" inline />
+
       <TemplatePicker
         open={open}
         onClose={() => setOpen(false)}
@@ -264,6 +246,7 @@ export function AssessmentWholeTemplateButton({
         scope="assessment_full"
         onApply={handleApply}
       />
+      {sameNameDialog}
     </>
   );
 }

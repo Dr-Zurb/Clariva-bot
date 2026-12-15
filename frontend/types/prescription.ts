@@ -114,6 +114,13 @@ export interface InvestigationOrderMember {
   id: string;
   label: string;
   kind: InvestigationOrderKind;
+  /**
+   * Picked tests or views, when this member is a panel or scan inside a package
+   * (INV-D12). One level only: these never hold members of their own.
+   */
+  members?: InvestigationOrderMember[] | null;
+  /** Scan details, when this member is a CT/MRI-style scan inside a package. */
+  requisition?: InvestigationImagingRequisition | null;
 }
 
 /**

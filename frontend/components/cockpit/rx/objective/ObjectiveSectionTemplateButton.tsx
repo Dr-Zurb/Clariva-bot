@@ -4,11 +4,12 @@ import { useState } from "react";
 import { BookmarkPlus, LayoutTemplate } from "lucide-react";
 import { useRxForm } from "@/components/cockpit/rx/RxFormContext";
 import TemplatePicker from "@/components/ehr/TemplatePicker";
-import { createRxTemplate } from "@/lib/api";
+import { useSaveRxTemplate } from "@/components/cockpit/rx/templates/useSaveRxTemplate";
+import { TemplateNoticeLine } from "@/components/cockpit/rx/templates/TemplateNoticeLine";
+import { useAddFromTemplate } from "@/hooks/useAddFromTemplate";
 import {
-  buildObjectiveCustomBlockTemplateApplyActions,
+  addObjectiveTemplate,
   buildObjectiveCustomBlockTemplateSavePayload,
-  buildObjectiveTemplateApplyActions,
   buildObjectiveTemplateSavePayload,
   defaultObjectiveSaveName,
   objectiveScopeHasContent,
@@ -35,7 +36,8 @@ const SAVE_EMPTY_MESSAGES: Record<FormStateObjectiveTemplateScope, string> = {
   test_results: "Add a result row before saving a template.",
   point_of_care: "Add a point-of-care result row before saving a template.",
   objective_custom_block: "Add section notes or sub-sections before saving a template.",
-  objective_full: "Add objective content before saving a template.",
+  objective_full:
+    "Add exam findings, tests or a custom section before saving a template. Vitals are saved from their own section.",
 };
 
 const SAVE_PROMPT_LABELS: Record<FormStateObjectiveTemplateScope, string> = {
@@ -63,20 +65,15 @@ export function ObjectiveSectionTemplateButton({
   scope,
   disabled = false,
 }: ObjectiveSectionTemplateButtonProps) {
-  const { token, dispatch, state } = useRxForm();
+  const { token, state } = useRxForm();
+  const addFromTemplate = useAddFromTemplate();
+  const { saving, saveTemplate, sameNameDialog } = useSaveRxTemplate(token);
   const [open, setOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
 
-  const handleApply = async (template: DoctorRxTemplate) => {
-    // rpt-01: remapped POC templates keep source-scoped merge so they don't wipe other rows.
-    const applyScope =
-      scope === "test_results" && template.scope === "point_of_care"
-        ? "point_of_care"
-        : scope;
-    const actions = buildObjectiveTemplateApplyActions(applyScope, template, state.fields);
-    for (const action of actions) {
-      dispatch(action);
-    }
+  const handleApply = (template: DoctorRxTemplate) => {
+    addFromTemplate(scope, template, (fields) =>
+      addObjectiveTemplate(scope, template, fields),
+    );
   };
 
   const handleSaveCurrent = async () => {
@@ -85,20 +82,11 @@ export function ObjectiveSectionTemplateButton({
       return;
     }
 
-    const payload = buildObjectiveTemplateSavePayload(scope, state.fields);
-    const nameSeed = defaultObjectiveSaveName(scope, state.fields);
-    const name = window.prompt(`${SAVE_PROMPT_LABELS[scope]} — enter a short name:`, nameSeed);
-    if (!name?.trim()) return;
-
-    setSaving(true);
-    try {
-      await createRxTemplate(token, { name: name.trim(), ...payload });
-      setOpen(false);
-    } catch (err) {
-      window.alert(err instanceof Error ? err.message : "Failed to save template");
-    } finally {
-      setSaving(false);
-    }
+    await saveTemplate({
+      payload: buildObjectiveTemplateSavePayload(scope, state.fields),
+      promptText: `${SAVE_PROMPT_LABELS[scope]} — enter a short name:`,
+      nameSeed: defaultObjectiveSaveName(scope, state.fields),
+    });
   };
 
   return (
@@ -144,6 +132,7 @@ export function ObjectiveSectionTemplateButton({
         scope={scope}
         onApply={handleApply}
       />
+      {sameNameDialog}
     </>
   );
 }
@@ -154,35 +143,22 @@ export interface ObjectiveWholeTemplateButtonProps {
 
 /**
  * obj-19: the whole-objective ("Templates") button. Composes obj-17's per-scope
- * save/apply for `objective_full` (exam + vitals + test results + custom sections)
- * under one combined applying state + one result summary. Form-state only — no
- * server step, so there is no partial-failure branch (mirrors subj-18).
+ * save/apply for `objective_full` (exam + tests + custom sections, never vitals)
+ * with one result summary. Form-state only — no server step, so there is no
+ * partial-failure branch (mirrors subj-18).
  */
 export function ObjectiveWholeTemplateButton({
   disabled = false,
 }: ObjectiveWholeTemplateButtonProps) {
-  const { token, dispatch, state } = useRxForm();
+  const { token, state } = useRxForm();
+  const addFromTemplate = useAddFromTemplate();
+  const { saving, saveTemplate, sameNameDialog } = useSaveRxTemplate(token);
   const [open, setOpen] = useState(false);
-  const [applying, setApplying] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [applyNotice, setApplyNotice] = useState<string | null>(null);
 
-  const handleApply = async (template: DoctorRxTemplate) => {
-    setApplying(true);
-    setApplyNotice(null);
-    try {
-      const actions = buildObjectiveTemplateApplyActions(
-        "objective_full",
-        template,
-        state.fields,
-      );
-      for (const action of actions) {
-        dispatch(action);
-      }
-      setApplyNotice("Objective template applied");
-    } finally {
-      setApplying(false);
-    }
+  const handleApply = (template: DoctorRxTemplate) => {
+    addFromTemplate("objective_full", template, (fields) =>
+      addObjectiveTemplate("objective_full", template, fields),
+    );
   };
 
   const handleSaveCurrent = async () => {
@@ -191,26 +167,12 @@ export function ObjectiveWholeTemplateButton({
       return;
     }
 
-    const payload = buildObjectiveTemplateSavePayload("objective_full", state.fields);
-    const nameSeed = defaultObjectiveSaveName("objective_full", state.fields);
-    const name = window.prompt(
-      `${SAVE_PROMPT_LABELS.objective_full} — enter a short name:`,
-      nameSeed,
-    );
-    if (!name?.trim()) return;
-
-    setSaving(true);
-    try {
-      await createRxTemplate(token, { name: name.trim(), ...payload });
-      setOpen(false);
-    } catch (err) {
-      window.alert(err instanceof Error ? err.message : "Failed to save template");
-    } finally {
-      setSaving(false);
-    }
+    await saveTemplate({
+      payload: buildObjectiveTemplateSavePayload("objective_full", state.fields),
+      promptText: `${SAVE_PROMPT_LABELS.objective_full} — enter a short name:`,
+      nameSeed: defaultObjectiveSaveName("objective_full", state.fields),
+    });
   };
-
-  const busy = applying || saving;
 
   return (
     <>
@@ -221,7 +183,7 @@ export function ObjectiveWholeTemplateButton({
               type="button"
               variant="ghost"
               size="sm"
-              disabled={disabled || busy}
+              disabled={disabled || saving}
               className={cn(ICON_BTN_CLASS)}
               data-testid="objective-template-save-trigger"
               aria-label="Save current objective as template"
@@ -230,15 +192,15 @@ export function ObjectiveWholeTemplateButton({
               <BookmarkPlus className="h-3.5 w-3.5" aria-hidden />
             </Button>
           </IconTooltip>
-          <IconTooltip label={applying ? "Applying…" : "Templates"}>
+          <IconTooltip label="Templates">
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              disabled={disabled || busy}
+              disabled={disabled || saving}
               className={cn(ICON_BTN_CLASS)}
               data-testid="objective-template-trigger"
-              aria-label={applying ? "Applying template…" : "Templates"}
+              aria-label="Templates"
               onClick={() => setOpen(true)}
             >
               <LayoutTemplate className="h-3.5 w-3.5" aria-hidden />
@@ -247,11 +209,7 @@ export function ObjectiveWholeTemplateButton({
         </span>
       </IconTooltipGroup>
 
-      {applyNotice ? (
-        <span className="text-xs text-muted-foreground" role="status">
-          {applyNotice}
-        </span>
-      ) : null}
+      <TemplateNoticeLine scope="objective_full" inline />
 
       <TemplatePicker
         open={open}
@@ -261,6 +219,7 @@ export function ObjectiveWholeTemplateButton({
         scope="objective_full"
         onApply={handleApply}
       />
+      {sameNameDialog}
     </>
   );
 }
@@ -276,20 +235,19 @@ export function ObjectiveCustomSectionTemplateButton({
   sectionTitle = "",
   disabled = false,
 }: ObjectiveCustomSectionTemplateButtonProps) {
-  const { token, dispatch, state } = useRxForm();
+  const { token, state } = useRxForm();
+  const addFromTemplate = useAddFromTemplate();
+  const { saving, saveTemplate, sameNameDialog } = useSaveRxTemplate(token);
   const [open, setOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const scope: FormStateObjectiveTemplateScope = "objective_custom_block";
+  const scope = "objective_custom_block";
 
-  const handleApply = async (template: DoctorRxTemplate) => {
-    const actions = buildObjectiveCustomBlockTemplateApplyActions(
-      sectionId,
+  const handleApply = (template: DoctorRxTemplate) => {
+    addFromTemplate(
+      scope,
       template,
-      state.fields,
+      (fields) => addObjectiveTemplate(scope, template, fields, { sectionId }),
+      { sectionId },
     );
-    for (const action of actions) {
-      dispatch(action);
-    }
   };
 
   const handleSaveCurrent = async () => {
@@ -299,24 +257,13 @@ export function ObjectiveCustomSectionTemplateButton({
       return;
     }
 
-    const nameSeed =
-      defaultObjectiveSaveName(scope, state.fields, { sectionId, sectionTitle }) ||
-      "Custom section";
-    const name = window.prompt(
-      `${SAVE_PROMPT_LABELS.objective_custom_block} — enter a short name:`,
-      nameSeed,
-    );
-    if (!name?.trim()) return;
-
-    setSaving(true);
-    try {
-      await createRxTemplate(token, { name: name.trim(), ...payload });
-      setOpen(false);
-    } catch (err) {
-      window.alert(err instanceof Error ? err.message : "Failed to save template");
-    } finally {
-      setSaving(false);
-    }
+    await saveTemplate({
+      payload,
+      promptText: `${SAVE_PROMPT_LABELS.objective_custom_block} — enter a short name:`,
+      nameSeed:
+        defaultObjectiveSaveName(scope, state.fields, { sectionId, sectionTitle }) ||
+        "Custom section",
+    });
   };
 
   return (
@@ -363,6 +310,7 @@ export function ObjectiveCustomSectionTemplateButton({
         priorityCustomSectionId={sectionId}
         onApply={handleApply}
       />
+      {sameNameDialog}
     </>
   );
 }

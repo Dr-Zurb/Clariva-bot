@@ -50,7 +50,6 @@ import { logger } from '../config/logger';
 import { getDoctorSettings, getDoctorTimezone } from './doctor-settings-service';
 import {
   materializeSessionDayModeIfAbsent,
-  resolveOpdModeFromSettings,
   resolveSessionDayMode,
   type ResolveSessionDayModeResult,
 } from './opd/opd-mode-service';
@@ -1489,12 +1488,13 @@ export async function updateAppointmentDateForPatient(
   }
 
   const settings = await getDoctorSettings(doctorId);
-  const opdMode = resolveOpdModeFromSettings(settings);
   const timezone = settings?.timezone ?? 'Asia/Kolkata';
+  const oldSession = sessionDateFromAppointmentDate(new Date(existing.appointment_date), timezone);
+  const newSession = sessionDateFromAppointmentDate(newSlotStart, timezone);
+  // The new day's own mode, which can differ from the clinic's usual one.
+  const { mode: opdMode } = await resolveSessionDayMode(admin, doctorId, newSession);
 
-  if (opdMode === 'queue') {
-    await deleteQueueEntryByAppointmentId(appointmentId, correlationId);
-  } else {
+  if (opdMode === 'slot') {
     const slotEnd = new Date(newSlotStart.getTime() + SLOT_INTERVAL_MS);
     const hasConflict = await checkSlotConflict(
       doctorId,
@@ -1506,6 +1506,10 @@ export async function updateAppointmentDateForPatient(
     if (hasConflict) {
       throw new ConflictError('This time slot is no longer available');
     }
+  }
+  // Leaving a day also leaves its queue, even when the new day uses clock times.
+  if (opdMode === 'queue' || newSession !== oldSession) {
+    await deleteQueueEntryByAppointmentId(appointmentId, correlationId);
   }
 
   const { data: updated, error } = await admin

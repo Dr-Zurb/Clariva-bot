@@ -110,7 +110,7 @@ export function DietSection({
               notes: e.target.value.trim() || undefined,
             })
           }
-          className={cn(RX_FIELD_INPUT_CLASS, "h-8 text-xs")}
+          className={RX_FIELD_INPUT_CLASS}
         />
       </div>
 

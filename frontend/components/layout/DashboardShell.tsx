@@ -190,7 +190,9 @@ function DashboardShellInner({
     <HaloSenseIdeaBridgeProvider onChange={setIdeaBridge}>
     <div
       id={DASHBOARD_SHELL_ID}
-      className="flex h-dvh max-h-dvh flex-col overflow-hidden"
+      // Its own background: full screen paints black behind the page, and the
+      // visit's top row and footer are see-through.
+      className="flex h-dvh max-h-dvh flex-col overflow-hidden bg-background"
       data-live-focus={liveFocus ? "true" : "false"}
       data-cockpit-focus={isCockpit ? "true" : "false"}
     >

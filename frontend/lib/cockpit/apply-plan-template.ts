@@ -5,25 +5,23 @@
  * `plan_full` also uses `investigations` + `medicines_json`.
  */
 
-import type {
-  RxFormAction,
-  RxFormFields,
-  RxMedicine,
-} from "@/components/cockpit/rx/RxFormContext";
+import { parseInvestigationsOrders } from "@/components/cockpit/rx/inputs/investigations-orders-format";
+import type { RxFormAction, RxFormFields } from "@/components/cockpit/rx/RxFormContext";
 import { EMPTY_RX_MEDICINE } from "@/components/cockpit/rx/RxFormContext";
 import type { CustomSubsection } from "@/lib/cockpit/custom-subsections";
 import {
-  buildMedicinesFromTemplate,
   buildMedicinesTemplateSavePayload,
   medicinesNamedCount,
   medicinesScopeHasContent,
 } from "@/lib/cockpit/apply-medicines-template";
 import {
-  buildInvestigationsTemplateSavePayload,
   investigationsOrdersCount,
   investigationsScopeHasContent,
 } from "@/lib/cockpit/apply-investigations-template";
 import { formatStructuredFollowUp } from "@/lib/cockpit/follow-up-format";
+import { appendLastVisitInvestigation } from "@/lib/cockpit/last-visit-apply";
+import { addReferralSpecialty } from "@/lib/cockpit/plan-quick-picks";
+import { addTextToField, joinTemplateAdds, type TemplateAdd } from "@/lib/cockpit/template-add";
 import type {
   CreateRxTemplatePayload,
   DoctorRxTemplate,
@@ -229,13 +227,13 @@ export function buildPlanTemplateSavePayload(
       };
     }
     case "plan_full": {
-      const inv = buildInvestigationsTemplateSavePayload(fields);
       const meds = buildMedicinesTemplateSavePayload(fields);
       const plan = buildFullPlan(fields);
       return {
         scope,
         plan,
-        investigations: inv.investigations ?? null,
+        // A whole plan keeps its named sets. Only an investigations template opens them.
+        investigations: fields.investigationsOrders.trim(),
         medicines: meds.medicines ?? [],
         followUp: plan.followUp ?? null,
         clinicalNotes: plan.clinicalNotes ?? null,
@@ -290,119 +288,98 @@ function setFieldAction<K extends keyof RxFormFields>(
   return { type: "SET_FIELD", key, value };
 }
 
-/** Apply actions for a Plan scope (excludes medicines — caller applies those). */
-export function buildPlanTemplateApplyActions(
-  scope: PlanTemplateScope,
-  template: DoctorRxTemplate,
-): RxFormAction[] {
+/** One statement: value, unit and notes. Anything already written keeps its place. */
+function addFollowUp(template: DoctorRxTemplate, fields: RxFormFields): TemplateAdd {
+  if (followUpScopeHasContent(fields)) return { actions: [], added: 0, skipped: 1 };
   const plan = templatePlan(template);
-  const actions: RxFormAction[] = [];
-
-  const applyAdvice = () => {
-    if (plan.advice !== undefined) {
-      actions.push(setFieldAction("advice", plan.advice ?? ""));
-    }
+  return {
+    actions: [
+      setFieldAction("followUp", trimOrEmpty(plan.followUp) || trimOrEmpty(template.follow_up)),
+      setFieldAction("followUpValue", plan.followUpValue ?? null),
+      setFieldAction("followUpUnit", plan.followUpUnit ?? null),
+    ],
+    added: 1,
+    skipped: 0,
   };
-  const applyFollowUp = () => {
-    if (
-      plan.followUp !== undefined ||
-      plan.followUpValue !== undefined ||
-      plan.followUpUnit !== undefined ||
-      template.follow_up
-    ) {
-      actions.push(
-        setFieldAction(
-          "followUp",
-          plan.followUp ?? template.follow_up ?? "",
-        ),
-      );
-      if (plan.followUpValue !== undefined) {
-        actions.push(setFieldAction("followUpValue", plan.followUpValue));
-      }
-      if (plan.followUpUnit !== undefined) {
-        actions.push(setFieldAction("followUpUnit", plan.followUpUnit));
-      }
-    }
-  };
-  const applyReferral = () => {
-    if (
-      plan.referral !== undefined ||
-      plan.referralUrgency !== undefined ||
-      plan.referralReason !== undefined ||
-      plan.referralSpecialties !== undefined
-    ) {
-      if (plan.referral !== undefined) {
-        actions.push(setFieldAction("referral", plan.referral ?? ""));
-      }
-      if (plan.referralUrgency !== undefined) {
-        actions.push(
-          setFieldAction("referralUrgency", plan.referralUrgency ?? null),
-        );
-      }
-      if (plan.referralSpecialties !== undefined) {
-        actions.push(
-          setFieldAction(
-            "referralSpecialties",
-            (plan.referralSpecialties ?? []).map((s) => s.trim()).filter(Boolean),
-          ),
-        );
-      }
-      if (plan.referralReason !== undefined) {
-        actions.push(
-          setFieldAction("referralReason", plan.referralReason ?? null),
-        );
-      }
-    }
-  };
-  const applyClinicalNotes = () => {
-    if (plan.clinicalNotes !== undefined || template.clinical_notes) {
-      actions.push(
-        setFieldAction(
-          "clinicalNotes",
-          plan.clinicalNotes ?? template.clinical_notes ?? "",
-        ),
-      );
-    }
-  };
-  const applyInvestigations = () => {
-    actions.push(
-      setFieldAction(
-        "investigationsOrders",
-        (template.investigations ?? "").trim(),
-      ),
-    );
-  };
-
-  switch (scope) {
-    case "advice":
-      applyAdvice();
-      break;
-    case "follow_up":
-      applyFollowUp();
-      break;
-    case "referral":
-      applyReferral();
-      break;
-    case "clinical_notes":
-      applyClinicalNotes();
-      break;
-    case "plan_full":
-      applyInvestigations();
-      applyAdvice();
-      applyFollowUp();
-      applyReferral();
-      applyClinicalNotes();
-      break;
-  }
-
-  return actions;
 }
 
-/** Medicines list for `plan_full` apply (caller regenerates instance ids). */
-export function buildPlanFullMedicinesFromTemplate(
+function addReferral(template: DoctorRxTemplate, fields: RxFormFields): TemplateAdd {
+  const plan = templatePlan(template);
+  const parts: TemplateAdd[] = [];
+
+  const offered = (plan.referralSpecialties ?? []).map((s) => s.trim()).filter(Boolean);
+  const specialties = offered.reduce(addReferralSpecialty, fields.referralSpecialties);
+  const added = specialties.length - fields.referralSpecialties.length;
+  parts.push({
+    actions: added > 0 ? [setFieldAction("referralSpecialties", specialties)] : [],
+    added,
+    skipped: offered.length - added,
+  });
+
+  for (const key of ["referralUrgency", "referralReason"] as const) {
+    const value = trimOrEmpty(plan[key]);
+    if (!value) continue;
+    const isBlank = !fields[key]?.trim();
+    parts.push({
+      actions: isBlank ? [setFieldAction(key, value)] : [],
+      added: isBlank ? 1 : 0,
+      skipped: isBlank ? 0 : 1,
+    });
+  }
+
+  parts.push(addTextToField(fields, "referral", plan.referral));
+  return joinTemplateAdds(parts);
+}
+
+/** A whole plan keeps its named sets, so each order goes on as it was saved. */
+function addInvestigations(template: DoctorRxTemplate, fields: RxFormFields): TemplateAdd {
+  const offered = parseInvestigationsOrders(template.investigations ?? "");
+  let value = fields.investigationsOrders;
+  let added = 0;
+  for (const order of offered) {
+    const next = appendLastVisitInvestigation(value, order);
+    if (next === value) continue;
+    value = next;
+    added += 1;
+  }
+  return {
+    actions: added > 0 ? [setFieldAction("investigationsOrders", value)] : [],
+    added,
+    skipped: offered.length - added,
+  };
+}
+
+/**
+ * Add a Plan template to what is written (TPL-D1). Leaves out the medicines of
+ * a whole plan: the caller adds those, because it also owns their row ids.
+ */
+export function addPlanTemplate(
+  scope: PlanTemplateScope,
   template: DoctorRxTemplate,
-): RxMedicine[] {
-  return buildMedicinesFromTemplate(template);
+  fields: RxFormFields,
+): TemplateAdd {
+  const plan = templatePlan(template);
+  switch (scope) {
+    case "advice":
+      return addTextToField(fields, "advice", plan.advice);
+    case "follow_up":
+      return addFollowUp(template, fields);
+    case "referral":
+      return addReferral(template, fields);
+    case "clinical_notes":
+      return addTextToField(
+        fields,
+        "clinicalNotes",
+        plan.clinicalNotes ?? template.clinical_notes,
+      );
+    case "plan_full":
+      return joinTemplateAdds([
+        addInvestigations(template, fields),
+        ...PLAN_SECTION_TEMPLATE_SCOPES.filter((section) =>
+          templatePlanScopeHasContent(template, section),
+        ).map((section) => addPlanTemplate(section, template, fields)),
+      ]);
+  }
 }
 
 export const SAVE_EMPTY_MESSAGES: Record<PlanTemplateScope, string> = {

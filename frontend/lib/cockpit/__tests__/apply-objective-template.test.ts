@@ -4,10 +4,9 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  addObjectiveTemplate,
   buildObjectiveClearAllActions,
-  buildObjectiveCustomBlockTemplateApplyActions,
   buildObjectiveCustomBlockTemplateSavePayload,
-  buildObjectiveTemplateApplyActions,
   buildObjectiveTemplateSavePayload,
   objectiveCustomBlockSectionHasContent,
   objectiveScopeHasContent,
@@ -21,6 +20,7 @@ import {
   createEmptyRxFormFields,
   rxFormReducer,
   type ExamSystemFinding,
+  type RxFormAction,
   type RxFormState,
 } from "@/components/cockpit/rx/RxFormContext";
 import type { CustomSubsection, TestResultRow } from "@/types/prescription";
@@ -88,7 +88,7 @@ function baseState(fields = emptyFields()): RxFormState {
   };
 }
 
-function applyActions(fields: ReturnType<typeof createEmptyRxFormFields>, actions: ReturnType<typeof buildObjectiveTemplateApplyActions>) {
+function applyActions(fields: ReturnType<typeof createEmptyRxFormFields>, actions: RxFormAction[]) {
   let state = baseState(fields);
   for (const action of actions) {
     state = rxFormReducer(state, action);
@@ -155,7 +155,7 @@ describe("apply-objective-template (obj-17)", () => {
     });
     const applied = applyActions(
       emptyFields(),
-      buildObjectiveTemplateApplyActions("exam_additional_notes", template),
+      addObjectiveTemplate("exam_additional_notes", template, emptyFields()).actions,
     );
     expect(applied.examFindings).toEqual(payload.objective?.examinationJson);
   });
@@ -192,7 +192,7 @@ describe("apply-objective-template (obj-17)", () => {
     ]);
   });
 
-  it("vitals apply fills only vitals — exam + test results untouched", () => {
+  it("vitals fill only the blanks; exam + test results untouched", () => {
     const fields = emptyFields();
     fields.vitalsHr = 60;
     fields.examFindings = [CVS_FINDING];
@@ -203,34 +203,42 @@ describe("apply-objective-template (obj-17)", () => {
       objective_json: { vitalsHr: 88, vitalsBpSystolic: 110, vitalsBpDiastolic: 70 },
     });
 
-    const next = applyActions(fields, buildObjectiveTemplateApplyActions("vitals", template));
-    expect(next.vitalsHr).toBe(88);
+    const next = applyActions(fields, addObjectiveTemplate("vitals", template, fields).actions);
+    expect(next.vitalsHr).toBe(60);
     expect(next.vitalsBpSystolic).toBe(110);
     expect(next.examFindings).toEqual([CVS_FINDING]);
     expect(next.testResults).toBe("Keep me");
   });
 
-  it("exam_systemic apply replaces structured exam only", () => {
+  it("exam_systemic fills only systems not written in yet (TPL-D1)", () => {
     const fields = emptyFields();
     fields.vitalsHr = 72;
-    fields.examFindings = [CVS_FINDING];
+    fields.examFindings = [
+      CVS_FINDING,
+      // Only opened, so there is nothing to keep.
+      { systemId: "resp", status: "abnormal", findings: [], notes: null },
+    ];
     fields.testResults = "Labs";
 
     const template = makeTemplate({
       scope: "exam_systemic",
-      objective_json: { examinationJson: [RESPIRATORY_FINDING] },
+      objective_json: {
+        examinationJson: [
+          { systemId: "cvs", status: "normal", findings: [], notes: null },
+          RESPIRATORY_FINDING,
+        ],
+      },
     });
 
-    const next = applyActions(
-      fields,
-      buildObjectiveTemplateApplyActions("exam_systemic", template),
-    );
+    const result = addObjectiveTemplate("exam_systemic", template, fields);
+    expect(result).toMatchObject({ added: 1, skipped: 1 });
+    const next = applyActions(fields, result.actions);
     expect(next.vitalsHr).toBe(72);
     expect(next.testResults).toBe("Labs");
-    expect(next.examFindings).toEqual([RESPIRATORY_FINDING]);
+    expect(next.examFindings).toEqual([CVS_FINDING, RESPIRATORY_FINDING]);
   });
 
-  it("per-system apply upserts only that system entry", () => {
+  it("a system template adds only that system", () => {
     const fields = emptyFields();
     fields.examFindings = [CVS_FINDING];
 
@@ -241,7 +249,7 @@ describe("apply-objective-template (obj-17)", () => {
 
     const next = applyActions(
       fields,
-      buildObjectiveTemplateApplyActions("exam_resp", template),
+      addObjectiveTemplate("exam_resp", template, fields).actions,
     );
     expect(next.examFindings).toHaveLength(2);
     expect(next.examFindings.find((f) => f.systemId === "cvs")).toEqual(CVS_FINDING);
@@ -251,21 +259,20 @@ describe("apply-objective-template (obj-17)", () => {
   it("apply → buildRxPayload derives identically to hand-entry (OBJ-D2)", () => {
     const handFields = emptyFields();
     handFields.examFindings = [CVS_FINDING, RESPIRATORY_FINDING];
-    handFields.vitalsHr = 80;
-    handFields.testResults = "ECG normal";
 
     const template = makeTemplate({
       scope: "objective_full",
       objective_json: {
-        vitalsHr: 80,
         examinationJson: [CVS_FINDING, RESPIRATORY_FINDING],
+        // The old patient's vitals, and results as text: never added.
+        vitalsHr: 80,
         testResults: "ECG normal",
       },
     });
 
     const applied = applyActions(
       emptyFields(),
-      buildObjectiveTemplateApplyActions("objective_full", template, emptyFields()),
+      addObjectiveTemplate("objective_full", template, emptyFields()).actions,
     );
 
     expect(buildRxPayload(applied)).toEqual(buildRxPayload(handFields));
@@ -295,7 +302,7 @@ describe("apply-objective-template (obj-17)", () => {
       });
     });
 
-    it("apply overwrites the target custom section body", () => {
+    it("adds under the target section's text", () => {
       const fields = emptyFields();
       fields.objectiveCustomSections = [{ ...sectionA, body: "Old", children: [] }];
 
@@ -304,8 +311,8 @@ describe("apply-objective-template (obj-17)", () => {
         objective_json: {
           customSections: [
             {
-              id: "sec-a",
-              title: "P/V notes",
+              id: "other",
+              title: "Other notes",
               body: "Updated",
               children: [{ id: "child-a", title: "Detail", body: "Clear" }],
             },
@@ -313,18 +320,17 @@ describe("apply-objective-template (obj-17)", () => {
         },
       });
 
-      const actions = buildObjectiveCustomBlockTemplateApplyActions("sec-a", template, fields);
-      expect(actions).toEqual([
-        {
-          type: "UPDATE_OBJECTIVE_CUSTOM_SECTION",
-          index: 0,
-          patch: {
-            title: "P/V notes",
-            body: "Updated",
-            children: [{ id: "child-a", title: "Detail", body: "Clear" }],
-          },
-        },
-      ]);
+      const { actions } = addObjectiveTemplate("objective_custom_block", template, fields, {
+        sectionId: "sec-a",
+      });
+      const { objectiveCustomSections } = applyActions(fields, actions);
+      expect(objectiveCustomSections).toHaveLength(1);
+      expect(objectiveCustomSections[0]).toMatchObject({
+        id: "sec-a",
+        title: "P/V notes",
+        children: [{ title: "Detail", body: "Clear" }],
+      });
+      expect(objectiveCustomSections[0]?.body).toMatch(/^Old[\s\S]*Updated$/);
     });
 
     it("objectiveCustomBlockSectionHasContent guards empty sections", () => {
@@ -340,7 +346,7 @@ describe("apply-objective-template (obj-17)", () => {
       scope: "vitals",
       objective_json: { vitalsHr: 72 },
     });
-    expect(templateHasObjectiveContent(template)).toBe(true);
+    expect(templateHasObjectiveContent(template)).toBe(false);
     expect(templateObjectiveScopeHasContent(template, "vitals")).toBe(true);
     expect(templateObjectiveScopeHasContent(template, "exam_systemic")).toBe(false);
   });
@@ -409,22 +415,74 @@ describe("apply-objective-template result scopes (obj-23)", () => {
     expect(payload.objective?.testResultsJson?.[0]?.source).toBe("in_clinic_poc");
   });
 
-  it("test_results apply replaces the whole structured set (rpt-01)", () => {
+  it("test_results adds the missing rows and keeps the ones written (TPL-D1)", () => {
     const fields = emptyFields();
-    fields.testResultsStructured = [pocRow, { ...patientRow, name: "Old report" }];
+    const written = { ...patientRow, id: "mine", value: "6.1" };
+    fields.testResultsStructured = [pocRow, written];
 
     const template = makeTemplate({
       scope: "test_results",
-      objective_json: { testResultsJson: [patientRow] },
+      objective_json: { testResultsJson: [patientRow, { ...patientRow, id: "pr-2", name: "TSH" }] },
     });
 
-    const next = applyActions(
-      fields,
-      buildObjectiveTemplateApplyActions("test_results", template, fields),
-    );
-    expect(next.testResultsStructured).toHaveLength(1);
-    expect(next.testResultsStructured[0]?.name).toBe("Hba1c");
-    expect(next.testResultsStructured[0]?.source).toBe("patient_report");
+    const result = addObjectiveTemplate("test_results", template, fields);
+    expect(result).toMatchObject({ added: 1, skipped: 1 });
+    const next = applyActions(fields, result.actions);
+    expect(next.testResultsStructured.map((r) => [r.name, r.value])).toEqual([
+      ["RBS", "180"],
+      ["Hba1c", "6.1"],
+      ["TSH", null],
+    ]);
+  });
+
+  it("adds each test once, with the old patient's result left out (TPL-D1)", () => {
+    const saved: TestResultRow = {
+      ...patientRow,
+      date: "2026-01-04",
+      notes: "Better than last time",
+      reportId: "old-report",
+      refLow: 4,
+      refHigh: 5.6,
+    };
+    const template = makeTemplate({
+      scope: "test_results",
+      objective_json: {
+        testResultsJson: [saved, { ...saved, id: "pr-2", value: "8.1", date: "2026-03-02" }],
+      },
+    });
+    const add = (resultDate?: string) => {
+      const result = addObjectiveTemplate("test_results", template, emptyFields(), { resultDate });
+      expect(result).toMatchObject({ added: 1, skipped: 0 });
+      return applyActions(emptyFields(), result.actions).testResultsStructured;
+    };
+
+    const blank = {
+      name: "Hba1c",
+      unit: "%",
+      refLow: 4,
+      refHigh: 5.6,
+      value: null,
+      interpretation: null,
+      notes: null,
+      reportId: null,
+    };
+    expect(add()).toEqual([expect.objectContaining({ ...blank, date: null })]);
+    expect(add("2026-12-13")).toEqual([
+      expect.objectContaining({ ...blank, date: "2026-12-13" }),
+    ]);
+  });
+
+  it("adds a test again for a new date, and not twice for the same one", () => {
+    const fields = emptyFields();
+    fields.testResultsStructured = [{ ...patientRow, date: "2026-12-01" }];
+    const template = makeTemplate({
+      scope: "test_results",
+      objective_json: { testResultsJson: [{ ...patientRow, id: "t-1" }] },
+    });
+    const add = (resultDate: string) =>
+      addObjectiveTemplate("test_results", template, fields, { resultDate });
+    expect(add("2026-12-13")).toMatchObject({ added: 1, skipped: 0 });
+    expect(add("2026-12-01")).toMatchObject({ added: 0, skipped: 1 });
   });
 
   it("remapped point_of_care apply merges only POC rows (ids stable for OBJ-D2)", () => {
@@ -436,7 +494,7 @@ describe("apply-objective-template result scopes (obj-23)", () => {
     });
     const next = applyActions(
       fields,
-      buildObjectiveTemplateApplyActions("point_of_care", template, fields),
+      addObjectiveTemplate("point_of_care", template, fields).actions,
     );
     expect(next.testResultsStructured.map((r) => r.source).sort()).toEqual([
       "in_clinic_poc",
@@ -448,7 +506,7 @@ describe("apply-objective-template result scopes (obj-23)", () => {
     );
   });
 
-  it("objective_full composes result rows and derives identically to hand-entry (OBJ-D2)", () => {
+  it("objective_full adds the tests to fill in, and none of the old results (OBJ-D2)", () => {
     const handFields = emptyFields();
     handFields.vitalsHr = 80;
     handFields.testResultsStructured = [patientRow, pocRow];
@@ -460,20 +518,43 @@ describe("apply-objective-template result scopes (obj-23)", () => {
       scope: "objective_full",
       objective_json: {
         vitalsHr: 80,
+        testResults: "Hba1c: 7.2 % (High)\nRBS: 180 mg/dL",
         testResultsJson: [patientRow, pocRow],
       },
     });
 
     const applied = applyActions(
       emptyFields(),
-      buildObjectiveTemplateApplyActions("objective_full", template, emptyFields()),
+      addObjectiveTemplate("objective_full", template, emptyFields()).actions,
     );
 
-    // Derived test_results text + structured rows match hand-entry (ids aside).
-    expect(buildRxPayload(applied).testResults).toEqual(buildRxPayload(handFields).testResults);
+    expect(applied.testResults).toBe("");
+    expect(buildRxPayload(applied).testResults).toBeNull();
     expect(buildRxPayload(applied).testResultsJson?.map((r) => r.name)).toEqual(
       buildRxPayload(handFields).testResultsJson?.map((r) => r.name),
     );
+  });
+
+  it("a whole template never saves or offers vitals on their own (TPL-D1)", () => {
+    const fields = emptyFields();
+    fields.vitalsHr = 88;
+    fields.vitalsBpSystolic = 160;
+    expect(objectiveScopeHasContent("objective_full", fields)).toBe(false);
+    expect(objectiveScopeHasContent("vitals", fields)).toBe(true);
+    // Clear all still sees them.
+    expect(rxFormHasClearableObjectiveContent(fields)).toBe(true);
+
+    const older = makeTemplate({
+      scope: "objective_full",
+      objective_json: { vitalsHr: 88, vitalsBpSystolic: 160 },
+    });
+    expect(templateHasObjectiveContent(older)).toBe(false);
+    expect(addObjectiveTemplate("objective_full", older, emptyFields())).toMatchObject({
+      actions: [],
+      added: 0,
+      skipped: 0,
+    });
+    expect(addObjectiveTemplate("vitals", older, emptyFields()).added).toBe(2);
   });
 
   it("template result-scope content helpers detect scoped payloads", () => {

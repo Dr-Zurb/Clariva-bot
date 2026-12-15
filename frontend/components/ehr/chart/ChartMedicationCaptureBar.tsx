@@ -14,7 +14,6 @@ import {
   ChartMedAiProposal,
   type ChartMedAiStatus,
 } from "@/components/ehr/chart/ChartMedAiProposal";
-import { CHART_COMPACT_INPUT_CLASS } from "@/components/ehr/chart/chart-chip-styles";
 import {
   chartMedPayloadFromAiMedicine,
   chartMedPayloadFromDrugMaster,
@@ -346,7 +345,6 @@ export function ChartMedicationCaptureBar({
             placeholder={placeholder}
             disabled={disabled}
             selectionDisabled={isSigLine}
-            inputClassName={CHART_COMPACT_INPUT_CLASS}
           />
         </div>
         {canRefine ? (

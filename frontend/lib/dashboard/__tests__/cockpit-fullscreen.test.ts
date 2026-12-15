@@ -24,7 +24,7 @@ describe("cockpit document fullscreen", () => {
     const shell = document.createElement("div");
     shell.id = DASHBOARD_SHELL_ID;
     const request = vi.fn();
-    shell.requestFullscreen = request;
+    document.documentElement.requestFullscreen = request;
     document.body.append(other, shell);
     Object.defineProperty(document, "fullscreenElement", {
       configurable: true,
@@ -36,6 +36,28 @@ describe("cockpit document fullscreen", () => {
     expect(request).not.toHaveBeenCalled();
     shell.remove();
     other.remove();
+    delete (document as { fullscreenElement?: Element }).fullscreenElement;
+  });
+
+  it("puts the whole document full screen, so menus and sheets in the body still show", () => {
+    const shell = document.createElement("div");
+    shell.id = DASHBOARD_SHELL_ID;
+    document.body.append(shell);
+    const request = vi.fn(() => Promise.resolve());
+    const shellRequest = vi.fn();
+    document.documentElement.requestFullscreen = request;
+    shell.requestFullscreen = shellRequest;
+    requestCockpitDocumentFullscreen();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(shellRequest).not.toHaveBeenCalled();
+
+    Object.defineProperty(document, "fullscreenElement", {
+      configurable: true,
+      get: () => document.documentElement,
+    });
+    expect(isCockpitDocumentFullscreen()).toBe(true);
+    shell.remove();
+    expect(isCockpitDocumentFullscreen()).toBe(false);
     delete (document as { fullscreenElement?: Element }).fullscreenElement;
   });
 });

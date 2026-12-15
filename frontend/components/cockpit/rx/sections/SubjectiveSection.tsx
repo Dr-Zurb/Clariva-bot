@@ -108,7 +108,7 @@ import {
   rxFormHasClearableSubjectiveContent,
   fullSubjectiveHasContent,
   buildSubjectiveTemplateSavePayload,
-  buildSubjectiveTemplateApplyActions,
+  addSubjectiveTemplate,
 } from "@/lib/cockpit/apply-subjective-template";
 import { ClearAllConfirmDialog } from "@/components/cockpit/rx/ClearAllConfirmDialog";
 import {
@@ -116,6 +116,9 @@ import {
   SoapTabLayoutSaveStatus,
 } from "@/components/cockpit/rx/SoapTabChromeActions";
 import { pmhTemplateHasContent } from "@/lib/chart/use-pmh-template-apply";
+import { joinTemplateAdds } from "@/lib/cockpit/template-add";
+import { useAddFromTemplate } from "@/hooks/useAddFromTemplate";
+import { TemplateNoticeLine } from "@/components/cockpit/rx/templates/TemplateNoticeLine";
 import { type DoctorRxTemplate } from "@/types/rx-template";
 import {
   useRegisterPrescribePagePart,
@@ -240,6 +243,7 @@ export function SubjectiveSection({
   const { state, dispatch, setField, setPastSurgicalHistoryStructured, token: formToken } =
     useRxForm();
   const token = tokenProp ?? formToken;
+  const addFromTemplate = useAddFromTemplate();
   const shell = usePrescriptionFormShell();
   const { fields } = state;
   const customSubsections = fields.customSubsections;
@@ -915,6 +919,7 @@ export function SubjectiveSection({
             maxLength={2000}
             disabled={disabled}
           />
+          <TemplateNoticeLine scope="free_text_notes" />
         </CollapsibleContainer>
       ),
       ...historyFieldRegistry,
@@ -1135,16 +1140,21 @@ export function SubjectiveSection({
                 : null;
             },
             apply: async (template: DoctorRxTemplate) => {
-              for (const action of buildSubjectiveTemplateApplyActions(template, fields)) {
-                dispatch(action);
-              }
-              if (pmhBridge && pmhTemplateHasContent(template.pmh_json)) {
-                await pmhBridge.applyFromTemplate(template);
-              }
+              const form = addFromTemplate(
+                "subjective_full",
+                template,
+                (current) => addSubjectiveTemplate(template, current),
+                { quiet: true },
+              );
+              if (!pmhBridge || !pmhTemplateHasContent(template.pmh_json)) return form;
+              return joinTemplateAdds([
+                form,
+                await pmhBridge.applyFromTemplate(template, { quiet: true }),
+              ]);
             },
           }
         : null,
-    [placedSectionIds, pmhBridge, fields, dispatch],
+    [placedSectionIds, pmhBridge, fields, addFromTemplate],
   );
   useRegisterPrescribePageTemplatePart("subjective", placedTemplateShare);
 
@@ -1198,7 +1208,7 @@ export function SubjectiveSection({
         <ChartChangeList sections={["complaints"]} />
         {heading !== null ? (
           <h3 className={soapTabHeadingClassName("subjective", RX_SECTION_HEADING_CLASS)}>
-            <SubjectiveTabIcon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+            <SubjectiveTabIcon className="h-4 w-4 shrink-0 text-soap-subjective" aria-hidden />
             {heading}
           </h3>
         ) : null}

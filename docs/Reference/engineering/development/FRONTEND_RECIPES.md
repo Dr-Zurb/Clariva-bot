@@ -50,6 +50,7 @@
 | F6   | Env usage in Next.js          | Safe env access (client vs server) |
 | F7   | AxoAid page handoff       | A page offers a summary or a draft field |
 | F8   | Section placement             | Show a SOAP tab's sections outside the tab |
+| F9   | Section templates             | Offer and add saved templates in a section |
 
 ---
 
@@ -252,5 +253,24 @@ The backend skill recipe is RECIPES §21.
 
 ---
 
-**Last Updated:** 2026-12-06  
-**Version:** 1.2.0
+## F9 – Section templates
+
+**When:** A section on the visit can be saved as a template, or its search box should offer saved ones. The behaviour the doctor sees is TPL-D1 in `docs/Reference/product/cockpit/COCKPIT.md`.
+
+**Rules:**
+
+- Write the section's add rule once, in its `lib/cockpit/apply-*-template.ts`, as `(template, fields) => TemplateAdd`. It returns the reducer actions plus how many things were added and skipped. It never replaces what is written, and it leaves out what belonged to the old patient, such as dates and results. `lib/cockpit/template-add.ts` has the helpers for text and custom sections.
+- Use that one rule from the search box, the Templates drawer, the whole tab and the whole visit. Do not write a second one.
+- In the search box, call `useTemplateSearch(scope, query, add)` (`hooks/useTemplateSearch.ts`). Show `suggestions` above the box's other rows and call `pickTemplate`. Add the scope to `SearchableTemplateScope` and to `sectionTemplateItems`.
+- Never let a template be the row Enter takes by default. Pass `pickOnly` through the shared boxes, or start the highlight below the templates. Do not select a template on hover.
+- For a drawer or a button, call `useAddFromTemplate()`. Pass `quiet` when a larger template reports the result: the returned `TemplateAdd` still carries its `undo`.
+- For a template in several parts, join them with `joinTemplateAdds` (it makes one Undo of them) and report once with `showTemplateNotice`. A part that saves to the chart returns its own `undo.onUndo`. Before removing rows, it uses `lib/chart/template-chart-undo.ts` to leave the ones the doctor has changed.
+- Render one `<TemplateNoticeLine scope="…" />` under the box, or with `inline` beside a whole tab's buttons. It shows the result and Undo.
+- Save with `useSaveRxTemplate` and render its `sameNameDialog`. It asks before changing a template with the same name.
+- `useSectionTemplates` shares one request for the whole page. Call `refreshSectionTemplates()` after saving, changing or archiving a template.
+- Tests: add the box to `components/cockpit/rx/templates/__tests__/template-search-boxes.test.tsx`, which checks every box the same way.
+
+---
+
+**Last Updated:** 2026-12-13  
+**Version:** 1.4.0

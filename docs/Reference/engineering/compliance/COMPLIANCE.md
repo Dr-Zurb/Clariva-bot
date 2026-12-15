@@ -142,6 +142,18 @@ Added 25 Nov 2026. A thumb on one reply. Not a chat record.
 - **Deletion.** Account deletion deletes the ratings. The login cascade also removes the rows.
 - **Audit.** The rating row is the record. Logs do not include the rating, the skill, or any reply text.
 
+### Handout QR page
+
+Added 13 Dec 2026 (owner's decisions). A prescription with library guides prints a QR code. It opens a page with no sign-in, so the page holds nothing about the patient.
+
+- **What is shown.** The clinic name and the guides. Never the patient's name, the diagnosis, the medicines, or a file added for one patient. A guide's title can hint at a condition, as the printed prescription beside it does.
+- **The link.** A random 16-character code, one per prescription, for 12 months from the last time the prescription was made ready to print. It is not logged, and search engines are told not to list the page.
+- **What patients get.** Always the newest version of a guide. A doctor can hide a guide from everyone who has it. The visit keeps the version given that day.
+- **YouTube and other sites** (14 Dec 2026). When a doctor pastes a YouTube link, our server asks YouTube for the video's name and sends only the video's number. The doctor's own library loads the video's picture from YouTube. On the patient page nothing is loaded from YouTube until the patient taps the video. It then plays from `youtube-nocookie.com`, and YouTube learns the patient's internet address and our site's name, not the page or its code. Any other link opens that site.
+- **On paper.** Guides print only when the doctor ticks them. They are added at printing and are not stored with the prescription or sent.
+- **What a doctor adds.** The library says not to add a file with a patient's name, photo or report. A new file in a visit is for that patient only unless the doctor chooses "Save to my library and give it".
+- **Audit.** Every change, and every opening by a doctor or through the code, with ids only.
+
 ### Consult voice recordings
 
 Added 6 Dec 2026 (browser-recording `bvr-19`). **Built, and off until launch.** `RECORDING_MODE` defaults to `off`, and it stays off for real doctors until the `bvr-20` close gate passes, the wording has its final read (`bvr-02`), and a lawyer confirms the open questions below (BR-15). The design is in the [browser-recording product plan](../../../Work/Product%20plans/browser-recording/v1.md).

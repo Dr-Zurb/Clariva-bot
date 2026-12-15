@@ -1,39 +1,59 @@
 "use client";
 
 /**
- * Investigations orders — immediate panel baskets + expand-to-edit (INV-D9/D11).
- * Controlled via flat `value` / `onChange`; baskets encode as `Title: a, b, c`
- * when customized so PDF/SMS stay in the TEXT column (INV-D8).
+ * Investigations orders — one row per test, panel, scan (INV-D9), or package
+ * (INV-D12). Controlled via flat `value` / `onChange`; a package, or a panel or
+ * X-ray with picked members, encodes as `Title: a, b, c` so PDF/SMS stay in the
+ * TEXT column (INV-D8). A panel inside a package encodes as `CBC (Hb, TLC)`.
+ *
+ * The search box offers the doctor's most-ordered tests (× clears one) and their
+ * saved templates above the catalog. A template lands as one package that comes
+ * off whole or one test at a time. Nothing done here writes back to a template.
  */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, X } from "lucide-react";
 import {
   ChartCatalogCombobox,
   type ChartCatalogOption,
 } from "@/components/ehr/chart/ChartCatalogCombobox";
 import { ChartQuickAddChips } from "@/components/ehr/chart/ChartQuickAddChips";
-import { InvestigationPanelChecklist } from "@/components/cockpit/rx/inputs/InvestigationPanelChecklist";
-import { ManageInvestigationCustomOrdersMenu } from "@/components/cockpit/rx/inputs/ManageInvestigationCustomOrdersMenu";
+import {
+  InvestigationOrderChecklist,
+  isExpandableOrder,
+} from "@/components/cockpit/rx/inputs/InvestigationOrderChecklist";
+import { InvestigationPackageRow } from "@/components/cockpit/rx/inputs/InvestigationPackageRow";
+import {
+  INVESTIGATION_ROW_CLASS,
+  INVESTIGATION_ROW_OPEN_CLASS,
+  InvestigationRowHeader,
+} from "@/components/cockpit/rx/inputs/InvestigationRowHeader";
 import {
   InvestigationSuggestPanel,
   type InvestigationSuggestStatus,
 } from "@/components/cockpit/rx/inputs/InvestigationSuggestPanel";
 import { RX_FIELD_LABEL_CLASS } from "@/components/cockpit/rx/sections/field-styles";
+import { useDoctorInvestigationHabits } from "@/hooks/useDoctorInvestigationHabits";
+import { countTemplateUse, useSectionTemplates } from "@/hooks/useSectionTemplates";
 import {
-  addMemberToBasket,
+  INVESTIGATIONS_TEMPLATE_SCOPE,
+  investigationsAddNotice,
+} from "@/lib/cockpit/apply-investigations-template";
+import {
+  addInvestigationSetToFlat,
   createCustomBasket,
   createImagingBasket,
   createPanelBasket,
-  doctorCustomOrdersToCatalogEntries,
   filterInvestigationOrderCatalog,
   findOrderCatalogEntryByLabel,
   findOrderCatalogEntryByValue,
-  imagingViewOptions,
+  findRowWithOrder,
   INVESTIGATION_ORDER_CATALOG,
   INVESTIGATION_QUICK_PICK_ENTRIES,
   isBasketCustomized,
+  isNamedSet,
   mapResolvedTermsToCatalog,
+  MAX_INVESTIGATION_ORDERS,
   occupiedKeysFromOrders,
+  orderToPackageMember,
   parseInvestigationOrdersFromFlat,
   resolveInvestigationOrderCatalog,
   serializeInvestigationOrdersToFlat,
@@ -41,38 +61,15 @@ import {
   type InvestigationOrderCatalogEntry,
 } from "@/lib/cockpit/investigation-order-catalog";
 import {
-  fetchInvestigationCustomOrders,
-  isInvestigationCustomOrderSaved,
-  pinInvestigationCustomOrder,
-  recordInvestigationCustomOrderUse,
-  removeInvestigationCustomOrder,
-  renameInvestigationCustomOrder,
-  saveInvestigationCustomOrders,
-  visibleInvestigationCustomOrders,
-  type DoctorInvestigationCustomOrder,
-} from "@/lib/cockpit/investigations-custom-orders";
-import {
-  getImagingOrderById,
-  getImagingViewById,
-  imagingOrderHasViews,
-  imagingOrderIsExpandable,
-  imagingRelatedOptions,
-  IMAGING_VIEWS,
-  lookupImagingViewByAlias,
-} from "@/lib/cockpit/lab-test-library";
+  matchInvestigationSuggestions,
+  type InvestigationSuggestion,
+} from "@/lib/cockpit/investigation-suggestions";
 import { resolveInvestigationWithAI } from "@/lib/api/investigation-parse";
 import type { InvestigationOrder } from "@/types/prescription";
+import type { DoctorRxTemplate } from "@/types/rx-template";
 import { cn } from "@/lib/utils";
 
-const MAX_ORDERS = 40;
-
-function isExpandableOrder(order: InvestigationOrder): boolean {
-  if (order.kind === "panel" || order.kind === "custom") return true;
-  if (order.kind !== "imaging") return false;
-  return imagingOrderIsExpandable(
-    getImagingOrderById(order.sourcePanelId ?? order.id),
-  );
-}
+const MAX_ORDERS = MAX_INVESTIGATION_ORDERS;
 
 export interface InvestigationsChipRowProps {
   value: string;
@@ -81,6 +78,8 @@ export interface InvestigationsChipRowProps {
   hideLabel?: boolean;
   showQuickPicks?: boolean;
   token?: string;
+  /** The Rx pad adds it and says so with Undo. Without this, the box adds it. */
+  onPickTemplate?: (template: DoctorRxTemplate) => void;
 }
 
 export function InvestigationsChipRow({
@@ -90,6 +89,7 @@ export function InvestigationsChipRow({
   hideLabel = false,
   showQuickPicks = true,
   token,
+  onPickTemplate,
 }: InvestigationsChipRowProps): JSX.Element {
   const inputId = useId();
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
@@ -100,178 +100,35 @@ export function InvestigationsChipRow({
   const [suggestStatus, setSuggestStatus] =
     useState<InvestigationSuggestStatus>("ready");
   const aiAbortRef = useRef<AbortController | null>(null);
-  const [doctorCustoms, setDoctorCustoms] = useState<
-    DoctorInvestigationCustomOrder[]
-  >([]);
-  const doctorCustomsRef = useRef(doctorCustoms);
-  doctorCustomsRef.current = doctorCustoms;
-  const [saveNotice, setSaveNotice] = useState<string | null>(null);
-  const [savingOrderId, setSavingOrderId] = useState<string | null>(null);
-  const persistInFlightRef = useRef<Promise<void> | null>(null);
+  const [query, setQuery] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const { habits, clearHabit } = useDoctorInvestigationHabits(token);
+  const templates = useSectionTemplates(token, INVESTIGATIONS_TEMPLATE_SCOPE);
 
-  const orders = useMemo(
-    () => parseInvestigationOrdersFromFlat(value),
-    [value],
-  );
+  const orders = useMemo(() => parseInvestigationOrdersFromFlat(value), [value]);
   const occupiedKeys = useMemo(() => occupiedKeysFromOrders(orders), [orders]);
 
-  const visibleCustoms = useMemo(
-    () => visibleInvestigationCustomOrders(doctorCustoms),
-    [doctorCustoms],
-  );
-  const doctorCatalogEntries = useMemo(
-    () => doctorCustomOrdersToCatalogEntries(visibleCustoms),
-    [visibleCustoms],
+  const suggestions = useMemo(
+    () => matchInvestigationSuggestions({ query, habits, templates, orders }),
+    [habits, orders, query, templates],
   );
 
   const editingOrder =
     orders.find((o) => o.id === editingOrderId && isExpandableOrder(o)) ?? null;
-  const editingImaging =
-    editingOrder?.kind === "imaging"
-      ? getImagingOrderById(editingOrder.sourcePanelId ?? editingOrder.id)
-      : null;
-  const editingTemplateMembers =
-    editingOrder?.kind === "imaging" && editingImaging
-      ? imagingOrderHasViews(editingImaging)
-        ? imagingViewOptions(editingImaging)
-        : imagingRelatedOptions(editingImaging)
-      : [];
-  const editingImagingMemberNoun =
-    editingOrder?.kind === "imaging" && editingImaging
-      ? imagingOrderHasViews(editingImaging)
-        ? ("view" as const)
-        : (editingImaging.relatedIds?.length ?? 0) > 0
-          ? ("related" as const)
-          : ("test" as const)
-      : ("test" as const);
-  const editingShowRequisition =
-    editingOrder?.kind === "imaging" &&
-    editingImaging?.requiresRequisition === true;
 
   useEffect(() => () => aiAbortRef.current?.abort(), []);
 
   useEffect(() => {
-    if (!token) {
-      setDoctorCustoms([]);
-      return;
-    }
-    let cancelled = false;
-    fetchInvestigationCustomOrders(token)
-      .then((rows) => {
-        if (!cancelled) setDoctorCustoms(rows);
-      })
-      .catch(() => {
-        if (!cancelled) setDoctorCustoms([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [token]);
-
-  useEffect(() => {
-    if (!saveNotice) return;
-    const t = window.setTimeout(() => setSaveNotice(null), 3500);
+    if (!notice) return;
+    const t = window.setTimeout(() => setNotice(null), 5000);
     return () => window.clearTimeout(t);
-  }, [saveNotice]);
-
-  const persistCustoms = useCallback(
-    async (next: DoctorInvestigationCustomOrder[]) => {
-      setDoctorCustoms(next);
-      doctorCustomsRef.current = next;
-      if (!token) return;
-      const run = async () => {
-        try {
-          const saved = await saveInvestigationCustomOrders(token, next);
-          setDoctorCustoms(saved);
-          doctorCustomsRef.current = saved;
-        } catch {
-          // Keep optimistic local state; next successful save reconciles.
-        }
-      };
-      const pending = persistInFlightRef.current?.then(run, run) ?? run();
-      persistInFlightRef.current = pending;
-      await pending;
-    },
-    [token],
-  );
-
-  const trackCustomOrderUse = useCallback(
-    (order: InvestigationOrder) => {
-      if (order.kind !== "custom") return;
-      const result = recordInvestigationCustomOrderUse(
-        doctorCustomsRef.current,
-        order,
-      );
-      void persistCustoms(result.orders);
-      if (result.autoPromoted) {
-        setSaveNotice(`Saved “${result.order.label}” to your orders`);
-      }
-    },
-    [persistCustoms],
-  );
-
-  const handleSaveCustomOrder = useCallback(
-    async (order: InvestigationOrder) => {
-      if (order.kind !== "custom" || !token) return;
-      setSavingOrderId(order.id);
-      try {
-        const next = pinInvestigationCustomOrder(
-          doctorCustomsRef.current,
-          order,
-        );
-        await persistCustoms(next);
-        setSaveNotice(`Saved “${order.label}” to your orders`);
-      } finally {
-        setSavingOrderId(null);
-      }
-    },
-    [persistCustoms, token],
-  );
+  }, [notice]);
 
   const commitOrders = useCallback(
     (next: InvestigationOrder[]) => {
       onChange(serializeInvestigationOrdersToFlat(next.slice(0, MAX_ORDERS)));
     },
     [onChange],
-  );
-
-  const handleRenameCustomOrder = useCallback(
-    (orderId: string, nextLabel: string) => {
-      const trimmed = nextLabel.trim();
-      const next = renameInvestigationCustomOrder(
-        doctorCustomsRef.current,
-        orderId,
-        trimmed,
-      );
-      void persistCustoms(next);
-      // Keep the visit row label in sync when that basket is already on the Rx.
-      const idx = orders.findIndex(
-        (o) => o.kind === "custom" && o.id === orderId,
-      );
-      if (idx >= 0 && trimmed) {
-        const copy = [...orders];
-        const current = copy[idx]!;
-        copy[idx] = { ...current, label: trimmed };
-        commitOrders(copy);
-      }
-      if (trimmed) setSaveNotice(`Renamed to “${trimmed}”`);
-    },
-    [commitOrders, orders, persistCustoms],
-  );
-
-  const handleDeleteCustomOrder = useCallback(
-    (orderId: string) => {
-      const removed = doctorCustomsRef.current.find((o) => o.id === orderId);
-      const next = removeInvestigationCustomOrder(
-        doctorCustomsRef.current,
-        orderId,
-      );
-      void persistCustoms(next);
-      if (removed) {
-        setSaveNotice(`Removed “${removed.label}” from your orders`);
-      }
-    },
-    [persistCustoms],
   );
 
   const clearSuggest = useCallback(() => {
@@ -282,26 +139,59 @@ export function InvestigationsChipRow({
     setSuggestStatus("ready");
   }, []);
 
+  const replaceOrderAt = useCallback(
+    (index: number, next: InvestigationOrder) => {
+      commitOrders(orders.map((o, i) => (i === index ? next : o)));
+    },
+    [commitOrders, orders],
+  );
+
+  /** Says where a test already is, so it is not asked for twice. */
+  const noticeIfListed = useCallback(
+    (order: InvestigationOrder): boolean => {
+      const row = findRowWithOrder(order, orders);
+      if (!row) return false;
+      setNotice(
+        row.id === order.id
+          ? `${row.label} is already listed`
+          : `${order.label} is already in “${row.label}”`,
+      );
+      return true;
+    },
+    [orders],
+  );
+
+  const addToPackage = useCallback(
+    (index: number, test: InvestigationOrder) => {
+      const pack = orders[index];
+      if (!pack || noticeIfListed(test)) return;
+      const members = pack.members ?? [];
+      if (members.length >= MAX_ORDERS) {
+        setNotice(`“${pack.label}” is full at ${MAX_ORDERS} tests`);
+        return;
+      }
+      replaceOrderAt(index, { ...pack, members: [...members, orderToPackageMember(test)] });
+    },
+    [noticeIfListed, orders, replaceOrderAt],
+  );
+
   const upsertOrder = useCallback(
     (order: InvestigationOrder) => {
-      const without = orders.filter(
-        (o) => !(o.kind === order.kind && o.id === order.id),
-      );
+      if (noticeIfListed(order)) return;
       // Drop singles covered by a new panel basket's template members.
-      let next = without;
+      let next = orders;
       if (order.kind === "panel") {
         const memberKeys = new Set(
           (order.members ?? []).map((m) => `${m.kind}:${m.id}`),
         );
-        next = without.filter((o) => {
+        next = orders.filter((o) => {
           if (o.kind === "panel") return true;
           return !memberKeys.has(`${o.kind}:${o.id}`);
         });
       }
       commitOrders([...next, order]);
-      trackCustomOrderUse(order);
     },
-    [commitOrders, orders, trackCustomOrderUse],
+    [commitOrders, noticeIfListed, orders],
   );
 
   const removeOrderAt = useCallback(
@@ -329,21 +219,50 @@ export function InvestigationsChipRow({
         upsertOrder(basket);
         return;
       }
-      if (entry.kind === "custom") {
-        const saved = doctorCustomsRef.current.find(
-          (c) => c.id === entry.value || c.id === `custom:${entry.id}`,
-        );
-        upsertOrder({
-          id: entry.value,
-          label: entry.label,
-          kind: "custom",
-          members: (saved?.members ?? []).map((m) => ({ ...m })),
-        });
-        return;
-      }
       upsertOrder({ id: entry.id, label: entry.label, kind: entry.kind });
     },
     [clearSuggest, upsertOrder],
+  );
+
+  const applyTemplate = useCallback(
+    (template: DoctorRxTemplate) => {
+      const result = addInvestigationSetToFlat(
+        value,
+        template.name,
+        template.investigations ?? "",
+      );
+      if (result.added > 0) onChange(result.value);
+      setNotice(investigationsAddNotice(template.name.trim(), result));
+    },
+    [onChange, value],
+  );
+
+  const pickSuggestion = useCallback(
+    (suggestion: InvestigationSuggestion | undefined) => {
+      if (!suggestion) return;
+      if (suggestion.source === "template") {
+        clearSuggest();
+        (onPickTemplate ?? applyTemplate)(suggestion.template);
+        if (token) countTemplateUse(token, suggestion.template);
+        return;
+      }
+      const entry = suggestion.catalogValue
+        ? findOrderCatalogEntryByValue(suggestion.catalogValue)
+        : undefined;
+      if (entry) commitCatalogEntry(entry);
+      else upsertOrder(createCustomBasket(suggestion.label));
+    },
+    [applyTemplate, clearSuggest, commitCatalogEntry, onPickTemplate, token, upsertOrder],
+  );
+
+  const clearSuggestion = useCallback(
+    (suggestion: InvestigationSuggestion | undefined) => {
+      if (suggestion?.source !== "habit") return;
+      clearHabit(suggestion.habit.key).catch(() => {
+        setNotice(`Could not clear “${suggestion.label}”. Try again.`);
+      });
+    },
+    [clearHabit],
   );
 
   const keepSuggestAsTyped = useCallback(() => {
@@ -368,19 +287,16 @@ export function InvestigationsChipRow({
 
   const openOrAddFromCatalogValue = useCallback(
     (catalogValue: string) => {
-      const entry = findOrderCatalogEntryByValue(
-        catalogValue,
-        doctorCatalogEntries,
-      );
+      const entry = findOrderCatalogEntryByValue(catalogValue);
       if (!entry) return;
       commitCatalogEntry(entry);
     },
-    [commitCatalogEntry, doctorCatalogEntries],
+    [commitCatalogEntry],
   );
 
   const handleQuickAddLabel = useCallback(
     (label: string) => {
-      const entry = findOrderCatalogEntryByLabel(label, doctorCatalogEntries);
+      const entry = findOrderCatalogEntryByLabel(label);
       if (entry) {
         commitCatalogEntry(entry);
         return;
@@ -388,7 +304,7 @@ export function InvestigationsChipRow({
       clearSuggest();
       upsertOrder(createCustomBasket(label));
     },
-    [clearSuggest, commitCatalogEntry, doctorCatalogEntries, upsertOrder],
+    [clearSuggest, commitCatalogEntry, upsertOrder],
   );
 
   const runAiResolve = useCallback(
@@ -444,24 +360,16 @@ export function InvestigationsChipRow({
       const trimmed = text.trim();
       if (!trimmed || disabled) return;
 
-      const exact = resolveInvestigationOrderCatalog(
-        trimmed,
-        doctorCatalogEntries,
-      );
+      const exact = resolveInvestigationOrderCatalog(trimmed);
       if (exact) {
         openOrAddFromCatalogValue(exact);
         return;
       }
 
-      const suggestions = suggestInvestigationOrders(
-        trimmed,
-        occupiedKeys,
-        5,
-        doctorCatalogEntries,
-      );
-      if (suggestions.length > 0) {
+      const nearMisses = suggestInvestigationOrders(trimmed, occupiedKeys, 5);
+      if (nearMisses.length > 0) {
         setSuggestTyped(trimmed);
-        setSuggestRows(suggestions);
+        setSuggestRows(nearMisses);
         setSuggestStatus("ready");
         return;
       }
@@ -470,7 +378,6 @@ export function InvestigationsChipRow({
     },
     [
       disabled,
-      doctorCatalogEntries,
       occupiedKeys,
       openOrAddFromCatalogValue,
       runAiResolve,
@@ -478,76 +385,10 @@ export function InvestigationsChipRow({
   );
 
   const catalogOptions = useMemo((): ChartCatalogOption[] => {
-    const merged = [...doctorCatalogEntries, ...INVESTIGATION_ORDER_CATALOG];
-    return merged
-      .filter((entry) => {
-        if (entry.kind === "panel") {
-          return !occupiedKeys.has(`panel:${entry.id}`);
-        }
-        if (entry.kind === "analyte") {
-          return !occupiedKeys.has(`analyte:${entry.id}`);
-        }
-        if (entry.kind === "custom") {
-          return (
-            !occupiedKeys.has(entry.value) &&
-            !occupiedKeys.has(`custom:${entry.id}`)
-          );
-        }
-        return !occupiedKeys.has(`imaging:${entry.id}`);
-      })
-      .map((entry) => ({
-        value: entry.value,
-        label:
-          entry.kind === "custom" ? `${entry.label} (my order)` : entry.label,
-      }));
-  }, [doctorCatalogEntries, occupiedKeys]);
-
-  /** Inside a lab panel basket, allow any catalog hit. */
-  const memberCatalogOptions = useMemo(
-    (): ChartCatalogOption[] =>
-      [...doctorCatalogEntries, ...INVESTIGATION_ORDER_CATALOG].map((entry) => ({
-        value: entry.value,
-        label:
-          entry.kind === "custom" ? `${entry.label} (my order)` : entry.label,
-      })),
-    [doctorCatalogEntries],
-  );
-
-  /** Inside an imaging study, offer the shared view vocabulary. */
-  const viewCatalogOptions = useMemo(
-    (): ChartCatalogOption[] =>
-      IMAGING_VIEWS.map((view) => ({
-        value: `view:${view.id}`,
-        label: view.name,
-      })),
-    [],
-  );
-
-  const filterMemberCatalogWithExtras = useCallback(
-    (options: readonly ChartCatalogOption[], query: string) =>
-      filterInvestigationOrderCatalog(options, query, doctorCatalogEntries),
-    [doctorCatalogEntries],
-  );
-
-  const resolveMemberCatalogWithExtras = useCallback(
-    (query: string) =>
-      resolveInvestigationOrderCatalog(query, doctorCatalogEntries),
-    [doctorCatalogEntries],
-  );
-
-  const filterViewCatalog = useCallback(
-    (options: readonly ChartCatalogOption[], query: string) => {
-      const q = query.trim().toLowerCase();
-      if (!q) return [...options];
-      return options.filter((opt) => opt.label.toLowerCase().includes(q));
-    },
-    [],
-  );
-
-  const resolveViewCatalog = useCallback((query: string) => {
-    const view = lookupImagingViewByAlias(query);
-    return view ? `view:${view.id}` : undefined;
-  }, []);
+    return INVESTIGATION_ORDER_CATALOG.filter(
+      (entry) => !occupiedKeys.has(`${entry.kind}:${entry.id}`),
+    ).map((entry) => ({ value: entry.value, label: entry.label }));
+  }, [occupiedKeys]);
 
   const quickAddLabels = useMemo(
     () =>
@@ -561,32 +402,6 @@ export function InvestigationsChipRow({
   );
 
   const atCapacity = orders.length >= MAX_ORDERS;
-
-  const replaceEditingOrder = useCallback(
-    (next: InvestigationOrder) => {
-      const idx = orders.findIndex((o) => o.id === editingOrderId);
-      if (idx < 0) return;
-      const copy = [...orders];
-      copy[idx] = next;
-      commitOrders(copy);
-      // Persist member snapshot for already-saved customs without bumping use.
-      if (
-        next.kind === "custom" &&
-        isInvestigationCustomOrderSaved(doctorCustomsRef.current, next.id)
-      ) {
-        const pinned = pinInvestigationCustomOrder(
-          doctorCustomsRef.current,
-          next,
-        );
-        void persistCustoms(pinned);
-      }
-    },
-    [commitOrders, editingOrderId, orders, persistCustoms],
-  );
-
-  const editingIsSavedCustom =
-    editingOrder?.kind === "custom" &&
-    isInvestigationCustomOrderSaved(doctorCustoms, editingOrder.id);
 
   return (
     <div
@@ -607,15 +422,20 @@ export function InvestigationsChipRow({
               inputId={inputId}
               testId="investigations-combobox"
               ariaLabel="Investigation name"
-              placeholder="Search panel, test, or imaging…"
+              placeholder="Search test, panel, imaging, or template…"
               disabled={atCapacity}
               catalogOptions={catalogOptions}
-              filterCatalog={(opts, q) =>
-                filterInvestigationOrderCatalog(opts, q, doctorCatalogEntries)
+              filterCatalog={filterInvestigationOrderCatalog}
+              resolveCatalog={resolveInvestigationOrderCatalog}
+              onQueryChange={setQuery}
+              extraOptions={suggestions}
+              onSelectExtra={(id) =>
+                pickSuggestion(suggestions.find((row) => row.id === id))
               }
-              resolveCatalog={(q) =>
-                resolveInvestigationOrderCatalog(q, doctorCatalogEntries)
+              onClearExtra={(id) =>
+                clearSuggestion(suggestions.find((row) => row.id === id))
               }
+              exactMatchOnEnter
               customLabel={(text) => `Add "${text}"`}
               suggestOverlayActive={suggestTyped !== null}
               onSuggestEnter={confirmSuggestDefault}
@@ -634,13 +454,13 @@ export function InvestigationsChipRow({
                 handleCustomCommit(payload.text);
               }}
             />
-            {saveNotice ? (
+            {notice ? (
               <p
                 className="text-[11px] text-muted-foreground"
-                data-testid="investigations-custom-save-notice"
+                data-testid="investigations-notice"
                 role="status"
               >
-                {saveNotice}
+                {notice}
               </p>
             ) : null}
             {suggestTyped !== null ? (
@@ -667,108 +487,44 @@ export function InvestigationsChipRow({
           </div>
         ) : null}
 
-        {token && visibleCustoms.length > 0 && !disabled ? (
-          <div
-            className="flex items-center gap-2"
-            data-testid="investigations-my-orders-strip"
-          >
-            <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-              My orders — saved custom packages
-            </p>
-            <ManageInvestigationCustomOrdersMenu
-              orders={visibleCustoms}
-              disabled={false}
-              onRename={handleRenameCustomOrder}
-              onDelete={handleDeleteCustomOrder}
-            />
-          </div>
-        ) : null}
-
         {orders.length > 0 ? (
           <ul
             className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 sm:gap-x-2 sm:gap-y-1.5"
             data-testid="investigations-chip-list"
           >
             {orders.map((order, index) => {
-              const expandable = isExpandableOrder(order);
-              const isExpanded = expandable && order.id === editingOrderId;
+              const remove = disabled ? undefined : () => removeOrderAt(index);
+              if (isNamedSet(order)) {
+                return (
+                  <InvestigationPackageRow
+                    key={`${order.kind}:${order.id}`}
+                    order={order}
+                    disabled={disabled}
+                    onChange={(next) => replaceOrderAt(index, next)}
+                    onRemove={() => removeOrderAt(index)}
+                    onAddTest={(test) => addToPackage(index, test)}
+                  />
+                );
+              }
+              const isExpanded = order.id === editingOrder?.id;
               const memberCount = order.members?.length ?? 0;
-              const customized = isBasketCustomized(order);
               return (
                 <li
                   key={`${order.kind}:${order.id}:${index}`}
                   className={cn(
-                    "group flex min-w-0 items-center gap-1 rounded-md border px-1.5 py-1",
-                    "border-border/70 bg-muted/25",
-                    "hover:border-border hover:bg-muted/45",
-                    isExpanded &&
-                      "border-primary/35 bg-primary/[0.06] hover:bg-primary/[0.08]",
+                    INVESTIGATION_ROW_CLASS,
+                    isExpanded && INVESTIGATION_ROW_OPEN_CLASS,
                   )}
                 >
-                  {expandable && !disabled ? (
-                    <button
-                      type="button"
-                      className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-sm text-foreground"
-                      aria-expanded={isExpanded}
-                      aria-label={
-                        isExpanded
-                          ? `Collapse ${order.label} members`
-                          : `Expand ${order.label} members`
-                      }
-                      data-testid={`investigation-panel-expand-${order.id}`}
-                      onClick={() =>
-                        setEditingOrderId(isExpanded ? null : order.id)
-                      }
-                    >
-                      {isExpanded ? (
-                        <ChevronDown
-                          size={14}
-                          className="shrink-0 text-muted-foreground"
-                        />
-                      ) : (
-                        <ChevronRight
-                          size={14}
-                          className="shrink-0 text-muted-foreground"
-                        />
-                      )}
-                      <span className="min-w-0 truncate font-medium">
-                        {order.label}
-                      </span>
-                      {memberCount > 0 || customized ? (
-                        <span
-                          className={cn(
-                            "shrink-0 rounded-full px-1.5 py-px text-[10px] font-medium tabular-nums",
-                            "bg-background/80 text-muted-foreground ring-1 ring-border/60",
-                          )}
-                        >
-                          {memberCount > 0 ? memberCount : null}
-                          {customized
-                            ? memberCount > 0
-                              ? " · custom"
-                              : "custom"
-                            : ""}
-                        </span>
-                      ) : null}
-                    </button>
-                  ) : (
-                    <span className="min-w-0 flex-1 truncate pl-5 text-sm font-medium text-foreground">
-                      {order.label}
-                    </span>
-                  )}
-                  {!disabled ? (
-                    <button
-                      type="button"
-                      onClick={() => removeOrderAt(index)}
-                      aria-label={`Remove ${order.label}`}
-                      className={cn(
-                        "shrink-0 rounded-md p-1 text-muted-foreground",
-                        "opacity-70 hover:bg-background hover:text-foreground hover:opacity-100",
-                        "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary",
-                      )}
-                    >
-                      <X size={13} />
-                    </button>
-                  ) : null}
+                  <InvestigationRowHeader
+                    id={order.id}
+                    label={order.label}
+                    count={memberCount || (isBasketCustomized(order) ? "edited" : null)}
+                    expandable={!disabled && isExpandableOrder(order)}
+                    expanded={isExpanded}
+                    onToggle={() => setEditingOrderId(isExpanded ? null : order.id)}
+                    onRemove={remove}
+                  />
                 </li>
               );
             })}
@@ -776,107 +532,10 @@ export function InvestigationsChipRow({
         ) : null}
 
         {editingOrder && !disabled ? (
-          <InvestigationPanelChecklist
+          <InvestigationOrderChecklist
             order={editingOrder}
-            templateMembers={editingTemplateMembers}
-            templateMemberKind={
-              editingOrder.kind === "imaging" ? "custom" : "analyte"
-            }
-            memberNoun={
-              editingOrder.kind === "imaging"
-                ? editingImagingMemberNoun
-                : "test"
-            }
-            showRequisition={editingShowRequisition}
-            disabled={false}
-            onChange={replaceEditingOrder}
+            onChange={(next) => replaceOrderAt(orders.indexOf(editingOrder), next)}
             onClose={() => setEditingOrderId(null)}
-            memberCatalogOptions={
-              editingOrder.kind === "imaging" &&
-              editingImagingMemberNoun === "view"
-                ? viewCatalogOptions
-                : memberCatalogOptions
-            }
-            filterMemberCatalog={
-              editingOrder.kind === "imaging" &&
-              editingImagingMemberNoun === "view"
-                ? filterViewCatalog
-                : filterMemberCatalogWithExtras
-            }
-            resolveMemberCatalog={
-              editingOrder.kind === "imaging" &&
-              editingImagingMemberNoun === "view"
-                ? resolveViewCatalog
-                : resolveMemberCatalogWithExtras
-            }
-            showSaveToMyOrders={
-              editingOrder.kind === "custom" && Boolean(token)
-            }
-            saveToMyOrdersSaved={editingIsSavedCustom}
-            saveToMyOrdersBusy={savingOrderId === editingOrder.id}
-            onSaveToMyOrders={() => {
-              void handleSaveCustomOrder(editingOrder);
-            }}
-            onAddMember={(payload) => {
-              if (payload.kind === "catalog") {
-                if (
-                  editingOrder.kind === "imaging" &&
-                  editingImagingMemberNoun === "view"
-                ) {
-                  const viewId = payload.value.startsWith("view:")
-                    ? payload.value.slice("view:".length)
-                    : payload.value;
-                  const view =
-                    getImagingViewById(viewId) ??
-                    lookupImagingViewByAlias(viewId);
-                  if (!view) return;
-                  replaceEditingOrder(
-                    addMemberToBasket(editingOrder, {
-                      id: view.id,
-                      label: view.name,
-                      kind: "custom",
-                    }),
-                  );
-                  return;
-                }
-                const entry = findOrderCatalogEntryByValue(
-                  payload.value,
-                  doctorCatalogEntries,
-                );
-                if (!entry) return;
-                replaceEditingOrder(
-                  addMemberToBasket(editingOrder, {
-                    id: entry.kind === "custom" ? entry.value : entry.id,
-                    label: entry.label,
-                    kind: entry.kind === "analyte" ? "analyte" : "custom",
-                  }),
-                );
-                return;
-              }
-              const text = payload.text.trim();
-              if (!text) return;
-              if (
-                editingOrder.kind === "imaging" &&
-                editingImagingMemberNoun === "view"
-              ) {
-                const view = lookupImagingViewByAlias(text);
-                replaceEditingOrder(
-                  addMemberToBasket(editingOrder, {
-                    id: view?.id ?? `custom:${text.toLowerCase()}`,
-                    label: view?.name ?? text,
-                    kind: "custom",
-                  }),
-                );
-                return;
-              }
-              replaceEditingOrder(
-                addMemberToBasket(editingOrder, {
-                  id: `custom:${text.toLowerCase()}`,
-                  label: text,
-                  kind: "custom",
-                }),
-              );
-            }}
           />
         ) : null}
       </div>

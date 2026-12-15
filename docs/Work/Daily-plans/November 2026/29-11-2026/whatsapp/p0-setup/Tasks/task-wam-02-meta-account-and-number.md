@@ -94,3 +94,28 @@ Set up Halo Aid's WhatsApp Business account in Meta: clear the parked "needs mor
 ---
 
 **Last Updated:** 2026-11-29
+
+---
+
+## Found on 14 Dec 2026: the number is also in the WhatsApp Business app
+
+Meta returns `is_on_biz_app: true` for the Axolem number ending 1250. Step 4.2 asked for a number that is not. From [Meta's page on this setup](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users):
+
+- **Privacy.** One-to-one messages are mirrored between the API and the app. Every clinic's patient messages and prescriptions would appear on the phone holding the app, and on its linked devices. Not acceptable for real patients (see `COMPLIANCE.md`).
+- **Reliability.** Meta can disconnect the number if that phone's app is inactive for about 14 days. Messages for every clinic would stop.
+- The business profile is edited in the app, not through the API. That is the likely reason our API edit was refused with error 200.
+
+**Decided by the owner, 14 Dec 2026: Axolem uses this one number for everything.** It was the owner's spare business number, used earlier for kivshop. No second number.
+
+So it has to leave the WhatsApp Business app before any real patient is messaged. [Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/phone-numbers) will not register a number that is in use on WhatsApp until it is deleted there. [Wati's guide](https://support.wati.io/en/articles/18934336-switch-your-whatsapp-number-between-cloud-api-and-coexistence) gives the order:
+
+- [ ] Owner backs up any kivshop chats worth keeping. Deleting the account erases them
+- [ ] Owner: Business app → Settings → Business tools → WhatsApp Business Platform → Disconnect
+- [ ] Owner: Settings → Account → Delete account, then uninstall the app
+- [ ] Owner adds the number again under the same Messaging account and enters the code Meta sends
+- [ ] Register it with a 6-digit PIN chosen and kept by the owner
+- [ ] Check the phone number id. If it changed, update `WHATSAPP_CLOUD_PHONE_NUMBER_ID` locally and on Render
+- [ ] Check that Meta returns `is_on_biz_app: false`
+- [ ] Then the profile text, display name review, username, and webhook
+
+The number is offline during the switch. Templates belong to the Messaging account, so they should stay, but this is not confirmed. A copy of all of them is in [`templates-copy-2026-12-14.json`](../templates-copy-2026-12-14.json).

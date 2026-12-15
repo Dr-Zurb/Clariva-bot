@@ -1,4 +1,10 @@
 import type { Complaint, ComplaintCategory } from "@/types/prescription";
+import {
+  complaintNameForDetails,
+  isDetailsKindChosen,
+  understandComplaint,
+  type ComplaintSide,
+} from "@/lib/cockpit/complaint-meaning";
 
 export type { ComplaintCategory } from "@/types/prescription";
 
@@ -258,11 +264,13 @@ const LEGACY_CHEST_WHEN_TO_PATIENT: Record<string, string> = {
 const LEGACY_CHEST_WORSENED_TO_PATIENT: Record<string, string> = {
   exertion: "Exertion",
   walking: "Exertion",
+  "climbing stairs": "Exertion",
   "deep breath": "Deep breath",
   breathing: "Deep breath",
   movement: "Movement",
   turning: "Movement",
   "lying flat": "Lying flat",
+  "lying down": "Lying flat",
   eating: "Eating",
 };
 
@@ -320,7 +328,7 @@ export const CHEST_WHEN_PARSE_ALIASES: ReadonlyArray<{
 }> = [
   { re: /\bon\s+exertion\b/, value: "On exertion" },
   { re: /\bwith\s+exertion\b/, value: "On exertion" },
-  { re: /\bwhile\s+walking\b/, value: "On exertion" },
+  { re: /\b(?:on|while)\s+(?:walking|climbing\s+stairs)\b/, value: "On exertion" },
   { re: /\bat\s+rest\b/, value: "At rest" },
   { re: /\bwhen\s+lying\s+down\b/, value: "When lying down" },
   { re: /\bon\s+lying\s+down\b/, value: "When lying down" },
@@ -1445,136 +1453,6 @@ export const COMPLAINT_SCHEMAS: Record<ComplaintCategory, ComplaintAttributeFiel
 /** @deprecated Use `COMPLAINT_SCHEMAS.default` — kept for subj-02 import compat. */
 export const DEFAULT_COMPLAINT_ATTRIBUTE_FIELDS = OLDCARTS_FIELDS;
 
-const PAIN_KEYWORDS = [
-  "pain",
-  "ache",
-  "headache",
-  "migraine",
-  "cephalgia",
-  "backache",
-  "toothache",
-  "earache",
-  "myalgia",
-  "arthralgia",
-  "abdominal pain",
-  "chest pain",
-  "leg pain",
-  "joint pain",
-];
-
-const FEVER_KEYWORDS = ["fever", "pyrexia", "febrile", "temperature", "hyperthermia"];
-
-const COUGH_KEYWORDS = ["cough", "coughing", "hemoptysis"];
-
-const GIT_KEYWORDS = [
-  "vomit",
-  "loose stool",
-  "loose motion",
-  "diarrhea",
-  "diarrhoea",
-  "constipation",
-  "acidity",
-  "nausea",
-  "bloating",
-  "indigestion",
-  "stool",
-  "heartburn",
-  "reflux",
-];
-
-const URINARY_KEYWORDS = ["urination", "urine", "dysuria", "urinary"];
-
-const RESPIRATORY_KEYWORDS = [
-  "breath",
-  "breathless",
-  "wheez",
-  "shortness of breath",
-];
-
-const ENT_KEYWORDS = ["cold", "nose", "nasal", "sneez", "runny", "sore throat", "hoarse"];
-
-const DERM_KEYWORDS = ["rash", "itch", "hives", "urticaria", "skin"];
-
-// Conservative phrases (no bare "eye"/"ear" — would catch "heart", etc.). The DB
-// `category` from migration 122 handles catalog complaints exactly; inference is
-// only the free-text fallback.
-const EYE_KEYWORDS = ["eye", "vision", "visual"];
-
-const EAR_KEYWORDS = ["earache", "ear pain", "hearing", "tinnitus", "ear discharge", "ringing in"];
-
-const CARDIAC_KEYWORDS = ["palpitation", "heart racing", "heart pounding", "chest discomfort"];
-
-const DIZZINESS_KEYWORDS = [
-  "dizz",
-  "vertigo",
-  "spinning",
-  "faint",
-  "lightheaded",
-  "giddiness",
-  "consciousness",
-  "syncope",
-];
-
-// "periods" (plural) catches Irregular/Heavy/Missed periods but NOT "Period pain".
-const GYNAE_KEYWORDS = [
-  "periods",
-  "menstrual",
-  "menses",
-  "vaginal discharge",
-  "white discharge",
-  "leucorrhea",
-  "menorrhagia",
-  "amenorrhea",
-];
-
-const MENTAL_KEYWORDS = [
-  "anxiety",
-  "anxious",
-  "depress",
-  "low mood",
-  "feeling low",
-  "sleep",
-  "insomnia",
-  "stress",
-];
-
-// Last group — "burn"/"bite" would otherwise shadow heartburn / burning urination.
-const TRAUMA_KEYWORDS = [
-  "wound",
-  "burn",
-  "bite",
-  "injury",
-  "accident",
-  "fracture",
-  "sprain",
-  "road traffic",
-];
-
-const CATEGORY_KEYWORD_GROUPS: ReadonlyArray<{
-  category: ComplaintCategory;
-  keywords: readonly string[];
-}> = [
-  // Specific non-pain symptom buckets first…
-  { category: "cardiac", keywords: CARDIAC_KEYWORDS },
-  { category: "dizziness", keywords: DIZZINESS_KEYWORDS },
-  { category: "gynae", keywords: GYNAE_KEYWORDS },
-  { category: "mental", keywords: MENTAL_KEYWORDS },
-  // …then pain, so "eye pain" / "ear pain" / "earache" stay pain (with
-  // laterality) and match the catalog category, rather than the eye/ear schema.
-  { category: "pain", keywords: PAIN_KEYWORDS },
-  { category: "fever", keywords: FEVER_KEYWORDS },
-  { category: "cough", keywords: COUGH_KEYWORDS },
-  { category: "git", keywords: GIT_KEYWORDS },
-  { category: "urinary", keywords: URINARY_KEYWORDS },
-  { category: "respiratory", keywords: RESPIRATORY_KEYWORDS },
-  { category: "ent", keywords: ENT_KEYWORDS },
-  { category: "derm", keywords: DERM_KEYWORDS },
-  // eye/ear catch the non-pain function complaints (vision, hearing, discharge).
-  { category: "eye", keywords: EYE_KEYWORDS },
-  { category: "ear", keywords: EAR_KEYWORDS },
-  { category: "trauma", keywords: TRAUMA_KEYWORDS },
-];
-
 const COMPLAINT_CATEGORY_VALUES: readonly ComplaintCategory[] = [
   "pain",
   "fever",
@@ -1598,33 +1476,29 @@ export function isComplaintCategory(value: string): value is ComplaintCategory {
   return (COMPLAINT_CATEGORY_VALUES as readonly string[]).includes(value);
 }
 
-/**
- * v1 keyword→category matcher (name-based). Phase 2 passes `complaint_master.category`
- * directly via `resolveComplaintCategory({ category })`; this is the free-text fallback.
- */
-export function inferComplaintCategoryFromName(name: string): ComplaintCategory | null {
-  const normalized = name.trim().toLowerCase();
-  if (!normalized) return null;
-
-  for (const group of CATEGORY_KEYWORD_GROUPS) {
-    if (group.keywords.some((keyword) => normalized.includes(keyword))) {
-      return group.category;
-    }
-  }
-  return null;
-}
-
 export interface ResolveComplaintFieldsInput {
+  /** The title as typed. `complaint-meaning.ts` works out what it means. */
   complaintName?: string;
-  /** Explicit category from `complaint_master` (Phase 2) — wins over name inference. */
+  /** Saved type. Wins over the title's meaning: the doctor may have changed it. */
   category?: ComplaintCategory | string | null;
+  /** Saved side. It gets a box even when the title does not mention a side. */
+  laterality?: string | null;
 }
 
 export function resolveComplaintCategory(input: ResolveComplaintFieldsInput): ComplaintCategory {
   if (input.category && isComplaintCategory(input.category)) {
     return input.category;
   }
-  return inferComplaintCategoryFromName(input.complaintName ?? "") ?? "default";
+  return understandComplaint(input.complaintName).category;
+}
+
+/**
+ * The words the rules below look at: the name in the complaint list when the
+ * title is recognised ("Knee pain" for "baye ghutne me dard"), else the title
+ * in plain English.
+ */
+function wordsForRules(complaintName: string | undefined): string {
+  return complaintNameForDetails(complaintName).toLowerCase();
 }
 
 // ---------------------------------------------------------------------------
@@ -1664,7 +1538,10 @@ const PAIRED_BODY_KEYWORDS = [
   "wrist",
   "hand",
   "finger",
+  "thumb",
   "leg",
+  "thigh",
+  "toe",
   "calf",
   "ear",
   "eye",
@@ -1675,13 +1552,13 @@ const PAIRED_BODY_KEYWORDS = [
 /** Abdomen / belly — gets the 9-region quadrant grid. */
 const ABDOMEN_BODY_KEYWORDS = ["abdomen", "abdominal", "stomach", "tummy", "belly"];
 /** Loin / flank / renal — paired side + ureteric radiation pattern. */
-const LOIN_BODY_KEYWORDS = ["loin", "flank", "kidney", "renal"];
+const LOIN_BODY_KEYWORDS = ["side pain", "loin", "flank", "kidney", "renal"];
 /** Other axial regions (back) — simple Upper/Mid/Lower band. */
 const AXIAL_BODY_KEYWORDS = ["back", "spine"];
 
 /** True when the complaint is an abdominal site (drives the quadrant grid + de-overlap). */
 export function isAbdomenComplaint(complaintName: string | undefined): boolean {
-  const normalized = (complaintName ?? "").trim().toLowerCase();
+  const normalized = wordsForRules(complaintName);
   return normalized.length > 0 && ABDOMEN_BODY_KEYWORDS.some((k) => normalized.includes(k));
 }
 
@@ -1699,7 +1576,7 @@ export function isAbdomenLateralityChips(chips: readonly string[] | undefined): 
  * not meaningful. Only surfaced on pain-category cards (see resolveComplaintAttributeFields).
  */
 export function resolveLateralityChips(input: ResolveComplaintFieldsInput): string[] {
-  const normalized = (input.complaintName ?? "").trim().toLowerCase();
+  const normalized = wordsForRules(input.complaintName);
   if (!normalized) return [];
 
   if (normalized.includes("chest")) return [...LATERALITY_CHEST];
@@ -1716,7 +1593,7 @@ export function resolveLateralityChips(input: ResolveComplaintFieldsInput): stri
  * chips to the `radiation` field.
  */
 export function resolveRadiationChips(input: ResolveComplaintFieldsInput): string[] {
-  const normalized = (input.complaintName ?? "").trim().toLowerCase();
+  const normalized = wordsForRules(input.complaintName);
   if (!normalized) return [];
 
   if (normalized.includes("chest")) return [...CHEST_RADIATION_CHIPS];
@@ -2489,7 +2366,7 @@ function nameMatchesKeyword(normalizedName: string, keyword: string): boolean {
 function resolveSchemaOverrideByName(
   complaintName: string | undefined,
 ): ComplaintAttributeFieldDef[] | null {
-  const normalized = (complaintName ?? "").trim().toLowerCase();
+  const normalized = wordsForRules(complaintName);
   if (!normalized) return null;
 
   for (const entry of COMPLAINT_SCHEMA_OVERRIDES_BY_NAME) {
@@ -2500,17 +2377,72 @@ function resolveSchemaOverrideByName(
   return null;
 }
 
+const PLAIN_SIDE_CHIPS: readonly ComplaintSide[] = ["Left", "Right", "Both"];
+
+/** "Left", "left side" and "Both sides" → the plain side; null for "Upper left". */
+export function plainSide(value: string | null | undefined): ComplaintSide | null {
+  const word = (value ?? "").trim().toLowerCase().replace(/ sides?$/, "");
+  return PLAIN_SIDE_CHIPS.find((side) => side.toLowerCase() === word) ?? null;
+}
+
+/** The choice that stands for a side: "Both" → "Both sides" on a headache card. */
+export function chipForSide(
+  side: ComplaintSide,
+  chips: readonly string[] | undefined,
+): string | null {
+  return chips?.find((chip) => plainSide(chip) === side) ?? null;
+}
+
+/**
+ * The title says a side ("swelling in left foot") or one is saved, so the form
+ * must be able to show it: add a side box, or the missing choices to the one
+ * that is there. A side may never be saved where nobody can see it.
+ */
+function withSideBox(
+  fields: ComplaintAttributeFieldDef[],
+  { complaintName, laterality }: ResolveComplaintFieldsInput,
+): ComplaintAttributeFieldDef[] {
+  const side = understandComplaint(complaintName).side ?? plainSide(laterality);
+  if (!side) return fields;
+  const sideField = fields.find((field) => field.key === "laterality");
+  if (!sideField) {
+    return [
+      {
+        key: "laterality",
+        label: "Which side",
+        type: "chips",
+        chips: [...PLAIN_SIDE_CHIPS],
+        placeholder: "Custom",
+      },
+      ...fields,
+    ];
+  }
+  if (isAbdomenLateralityChips(sideField.chips) || chipForSide(side, sideField.chips)) {
+    return fields;
+  }
+  const missing = PLAIN_SIDE_CHIPS.filter((option) => !chipForSide(option, sideField.chips));
+  return fields.map((field) =>
+    field === sideField ? { ...field, chips: [...(field.chips ?? []), ...missing] } : field,
+  );
+}
+
 export function resolveComplaintAttributeFields(
   input: ResolveComplaintFieldsInput,
 ): ComplaintAttributeFieldDef[] {
-  // 1. Bespoke name override wins over category — the name is the most specific
-  //    signal, and it must beat even an explicit `complaint_master` category
-  //    (e.g. "Dog bite" is category=trauma but needs the bite schema, not
-  //    trauma's generic "Mechanism").
-  const nameOverride = resolveSchemaOverrideByName(input.complaintName);
-  if (nameOverride) return nameOverride;
+  return withSideBox(resolveFormFields(input), input);
+}
 
+function resolveFormFields(input: ResolveComplaintFieldsInput): ComplaintAttributeFieldDef[] {
   const category = resolveComplaintCategory(input);
+
+  // 1. Bespoke name override wins over category — the name is the most specific
+  //    signal (e.g. "Dog bite" is category=trauma but needs the bite schema, not
+  //    trauma's generic "Mechanism"). Unless the doctor picked another type for
+  //    this card by hand: then they get the plain form of that type.
+  if (!isDetailsKindChosen(input.complaintName, category)) {
+    const nameOverride = resolveSchemaOverrideByName(input.complaintName);
+    if (nameOverride) return nameOverride;
+  }
 
   // 2. Pain gets a name-aware laterality prefix (Left/Right, Upper/Lower, …).
   if (category === "pain") {
@@ -2606,7 +2538,7 @@ const COMPLAINT_NAME_FIELD_DEFAULTS: ReadonlyArray<{
 export function resolveComplaintNameFieldDefaults(
   complaintName: string | undefined,
 ): Partial<Pick<Complaint, ComplaintAttributeKey>> {
-  const normalized = (complaintName ?? "").trim().toLowerCase();
+  const normalized = wordsForRules(complaintName);
   if (!normalized) return {};
 
   const merged: Partial<Pick<Complaint, ComplaintAttributeKey>> = {};
@@ -2679,13 +2611,14 @@ const ASSOCIATED_SYMPTOM_CHIPS_BY_NAME: ReadonlyArray<{
 export function resolveAssociatedSymptomChips(
   input: ResolveComplaintFieldsInput,
 ): string[] {
-  const normalized = (input.complaintName ?? "").trim().toLowerCase();
-  if (normalized) {
+  const category = resolveComplaintCategory(input);
+  const normalized = wordsForRules(input.complaintName);
+  if (normalized && !isDetailsKindChosen(input.complaintName, category)) {
     for (const entry of ASSOCIATED_SYMPTOM_CHIPS_BY_NAME) {
       if (entry.keywords.some((keyword) => normalized.includes(keyword))) {
         return [...entry.chips];
       }
     }
   }
-  return [...ASSOCIATED_SYMPTOM_CHIPS_BY_CATEGORY[resolveComplaintCategory(input)]];
+  return [...ASSOCIATED_SYMPTOM_CHIPS_BY_CATEGORY[category]];
 }

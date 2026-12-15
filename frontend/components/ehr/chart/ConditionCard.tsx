@@ -12,7 +12,6 @@ import {
   RelativeAgoField,
   type ConditionTimingValue,
 } from "@/components/ehr/chart/ConditionTimingField";
-import { CHART_COMPACT_INPUT_CLASS } from "@/components/ehr/chart/chart-chip-styles";
 import { CollapsibleEntryCard } from "@/components/cockpit/rx/inputs/CollapsibleEntryCard";
 import type { ChartMedicationPatch } from "@/lib/chart/chart-medication";
 import { chartMedPatchToLocalPatch } from "@/lib/chart/chart-medication";
@@ -25,6 +24,7 @@ import type {
   PatientConditionStatus,
   PatientMedication,
 } from "@/types/patient-chart";
+import { RX_FIELD_INPUT_CLASS } from "@/components/cockpit/rx/sections/field-styles";
 
 const CONDITION_STATUS_OPTIONS = [
   { value: "active" as const, label: "Active" },
@@ -259,7 +259,7 @@ export function ConditionCard({
               disabled={readonly}
               placeholder="Additional notes"
               maxLength={500}
-              className={cn(CHART_COMPACT_INPUT_CLASS, "w-full")}
+              className={RX_FIELD_INPUT_CLASS}
               onBlur={(e) => onNoteChange(e.target.value)}
             />
           </ChartFieldGroup>

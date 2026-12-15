@@ -192,6 +192,39 @@ describe('prescription SOAP validation (cv2-07)', () => {
       ]);
     });
 
+    it('keeps the picked tests of a panel inside a package, one level deep (INV-D12)', () => {
+      const pack = {
+        id: 'custom:routine',
+        label: 'Routine',
+        kind: 'custom' as const,
+        members: [
+          { id: 'kft', label: 'KFT / RFT', kind: 'panel' as const },
+          {
+            id: 'cbc',
+            label: 'CBC',
+            kind: 'panel' as const,
+            members: [{ id: 'hb', label: 'Haemoglobin', kind: 'analyte' as const }],
+          },
+        ],
+      };
+      const deeper = { id: 'x', label: 'X', kind: 'custom' as const, members: [{ id: 'y', label: 'Y' }] };
+      const result = validateUpdatePrescriptionBody({
+        investigationsOrdersJson: [
+          pack,
+          { id: 'custom:b', label: 'B', kind: 'custom', members: [{ ...deeper, members: [deeper] }] },
+        ],
+      });
+      expect(result.investigationsOrdersJson).toEqual([
+        pack,
+        {
+          id: 'custom:b',
+          label: 'B',
+          kind: 'custom',
+          members: [{ ...deeper, members: [{ id: 'x', label: 'X', kind: 'custom' }] }],
+        },
+      ]);
+    });
+
     it('accepts investigationsOrdersJson and defaults an unknown kind to custom (inv-lib-05)', () => {
       const result = validateUpdatePrescriptionBody({
         investigationsOrdersJson: [
@@ -381,6 +414,14 @@ describe('prescription SOAP validation (cv2-07)', () => {
       expect(result.investigations).toBe('CBC, LFT');
       expect((result as { investigationsOrders?: string }).investigationsOrders).toBeUndefined();
     });
+  });
+
+  // The app builds cc and hopi from the cards, so a full set of cards must save.
+  it('accepts the complaint line and history of 20 long complaints', () => {
+    const cc = Array.from({ length: 20 }, () => `${'p'.repeat(200)} × 2-3 weeks`).join(', ');
+    const hopi = Array.from({ length: 20 }, () => 'h'.repeat(900)).join('\n\n');
+    expect(validateUpdatePrescriptionBody({ cc, hopi })).toMatchObject({ cc, hopi });
+    expect(() => validateUpdatePrescriptionBody({ cc: 'p'.repeat(10_001) })).toThrow(ValidationError);
   });
 
   describe('examinationJson validation (obj-01)', () => {

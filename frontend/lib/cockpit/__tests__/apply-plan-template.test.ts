@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildPlanTemplateApplyActions,
+  addPlanTemplate,
   buildPlanTemplateSavePayload,
   defaultPlanSaveName,
   planScopeHasContent,
   templatePlanScopeHasContent,
 } from "@/lib/cockpit/apply-plan-template";
-import { createEmptyRxFormFields } from "@/components/cockpit/rx/RxFormContext";
+import {
+  createEmptyRxFormFields,
+  rxFormReducer,
+  type RxFormFields,
+  type RxFormState,
+} from "@/components/cockpit/rx/RxFormContext";
 import type { DoctorRxTemplate } from "@/types/rx-template";
 
 function makeTemplate(
@@ -40,6 +45,15 @@ function makeTemplate(
     ...overrides,
   };
 }
+
+const stateWith = (fields: RxFormFields): RxFormState => ({
+  fields,
+  isDirty: false,
+  isSaving: false,
+  isSubmitting: false,
+  lastSavedAt: null,
+  submitError: null,
+});
 
 describe("apply-plan-template", () => {
   it("detects scoped content on the form", () => {
@@ -113,8 +127,8 @@ describe("apply-plan-template", () => {
     });
   });
 
-  it("applies referral by replacing chip fields", () => {
-    const actions = buildPlanTemplateApplyActions(
+  it("fills a blank referral from the template", () => {
+    const { actions } = addPlanTemplate(
       "referral",
       makeTemplate({
         scope: "referral",
@@ -125,6 +139,7 @@ describe("apply-plan-template", () => {
           referral: "Notes here",
         },
       }),
+      createEmptyRxFormFields(),
     );
     expect(actions).toEqual(
       expect.arrayContaining([
@@ -142,6 +157,33 @@ describe("apply-plan-template", () => {
         },
       ]),
     );
+  });
+
+  it("never replaces advice, follow-up or referral already written (TPL-D1)", () => {
+    const fields = {
+      ...createEmptyRxFormFields(),
+      advice: "Rest at home",
+      followUpValue: 3,
+      followUpUnit: "days" as const,
+      referralUrgency: "Urgent" as const,
+      referralSpecialties: ["ENT"],
+    };
+    const template = makeTemplate({
+      scope: "plan_full",
+      plan_json: {
+        advice: "Rest at home\nDrink fluids",
+        followUpValue: 2,
+        followUpUnit: "weeks",
+        referralUrgency: "Routine",
+        referralSpecialties: ["ENT", "Cardiology"],
+      },
+    });
+    const { actions } = addPlanTemplate("plan_full", template, fields);
+    const next = actions.reduce(rxFormReducer, stateWith(fields)).fields;
+    expect(next.advice).toBe("Rest at home\nDrink fluids");
+    expect([next.followUpValue, next.followUpUnit]).toEqual([3, "days"]);
+    expect(next.referralUrgency).toBe("Urgent");
+    expect(next.referralSpecialties).toEqual(["ENT", "Cardiology"]);
   });
 
   it("plan_full save bundles investigations, medicines, and plan_json", () => {

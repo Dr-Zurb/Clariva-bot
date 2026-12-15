@@ -14,6 +14,8 @@ import { ChartChangeList } from "@/components/clinical-ai/ChartChangeList";
 import { ExamSystemList } from "@/components/cockpit/rx/inputs/ExamSystemList";
 import { LastVisitObjectiveNotesStrip } from "@/components/cockpit/rx/last-visit/LastVisitParchiStrips";
 import { VitalsGrid } from "@/components/cockpit/rx/inputs/VitalsGrid";
+import { TemplateNoticeLine } from "@/components/cockpit/rx/templates/TemplateNoticeLine";
+import { useAddFromTemplate } from "@/hooks/useAddFromTemplate";
 import { TestResultsList } from "@/components/cockpit/rx/objective/TestResultsList";
 import { DeskVisitDocumentsStrip } from "@/components/cockpit/rx/objective/DeskVisitDocumentsStrip";
 import { ObjectiveMediaStrip } from "@/components/cockpit/rx/objective/ObjectiveMediaStrip";
@@ -53,7 +55,7 @@ import {
   rxFormHasClearableObjectiveContent,
   objectiveScopeHasContent,
   buildObjectiveTemplateSavePayload,
-  buildObjectiveTemplateApplyActions,
+  addObjectiveTemplate,
 } from "@/lib/cockpit/apply-objective-template";
 import { ClearAllConfirmDialog } from "@/components/cockpit/rx/ClearAllConfirmDialog";
 import {
@@ -215,6 +217,7 @@ export function ObjectiveSection({
   placedSectionIds,
 }: ObjectiveSectionProps) {
   const { state, setField, token, dispatch, appointmentId } = useRxForm();
+  const addFromTemplate = useAddFromTemplate();
   const shell = usePrescriptionFormShell();
   const { fields } = state;
   const objectiveCustomSections = fields.objectiveCustomSections;
@@ -847,7 +850,12 @@ export function ObjectiveSection({
     ReactNode
   > => {
     return {
-      vitals: <VitalsGrid />,
+      vitals: (
+        <>
+          <VitalsGrid />
+          <TemplateNoticeLine scope="vitals" />
+        </>
+      ),
       exam: <ExamSystemList disabled={disabled} />,
       notes: (
         <div className="space-y-2">
@@ -882,6 +890,7 @@ export function ObjectiveSection({
             disabled={disabled}
             data-testid="objective-notes-textarea"
           />
+          <TemplateNoticeLine scope="objective_notes" />
         </div>
       ),
       // rpt-01: one "Reports" section — all structured rows + media strip folded in.
@@ -1044,18 +1053,16 @@ export function ObjectiveSection({
               objectiveScopeHasContent("objective_full", fields)
                 ? buildObjectiveTemplateSavePayload("objective_full", fields)
                 : null,
-            apply: (template: DoctorRxTemplate) => {
-              for (const action of buildObjectiveTemplateApplyActions(
+            apply: (template: DoctorRxTemplate) =>
+              addFromTemplate(
                 "objective_full",
                 template,
-                fields,
-              )) {
-                dispatch(action);
-              }
-            },
+                (current) => addObjectiveTemplate("objective_full", template, current),
+                { quiet: true },
+              ),
           }
         : null,
-    [placedSectionIds, fields, dispatch],
+    [placedSectionIds, fields, addFromTemplate],
   );
   useRegisterPrescribePageTemplatePart("objective", placedTemplateShare);
 
@@ -1124,7 +1131,7 @@ export function ObjectiveSection({
             )}
           >
             <ObjectiveTabIcon
-              className="h-4 w-4 shrink-0 text-muted-foreground"
+              className="h-4 w-4 shrink-0 text-soap-objective"
               aria-hidden
             />
             {heading}

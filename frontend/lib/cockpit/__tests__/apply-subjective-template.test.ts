@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildCustomBlockTemplateApplyActions,
+  addCustomBlockTemplate,
+  addScopedTemplate,
+  addSubjectiveTemplate,
   buildCustomBlockTemplateSavePayload,
-  buildFullTemplateCustomSubsectionsApplyActions,
-  buildScopedTemplateApplyActions,
   buildScopedTemplateSavePayload,
   buildSubjectiveClearAllActions,
-  buildSubjectiveTemplateApplyActions,
   buildSubjectiveTemplateSavePayload,
   customBlockSectionHasContent,
   fullSubjectiveHasContent,
@@ -21,8 +20,10 @@ import type { DoctorRxTemplate } from "@/types/rx-template";
 import {
   createEmptyRxFormFields,
   rxFormReducer,
+  type RxFormFields,
   type RxFormState,
 } from "@/components/cockpit/rx/RxFormContext";
+import type { TemplateAdd } from "@/lib/cockpit/template-add";
 import type { CustomSubsection } from "@/types/prescription";
 import { sortCustomBlockTemplatesForSection } from "@/lib/cockpit/template-picker-summary";
 
@@ -62,6 +63,19 @@ function makeTemplate(overrides: Partial<DoctorRxTemplate> = {}): DoctorRxTempla
 }
 
 const emptyFields = () => createEmptyRxFormFields();
+
+/** The form after a template was added to it. */
+function after(fields: RxFormFields, { actions }: TemplateAdd): RxFormFields {
+  const state: RxFormState = {
+    fields,
+    isDirty: false,
+    isSaving: false,
+    isSubmitting: false,
+    lastSavedAt: null,
+    submitError: null,
+  };
+  return actions.reduce(rxFormReducer, state).fields;
+}
 
 describe("apply-subjective-template", () => {
   it("detects subjective content on templates and form fields", () => {
@@ -185,8 +199,8 @@ describe("apply-subjective-template", () => {
     expect(payload.subjective?.socialHistory).toContain("Office worker");
   });
 
-  it("apply actions touch only subjective fields (not Dx/meds)", () => {
-    const actions = buildSubjectiveTemplateApplyActions(
+  it("touches only subjective fields (not Dx/meds)", () => {
+    const { actions } = addSubjectiveTemplate(
       makeTemplate({
         subjective_json: {
           complaints: [{ id: "c-1", name: "Headache", severity: "7/10" }],
@@ -200,18 +214,16 @@ describe("apply-subjective-template", () => {
           },
         },
       }),
+      emptyFields(),
     );
 
-    const types = actions.map((a) => a.type);
-    expect(types).toEqual([
-      "SET_COMPLAINTS",
+    expect(actions.map((a) => a.type)).toEqual([
+      "SET_FIELD",
       "SET_FAMILY_HISTORY_STRUCTURED",
       "SET_SOCIAL_HISTORY_STRUCTURED",
     ]);
-
-    const socialAction = actions.find((a) => a.type === "SET_SOCIAL_HISTORY_STRUCTURED");
-    expect(socialAction).toMatchObject({
-      type: "SET_SOCIAL_HISTORY_STRUCTURED",
+    expect(actions[0]).toMatchObject({ key: "complaints" });
+    expect(actions[2]).toMatchObject({
       structured: expect.objectContaining({
         alcohol: expect.objectContaining({ status: "current" }),
       }),
@@ -284,8 +296,9 @@ describe("apply-subjective-template", () => {
     expect(payload.subjective?.socialHistory).toContain("Diet: Vegetarian");
     expect(payload.subjective?.socialHistory).toContain("Sexual: active");
 
-    const actions = buildSubjectiveTemplateApplyActions(
+    const { actions } = addSubjectiveTemplate(
       makeTemplate({ subjective_json: payload.subjective ?? {} }),
+      emptyFields(),
     );
     const socialAction = actions.find((a) => a.type === "SET_SOCIAL_HISTORY_STRUCTURED");
     expect(socialAction).toMatchObject({
@@ -330,8 +343,9 @@ describe("apply-subjective-template", () => {
       frequencyUnit: "interval",
     });
 
-    const actions = buildSubjectiveTemplateApplyActions(
+    const { actions } = addSubjectiveTemplate(
       makeTemplate({ subjective_json: payload.subjective ?? {} }),
+      emptyFields(),
     );
     const socialAction = actions.find((a) => a.type === "SET_SOCIAL_HISTORY_STRUCTURED");
     expect(socialAction).toMatchObject({
@@ -390,9 +404,10 @@ describe("apply-subjective-template", () => {
       expect(pshPayload.subjective?.complaints).toBeUndefined();
     });
 
-    it("buildScopedTemplateApplyActions touches only the scoped slice", () => {
+    it("each scope touches only its own slice", () => {
       const template = makeTemplate({
         scope: "chief_complaints",
+        hopi: "Seen with her mother",
         subjective_json: {
           complaints: [{ id: "c-1", name: "Headache" }],
           familyHistory: "Mother — migraine",
@@ -402,19 +417,207 @@ describe("apply-subjective-template", () => {
           pastSurgicalHistory: "Appendectomy",
         },
       });
+      const changed = (scope: Parameters<typeof addScopedTemplate>[0]) =>
+        addScopedTemplate(scope, template, emptyFields()).actions.map((a) =>
+          a.type === "SET_FIELD" ? a.key : a.type,
+        );
 
-      expect(buildScopedTemplateApplyActions("chief_complaints", template).map((a) => a.type)).toEqual([
-        "SET_COMPLAINTS",
+      expect(changed("chief_complaints")).toEqual(["complaints"]);
+      expect(changed("family_history")).toEqual(["SET_FAMILY_HISTORY_STRUCTURED"]);
+      expect(changed("social_history")).toEqual(["SET_SOCIAL_HISTORY_STRUCTURED"]);
+      expect(changed("past_surgical")).toEqual(["SET_PAST_SURGICAL_HISTORY_STRUCTURED"]);
+      expect(changed("free_text_notes")).toEqual(["hopi"]);
+    });
+  });
+
+  describe("templates only add (TPL-D1)", () => {
+    it("puts missing complaints on top, skips one already there and keeps Additional notes", () => {
+      const fields = emptyFields();
+      fields.complaints = [
+        { id: "mine", name: "Fever", category: "default", duration: "3 days", severity: "high" },
+      ];
+      fields.hopi = "Came back from a trip";
+      const result = addScopedTemplate(
+        "chief_complaints",
+        makeTemplate({
+          subjective_json: {
+            complaints: [
+              { id: "t-1", name: "Cough", category: "default" },
+              { id: "t-2", name: "fever", category: "default", duration: "9 days" },
+            ],
+          },
+        }),
+        fields,
+      );
+      expect(result).toMatchObject({ added: 1, skipped: 1 });
+
+      const next = after(fields, result);
+      expect(next.complaints.map((c) => c.name)).toEqual(["Cough", "Fever"]);
+      expect(next.complaints[1]).toEqual(fields.complaints[0]);
+      expect(next.hopi).toBe("Came back from a trip");
+    });
+
+    it("leaves duration and severity blank, also on complaints inside a complaint", () => {
+      const next = after(
+        emptyFields(),
+        addScopedTemplate(
+          "chief_complaints",
+          makeTemplate({
+            subjective_json: {
+              complaints: [
+                {
+                  id: "t-1",
+                  name: "Headache",
+                  category: "pain",
+                  duration: "3 days",
+                  severity: "7/10",
+                  onset: "Sudden",
+                  associatedComplaints: [
+                    { id: "t-2", name: "Nausea", duration: "1 day", severity: "mild" },
+                  ],
+                },
+              ],
+            },
+          }),
+          emptyFields(),
+        ),
+      );
+      const [headache] = next.complaints;
+      expect(headache).toMatchObject({ name: "Headache", onset: "Sudden" });
+      expect(headache?.duration).toBeUndefined();
+      expect(headache?.severity).toBeUndefined();
+      expect(headache?.associatedComplaints?.[0]).toMatchObject({ name: "Nausea" });
+      expect(headache?.associatedComplaints?.[0]?.duration).toBeUndefined();
+      expect(headache?.associatedComplaints?.[0]?.severity).toBeUndefined();
+    });
+
+    it("adds family conditions beside the ones written", () => {
+      const fields = emptyFields();
+      fields.familyHistoryStructured = {
+        relatives: { father: [{ id: "fh-1", condition: "htn" }] },
+      };
+      const result = addScopedTemplate(
+        "family_history",
+        makeTemplate({
+          subjective_json: {
+            familyHistoryStructured: {
+              relatives: {
+                father: [
+                  { id: "t-1", condition: "htn" },
+                  { id: "t-2", condition: "dm" },
+                ],
+                mother: [{ id: "t-3", condition: "htn" }],
+              },
+            },
+          },
+        }),
+        fields,
+      );
+      expect(result).toMatchObject({ added: 2, skipped: 1 });
+      const { relatives } = after(fields, result).familyHistoryStructured;
+      expect(relatives?.father?.map((e) => e.condition)).toEqual(["htn", "dm"]);
+      expect(relatives?.father?.[0]?.id).toBe("fh-1");
+      expect(relatives?.mother).toHaveLength(1);
+    });
+
+    it("never unticks a history marked None", () => {
+      const template = makeTemplate({
+        subjective_json: {
+          familyHistoryStructured: { relatives: { father: [{ id: "t-1", condition: "htn" }] } },
+          pastSurgicalHistoryStructured: {
+            procedures: [{ id: "t-2", procedure: "appendectomy" }],
+          },
+        },
+      });
+      const fields = emptyFields();
+      fields.familyHistoryStructured = { none: true };
+      fields.pastSurgicalHistoryStructured = { none: true };
+      for (const scope of ["family_history", "past_surgical"] as const) {
+        expect(addScopedTemplate(scope, template, fields)).toMatchObject({
+          actions: [],
+          added: 0,
+          markedNone: true,
+        });
+      }
+    });
+
+    it("adds missing procedures and leaves the ones written", () => {
+      const fields = emptyFields();
+      fields.pastSurgicalHistoryStructured = {
+        procedures: [{ id: "mine", procedure: "appendectomy", agoValue: 2, agoUnit: "years" }],
+      };
+      const result = addScopedTemplate(
+        "past_surgical",
+        makeTemplate({
+          subjective_json: {
+            pastSurgicalHistoryStructured: {
+              procedures: [
+                { id: "t-1", procedure: "appendectomy", agoValue: 9, agoUnit: "years" },
+                { id: "t-2", procedure: "cholecystectomy" },
+              ],
+            },
+          },
+        }),
+        fields,
+      );
+      const { procedures } = after(fields, result).pastSurgicalHistoryStructured;
+      expect(procedures?.map((p) => p.procedure)).toEqual(["appendectomy", "cholecystectomy"]);
+      expect(procedures?.[0]).toMatchObject({ id: "mine", agoValue: 2 });
+    });
+
+    it("leaves out when the old patient had the operation", () => {
+      const saved = [
+        { agoValue: 3, agoUnit: "years", notes: "open" },
+        { notes: "2019" },
+        { notes: "left side, in May 2019; uneventful" },
+        { notes: "laparoscopic 2019" },
+      ] as const;
+      const result = addScopedTemplate(
+        "past_surgical",
+        makeTemplate({
+          subjective_json: {
+            pastSurgicalHistoryStructured: {
+              procedures: saved.map((entry, index) => ({
+                id: `t-${index}`,
+                procedure: "other" as const,
+                procedureOther: `Dummy operation ${index}`,
+                ...entry,
+              })),
+            },
+          },
+        }),
+        emptyFields(),
+      );
+      const { procedures } = after(emptyFields(), result).pastSurgicalHistoryStructured;
+      expect(procedures?.every((p) => p.agoValue == null && p.agoUnit == null)).toBe(true);
+      // A date in the doctor's own sentence stays: only a bare one can be told apart.
+      expect(procedures?.map((p) => p.notes)).toEqual([
+        "open",
+        undefined,
+        "left side; uneventful",
+        "laparoscopic 2019",
       ]);
-      expect(buildScopedTemplateApplyActions("family_history", template).map((a) => a.type)).toEqual([
-        "SET_FAMILY_HISTORY_STRUCTURED",
-      ]);
-      expect(buildScopedTemplateApplyActions("social_history", template).map((a) => a.type)).toEqual([
-        "SET_SOCIAL_HISTORY_STRUCTURED",
-      ]);
-      expect(buildScopedTemplateApplyActions("past_surgical", template).map((a) => a.type)).toEqual([
-        "SET_PAST_SURGICAL_HISTORY_STRUCTURED",
-      ]);
+    });
+
+    it("fills only the social topics that are blank", () => {
+      const fields = emptyFields();
+      fields.socialHistoryStructured = { smoking: { status: "never", products: [] } };
+      const result = addScopedTemplate(
+        "social_history",
+        makeTemplate({
+          subjective_json: {
+            socialHistoryStructured: {
+              smoking: { status: "current", products: [] },
+              diet: { type: "vegetarian" },
+            },
+          },
+        }),
+        fields,
+      );
+      expect(result).toMatchObject({ added: 1, skipped: 1 });
+      const next = after(fields, result).socialHistoryStructured;
+      expect(next.smoking?.status).toBe("never");
+      expect(next.diet?.type).toBe("vegetarian");
     });
   });
 
@@ -475,14 +678,14 @@ describe("apply-subjective-template", () => {
     });
 
     it("full apply actions still touch only form-state fields (PMH is server-backed)", () => {
-      const actions = buildSubjectiveTemplateApplyActions(
+      const { actions } = addSubjectiveTemplate(
         makeTemplate({
           pmh_json: { conditions: [{ condition: "Diabetes" }] },
         }),
+        emptyFields(),
       );
-      expect(actions.every((a) => a.type !== "SET_PMH")).toBe(true);
       expect(actions.map((a) => a.type)).toEqual([
-        "SET_COMPLAINTS",
+        "SET_FIELD",
         "SET_FAMILY_HISTORY_STRUCTURED",
         "SET_SOCIAL_HISTORY_STRUCTURED",
       ]);
@@ -511,15 +714,9 @@ describe("apply-subjective-template", () => {
       ]);
     });
 
-    it("subjective_full apply merges custom sections by id (overwrite + create) (subj-41)", () => {
-      const existing = {
-        id: "sec-a",
-        title: "Diet",
-        body: "Old",
-        children: [] as CustomSubsection["children"],
-      };
+    it("subjective_full adds to a section with the same id and creates the rest (subj-41)", () => {
       const fields = emptyFields();
-      fields.customSubsections = [existing];
+      fields.customSubsections = [{ id: "sec-a", title: "Diet", body: "Old", children: [] }];
 
       const template = makeTemplate({
         scope: "subjective_full",
@@ -531,56 +728,20 @@ describe("apply-subjective-template", () => {
               body: "Low salt",
               children: [{ id: "child-a", title: "Breakfast", body: "Oats" }],
             },
-            {
-              id: "sec-b",
-              title: "Exercise",
-              body: "Walk daily",
-              children: [],
-            },
+            { id: "sec-b", title: "Exercise", body: "Walk daily", children: [] },
           ],
         },
       });
 
-      const actions = buildSubjectiveTemplateApplyActions(template, fields);
-      expect(actions.filter((a) => a.type.startsWith("SET_")).length).toBeGreaterThan(0);
-      expect(
-        actions.filter(
-          (a) => a.type === "UPDATE_CUSTOM_SUBSECTION" || a.type === "ADD_CUSTOM_SUBSECTION",
-        ),
-      ).toEqual([
-        {
-          type: "UPDATE_CUSTOM_SUBSECTION",
-          index: 0,
-          patch: {
-            title: "Diet advice",
-            body: "Low salt",
-            children: [{ id: "child-a", title: "Breakfast", body: "Oats" }],
-          },
-        },
-        {
-          type: "ADD_CUSTOM_SUBSECTION",
-          section: {
-            id: "sec-b",
-            title: "Exercise",
-            body: "Walk daily",
-            children: [],
-          },
-        },
-      ]);
-    });
-
-    it("buildFullTemplateCustomSubsectionsApplyActions resurrects a deleted section (subj-41)", () => {
-      const fields = emptyFields();
-      const actions = buildFullTemplateCustomSubsectionsApplyActions(
-        [{ id: "sec-a", title: "Diet", body: "Low salt", children: [] }],
-        fields,
-      );
-      expect(actions).toEqual([
-        {
-          type: "ADD_CUSTOM_SUBSECTION",
-          section: { id: "sec-a", title: "Diet", body: "Low salt", children: [] },
-        },
-      ]);
+      const next = after(fields, addSubjectiveTemplate(template, fields));
+      expect(next.customSubsections).toHaveLength(2);
+      expect(next.customSubsections[0]).toMatchObject({
+        id: "sec-a",
+        title: "Diet",
+        children: [{ title: "Breakfast", body: "Oats" }],
+      });
+      expect(next.customSubsections[0]?.body).toMatch(/^Old[\s\S]*Low salt$/);
+      expect(next.customSubsections[1]).toMatchObject({ id: "sec-b", body: "Walk daily" });
     });
 
     it("fullSubjectiveHasContent includes custom sections (subj-41)", () => {
@@ -672,82 +833,56 @@ describe("apply-subjective-template", () => {
       ).toBeNull();
     });
 
-    it("apply overwrites an existing section with the same id", () => {
+    it("adds under what the section says, and keeps its title", () => {
       const fields = emptyFields();
-      fields.customSubsections = [{ ...sectionA, body: "Old body", children: [] }];
+      fields.customSubsections = [{ ...sectionA, title: "My diet notes", body: "Old body", children: [] }];
 
-      const actions = buildCustomBlockTemplateApplyActions(
-        "sec-a",
-        makeCustomBlockTemplate(sectionA),
-        fields,
-      );
-
-      expect(actions).toEqual([
-        {
-          type: "UPDATE_CUSTOM_SUBSECTION",
-          index: 0,
-          patch: {
-            title: "Diet advice",
-            body: "Low salt",
-            children: [{ id: "child-a", title: "Breakfast", body: "Oats" }],
-          },
-        },
-      ]);
+      const result = addCustomBlockTemplate("sec-a", makeCustomBlockTemplate(sectionA), fields);
+      const [section] = after(fields, result).customSubsections;
+      expect(section?.title).toBe("My diet notes");
+      expect(section?.body).toMatch(/^Old body[\s\S]*Low salt$/);
+      expect(section?.children).toHaveLength(1);
     });
 
-    it("cross-apply fills the current header section without changing its title", () => {
+    it("goes to the section it was picked in, not to its own", () => {
       const fields = emptyFields();
-      fields.customSubsections = [sectionB];
+      fields.customSubsections = [sectionA, { ...sectionB, body: null }];
 
-      const actions = buildCustomBlockTemplateApplyActions(
-        "sec-b",
-        makeCustomBlockTemplate(sectionA),
-        fields,
-      );
-
-      expect(actions).toEqual([
-        {
-          type: "UPDATE_CUSTOM_SUBSECTION",
-          index: 0,
-          patch: {
-            body: "Low salt",
-            children: [{ id: "child-a", title: "Breakfast", body: "Oats" }],
-          },
-        },
-      ]);
+      const result = addCustomBlockTemplate("sec-b", makeCustomBlockTemplate(sectionA), fields);
+      const next = after(fields, result).customSubsections;
+      expect(next).toHaveLength(2);
+      expect(next[0]).toEqual(sectionA);
+      expect(next[1]).toMatchObject({ id: "sec-b", title: "Exercise", body: "Low salt" });
     });
 
-    it("apply creates the section when the template id is absent from the form", () => {
-      const fields = emptyFields();
-      fields.customSubsections = [];
-
-      const actions = buildCustomBlockTemplateApplyActions(
+    it("creates the section when it is not on the form", () => {
+      const result = addCustomBlockTemplate(
         "sec-a",
         makeCustomBlockTemplate(sectionA),
-        fields,
+        emptyFields(),
       );
-
-      expect(actions).toEqual([{ type: "ADD_CUSTOM_SUBSECTION", section: sectionA }]);
+      expect(after(emptyFields(), result).customSubsections).toEqual([sectionA]);
     });
 
     it("malformed or empty templates are a safe no-op", () => {
       const fields = emptyFields();
       fields.customSubsections = [sectionB];
+      const nothing = { actions: [], added: 0, skipped: 0 };
 
       expect(
-        buildCustomBlockTemplateApplyActions(
+        addCustomBlockTemplate(
           "sec-b",
           makeTemplate({ scope: "custom_block", subjective_json: { customSubsections: [] } }),
           fields,
         ),
-      ).toEqual([]);
+      ).toEqual(nothing);
       expect(
-        buildCustomBlockTemplateApplyActions(
+        addCustomBlockTemplate(
           "sec-b",
           makeCustomBlockTemplate({ id: "x", title: "Title only", body: null, children: [] }),
           fields,
         ),
-      ).toEqual([]);
+      ).toEqual(nothing);
     });
 
     it("templateCustomBlockSourceSectionId exposes the stamped section id for picker surfacing", () => {
@@ -768,80 +903,31 @@ describe("apply-subjective-template", () => {
   });
 
   describe("tolerant reconciliation (subj-42)", () => {
-    function makeState(fields = createEmptyRxFormFields()): RxFormState {
-      return {
-        fields,
-        isDirty: false,
-        isSaving: false,
-        isSubmitting: false,
-        lastSavedAt: null,
-        submitError: null,
-      };
-    }
-
-    function applyTemplateActions(state: RxFormState, template: DoctorRxTemplate) {
-      const actions = buildSubjectiveTemplateApplyActions(template, state.fields);
-      return actions.reduce(rxFormReducer, state);
-    }
-
-    it("subjective_full apply re-creates a deleted section without duplicating on re-apply", () => {
+    it("re-creates a deleted section, and a second pick adds nothing", () => {
       const template = makeTemplate({
         scope: "subjective_full",
         subjective_json: {
-          customSubsections: [
-            { id: "sec-a", title: "Diet", body: "Low salt", children: [] },
-          ],
+          customSubsections: [{ id: "sec-a", title: "Diet", body: "Low salt", children: [] }],
         },
       });
 
-      const first = applyTemplateActions(makeState(), template);
-      expect(first.fields.customSubsections).toHaveLength(1);
-      expect(first.fields.customSubsections[0]?.id).toBe("sec-a");
-
-      const second = applyTemplateActions(first, template);
-      expect(second.fields.customSubsections).toHaveLength(1);
-      expect(second.fields.customSubsections[0]?.body).toBe("Low salt");
+      const first = after(emptyFields(), addSubjectiveTemplate(template, emptyFields()));
+      expect(first.customSubsections).toHaveLength(1);
+      expect(first.customSubsections[0]?.id).toBe("sec-a");
+      expect(addSubjectiveTemplate(template, first)).toMatchObject({ actions: [], added: 0 });
     });
 
-    it("custom_block apply re-creates an absent section for a stale embedded id", () => {
+    it("drops malformed entries without failing the whole template", () => {
       const template = makeTemplate({
-        scope: "custom_block",
         subjective_json: {
           customSubsections: [
-            { id: "sec-stale", title: "Notes", body: "Important", children: [] },
+            { id: "sec-a", title: "Keep", body: "New", children: [] },
+            { id: "", title: "Also bad", body: null, children: [] },
           ],
         },
       });
-
-      const actions = buildCustomBlockTemplateApplyActions("sec-stale", template, emptyFields());
-      expect(actions).toEqual([
-        {
-          type: "ADD_CUSTOM_SUBSECTION",
-          section: { id: "sec-stale", title: "Notes", body: "Important", children: [] },
-        },
-      ]);
-    });
-
-    it("drops malformed customSubsections entries without failing the whole apply", () => {
-      const fields = emptyFields();
-      fields.customSubsections = [{ id: "sec-a", title: "Keep", body: "Old", children: [] }];
-
-      const actions = buildFullTemplateCustomSubsectionsApplyActions(
-        [
-          { id: "sec-a", title: "Keep", body: "New", children: [] },
-          { id: "bad", title: "   ", body: "drop me", children: [] },
-          { id: "", title: "Also bad", body: null, children: [] },
-        ],
-        fields,
-      );
-
-      expect(actions).toEqual([
-        {
-          type: "UPDATE_CUSTOM_SUBSECTION",
-          index: 0,
-          patch: { title: "Keep", body: "New", children: [] },
-        },
-      ]);
+      const next = after(emptyFields(), addSubjectiveTemplate(template, emptyFields()));
+      expect(next.customSubsections.map((section) => section.title)).toEqual(["Keep"]);
     });
   });
 });

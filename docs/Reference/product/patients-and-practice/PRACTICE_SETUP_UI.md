@@ -58,6 +58,8 @@ Settings (collapsible)
 | Bot Messages | Bot Messages | Welcome message and default appointment notes |
 | Availability | Availability | Weekly schedule and blocked times when you're unavailable |
 
+**Names on the prescription.** The practice name is the heading, and the doctor's account name prints under it, because a prescription has to show who wrote it. It prints once when there is no practice name, when both are the same, or when the practice name is itself a doctor's name ("Dr Asha Sharma", but not "Dr. Sharma's Skin Clinic"). A name guessed from the sign-in email never prints under a practice name. An uploaded header image replaces all of this text. The PDF, the patient's page and the settings preview share the rule: `letterheadDoctorLine` in both `letterhead-heading.ts` files.
+
 Style: icon + label + short description; each card links to its section page.
 
 ---

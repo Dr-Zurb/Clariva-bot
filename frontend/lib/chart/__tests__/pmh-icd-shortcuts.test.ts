@@ -18,6 +18,18 @@ describe("pmh-icd-shortcuts", () => {
     });
   });
 
+  it("lists the common conditions in the owner's order", () => {
+    expect(PMH_ICD_SHORTCUTS.map((s) => s.title)).toEqual([
+      "Essential hypertension",
+      "Type 2 diabetes mellitus",
+      "Hyperlipoproteinaemia",
+      "Coronary atherosclerosis",
+      "Hypothyroidism",
+      "Chronic kidney disease",
+      "Asthma",
+    ]);
+  });
+
   it("dedupes by code when present, else by normalized label", () => {
     const existing = [
       { condition: "Essential hypertension", code: "BA00" },

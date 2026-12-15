@@ -24,6 +24,7 @@ import {
   NotFoundError,
   ValidationError,
 } from '../utils/errors';
+import { copyHandoutsToRevision } from './prescription-handout-service';
 
 const IDENTITY_COLUMNS = ['id', 'created_at', 'updated_at'] as const;
 
@@ -316,6 +317,8 @@ export async function reissuePrescriptionAsRevision(
       reason: 'superseded',
     });
   }
+
+  await copyHandoutsToRevision(sourceId, newId, correlationId);
 
   await logDataModification(correlationId, userId, 'create', 'prescription', newId, [
     'version',

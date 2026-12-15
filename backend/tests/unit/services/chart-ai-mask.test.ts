@@ -108,6 +108,37 @@ describe('maskChartModelInput', () => {
   });
 });
 
+describe('maskChartModelInput: a complaint keeps its meaning', () => {
+  const mask = async (text: string): Promise<string> =>
+    (await maskChartModelInput(text, 'doctor-1', 'cid', { patientNames })).text;
+
+  it.each([
+    'pain in left leg 3 days',
+    'numbness in both hands',
+    'pain in upper abdomen',
+    'burning in soles',
+    'tingling in fingers',
+    'difficulty in breathing',
+    'difficulty in swallowing',
+    'cough at night',
+    'pain at rest',
+    'blood in stool 2 days',
+    'stiffness in morning',
+    'itching in private parts',
+    'Fever, Sneezing, Severe headache',
+    'Bukhar, Zukam',
+    'ghutne me dard 3 din se',
+  ])('%s reaches the model as written', async (text) => {
+    expect(await mask(text)).toBe(text);
+  });
+
+  it('still hides a name, a town and a number next to them', async () => {
+    const text = await mask('Priya Sharma from Rohtak, pain in left leg at night, 9876543210');
+    expect(text).toContain('pain in left leg at night');
+    expect(text).not.toMatch(/Priya|Sharma|Rohtak|9876543210/i);
+  });
+});
+
 describe('chart parsers', () => {
   it('has 30 dictation fixtures', () => {
     expect(CHART_MASK_SENTENCES).toHaveLength(30);

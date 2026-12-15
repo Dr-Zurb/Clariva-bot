@@ -5,7 +5,6 @@ import {
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -13,29 +12,41 @@ import {
 import { createPortal } from "react-dom";
 import type { ComplaintMasterRow } from "@/types/complaint-master";
 import { searchComplaints } from "@/lib/api/complaint-master";
+import { useDropdownAnchor } from "@/components/cockpit/rx/subjective/use-dropdown-anchor";
+import { RX_FIELD_INPUT_CLASS } from "@/components/cockpit/rx/sections/field-styles";
+import { cn } from "@/lib/utils";
 
 export type ComplaintCommitPayload =
-  /** `rawText` is the doctor's original typed text, so detail typed alongside a
-   *  catalog match ("pain in stomach 5 days") can still be parsed into fields. */
+  /** A suggestion was picked. `rawText` is what was typed for it, so details
+   *  typed next to it ("severe knee pa 3 days") are not lost. */
   | { source: "master"; complaint: ComplaintMasterRow; rawText: string }
-  | { source: "freeText"; name: string };
+  /** Enter: the typed words. `oneCard` (Shift+Enter) keeps the line together. */
+  | { source: "freeText"; name: string; oneCard?: boolean };
 
 export interface ComplaintAutocompleteExtraOption {
   id: string;
   label: string;
   badge?: string;
+  /** Muted text after the label. */
+  detail?: string;
+  /** A saved template. It has no × because it is not a habit to clear. */
+  pickOnly?: boolean;
 }
 
 export interface ComplaintAutocompleteProps {
   value: string;
   onChange: (text: string) => void;
+  /** What to look up when it is not the whole line: "cou" in "fever, cou". */
+  searchText?: string;
   onSelect?: (complaint: ComplaintMasterRow) => void;
-  /** Rapid-capture: Enter commits highlighted match or free text; clears via onChange(""). */
+  /** Rapid capture: Enter adds the typed words and clears the box. */
   onCommit?: (payload: ComplaintCommitPayload) => void;
+  /** Without `onCommit`: the doctor pressed Enter or left the box. */
+  onFinish?: () => void;
   /** Habit / combo rows rendered above catalog names. */
   extraOptions?: readonly ComplaintAutocompleteExtraOption[];
   onSelectExtra?: (id: string) => void;
-  /** Clears a habit row without committing it. Enter still commits #1. */
+  /** Clears a habit row without committing it. */
   onClearExtra?: (id: string) => void;
   token: string;
   inputId: string;
@@ -54,23 +65,6 @@ const DEFAULT_LIMIT = 10;
 const DEFAULT_DEBOUNCE_MS = 100;
 const EMPTY_EXTRA_OPTIONS: ComplaintAutocompleteExtraOption[] = [];
 const CACHE_MAX = 64;
-/** Above sticky SOAP section headers (sticky-stack caps at ~40). */
-const LISTBOX_Z_INDEX = 50;
-
-interface DropdownAnchor {
-  top: number;
-  left: number;
-  width: number;
-}
-
-function measureDropdownAnchor(input: HTMLInputElement): DropdownAnchor {
-  const rect = input.getBoundingClientRect();
-  return {
-    top: rect.bottom + 2,
-    left: rect.left,
-    width: rect.width,
-  };
-}
 
 const searchCache = new Map<string, ComplaintMasterRow[]>();
 
@@ -111,11 +105,19 @@ async function fetchComplaintResults(
   return rows;
 }
 
+/**
+ * Complaint text box with suggestions.
+ *
+ * What the doctor types is what gets added. Nothing is highlighted until they
+ * press an arrow key, so Enter never swaps their words for a list name.
+ */
 export function ComplaintAutocomplete({
   value,
   onChange,
+  searchText,
   onSelect,
   onCommit,
+  onFinish,
   extraOptions = EMPTY_EXTRA_OPTIONS,
   onSelectExtra,
   onClearExtra,
@@ -132,15 +134,12 @@ export function ComplaintAutocomplete({
   const [open, setOpen] = useState(false);
   const [activeIdx, setActiveIdx] = useState(-1);
   const [loading, setLoading] = useState(false);
-  const [resolving, setResolving] = useState(false);
   const fetchIdRef = useRef(0);
-  const resolvingRef = useRef(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const listboxRef = useRef<HTMLUListElement>(null);
   const optionRefs = useRef<Array<HTMLLIElement | null>>([]);
   const inputRefInternal = useRef<HTMLInputElement | null>(null);
   const listboxId = `${useId()}-listbox`;
-  const [dropdownAnchor, setDropdownAnchor] = useState<DropdownAnchor | null>(null);
 
   // Keep the keyboard-highlighted option visible inside the scrollable listbox.
   useEffect(() => {
@@ -148,7 +147,7 @@ export function ComplaintAutocomplete({
     optionRefs.current[activeIdx]?.scrollIntoView({ block: "nearest" });
   }, [activeIdx]);
 
-  const query = value.trim();
+  const query = (searchText ?? value).trim();
   const shouldFetch = useMemo(() => query.length >= MIN_QUERY_LEN, [query]);
   const extraItems = extraOptions;
   const extraCount = extraItems.length;
@@ -156,33 +155,25 @@ export function ComplaintAutocomplete({
   const itemCount = extraCount + results.length;
 
   useEffect(() => {
+    const myId = ++fetchIdRef.current;
+    setLoading(false);
     if (!shouldFetch) {
       setResults([]);
       setOpen(false);
-      setActiveIdx(-1);
-      setLoading(false);
       return;
     }
 
-    const firstHighlight = extraCount > 0 ? 0 : -1;
     const cached = cacheGet(query);
-    if (cached) {
-      setResults(cached);
-      setActiveIdx(extraCount > 0 || cached.length > 0 ? 0 : -1);
-    } else {
-      // Drop stale hits from a shorter/prior query while the new fetch is pending.
-      setResults([]);
-      setActiveIdx(firstHighlight);
-    }
+    // Without a saved answer, drop the hits of the previous words meanwhile.
+    setResults(cached ?? []);
+    if (cached) return;
 
-    const myId = ++fetchIdRef.current;
     const timer = setTimeout(async () => {
       setLoading(true);
       try {
         const rows = await fetchComplaintResults(token, query, limit);
         if (myId !== fetchIdRef.current) return;
         setResults(rows);
-        setActiveIdx(extraCount > 0 || rows.length > 0 ? 0 : -1);
       } catch {
         if (myId !== fetchIdRef.current) return;
       } finally {
@@ -191,7 +182,12 @@ export function ComplaintAutocomplete({
     }, debounceMs);
 
     return () => clearTimeout(timer);
-  }, [query, shouldFetch, token, limit, debounceMs, extraCount]);
+  }, [query, shouldFetch, token, limit, debounceMs]);
+
+  // New words, new list: a highlight must never stay on a row that has changed.
+  useEffect(() => {
+    setActiveIdx(-1);
+  }, [query, extraCount]);
 
   useEffect(() => {
     if (shouldFetch && extraCount > 0) setOpen(true);
@@ -200,32 +196,9 @@ export function ComplaintAutocomplete({
   const showDropdown =
     open &&
     shouldFetch &&
-    (extraCount > 0 || results.length > 0 || loading || resolving);
+    (itemCount > 0 || loading);
 
-  const syncDropdownAnchor = useCallback(() => {
-    const input = inputRefInternal.current;
-    if (!input) return;
-    setDropdownAnchor(measureDropdownAnchor(input));
-  }, []);
-
-  useLayoutEffect(() => {
-    if (!showDropdown) {
-      setDropdownAnchor(null);
-      return;
-    }
-    syncDropdownAnchor();
-  }, [showDropdown, syncDropdownAnchor, value, results.length, loading, resolving]);
-
-  useEffect(() => {
-    if (!showDropdown) return;
-    const handleReposition = () => syncDropdownAnchor();
-    window.addEventListener("resize", handleReposition);
-    window.addEventListener("scroll", handleReposition, true);
-    return () => {
-      window.removeEventListener("resize", handleReposition);
-      window.removeEventListener("scroll", handleReposition, true);
-    };
-  }, [showDropdown, syncDropdownAnchor]);
+  const listStyle = useDropdownAnchor(inputRefInternal, showDropdown);
 
   useEffect(() => {
     if (!open) return;
@@ -248,8 +221,9 @@ export function ComplaintAutocomplete({
 
   const commitExtra = useCallback(
     (id: string) => {
-      onSelectExtra?.(id);
+      // Last, so the parent can leave text in the box.
       finishCommit();
+      onSelectExtra?.(id);
     },
     [onSelectExtra, finishCommit],
   );
@@ -257,7 +231,7 @@ export function ComplaintAutocomplete({
   const commitSelection = useCallback(
     (complaint: ComplaintMasterRow) => {
       if (onCommit) {
-        onCommit({ source: "master", complaint, rawText: value.trim() });
+        onCommit({ source: "master", complaint, rawText: query });
         finishCommit();
         return;
       }
@@ -267,144 +241,79 @@ export function ComplaintAutocomplete({
       setActiveIdx(-1);
       inputRefInternal.current?.focus();
     },
-    [onChange, onSelect, onCommit, finishCommit, value],
+    [onChange, onSelect, onCommit, finishCommit, query],
   );
 
-  const tryCommitOnEnter = useCallback(
-    async (shiftKey: boolean): Promise<boolean> => {
-      if (!onCommit || resolvingRef.current) return false;
-      const trimmed = value.trim();
-      if (!trimmed) return false;
+  const commitTyped = (oneCard: boolean) => {
+    const typed = value.trim();
+    if (!typed || !onCommit) return;
+    onCommit({ source: "freeText", name: typed, ...(oneCard ? { oneCard } : {}) });
+    finishCommit();
+  };
 
-      // Shift+Enter: always keep the typed text as a custom complaint.
-      if (shiftKey) {
-        onCommit({ source: "freeText", name: trimmed });
-        finishCommit();
-        return true;
-      }
+  const pickOption = (idx: number) => {
+    const extra = extraItems[idx];
+    if (extra) commitExtra(extra.id);
+    else commitSelection(results[idx - extraCount]!);
+  };
 
-      if (extraCount > 0 && onSelectExtra) {
-        const extraIdx = activeIdx < 0 ? 0 : activeIdx;
-        if (extraIdx < extraCount) {
-          commitExtra(extraItems[extraIdx]!.id);
-          return true;
-        }
-      }
-
-      const catalogIdx = extraCount > 0 ? activeIdx - extraCount : activeIdx;
-      if (catalogIdx >= 0 && catalogIdx < results.length) {
-        onCommit({ source: "master", complaint: results[catalogIdx]!, rawText: trimmed });
-        finishCommit();
-        return true;
-      }
-
-      // Fast-typist path: resolve against the master before falling back to custom text.
-      if (trimmed.length >= MIN_QUERY_LEN) {
-        resolvingRef.current = true;
-        setResolving(true);
-        try {
-          const rows = await fetchComplaintResults(token, trimmed, limit);
-          if (rows.length > 0) {
-            onCommit({ source: "master", complaint: rows[0]!, rawText: trimmed });
-            finishCommit();
-            return true;
-          }
-        } finally {
-          resolvingRef.current = false;
-          setResolving(false);
-        }
-      }
-
-      onCommit({ source: "freeText", name: trimmed });
-      finishCommit();
-      return true;
-    },
-    [
-      onCommit,
-      value,
-      activeIdx,
-      results,
-      token,
-      limit,
-      finishCommit,
-      extraCount,
-      extraItems,
-      onSelectExtra,
-      commitExtra,
-    ],
-  );
+  const closeList = () => {
+    setOpen(false);
+    setActiveIdx(-1);
+  };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter" && onCommit) {
-      e.preventDefault();
-      void tryCommitOnEnter(e.shiftKey);
-      return;
-    }
+    // A Hindi keyboard uses Enter to accept a word; that Enter is not ours.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
 
-    if (!open && e.key === "ArrowDown" && itemCount > 0) {
-      setOpen(true);
-      setActiveIdx(0);
-      e.preventDefault();
-      return;
-    }
-    if (!open) return;
     switch (e.key) {
-      case "ArrowDown":
-        setActiveIdx((i) => Math.min(i + 1, Math.max(itemCount - 1, 0)));
+      case "Enter":
         e.preventDefault();
+        if (showDropdown && activeIdx >= 0 && !e.shiftKey) {
+          pickOption(activeIdx);
+        } else if (onCommit) {
+          commitTyped(e.shiftKey);
+        } else {
+          closeList();
+          onFinish?.();
+        }
+        break;
+      case "ArrowDown":
+        if (itemCount === 0) break;
+        e.preventDefault();
+        setActiveIdx(showDropdown ? Math.min(activeIdx + 1, itemCount - 1) : 0);
+        setOpen(true);
         break;
       case "ArrowUp":
-        setActiveIdx((i) => Math.max(i - 1, 0));
+        if (!showDropdown) break;
         e.preventDefault();
-        break;
-      case "Enter":
-        if (extraCount > 0 && activeIdx >= 0 && activeIdx < extraCount) {
-          commitExtra(extraItems[activeIdx]!.id);
-          e.preventDefault();
-          break;
-        }
-        {
-          const catalogIdx = extraCount > 0 ? activeIdx - extraCount : activeIdx;
-          if (catalogIdx >= 0 && catalogIdx < results.length) {
-            commitSelection(results[catalogIdx]!);
-            e.preventDefault();
-          }
-        }
+        // Above the first row: back to the typed words.
+        setActiveIdx(Math.max(activeIdx - 1, -1));
         break;
       case "Escape":
-        setOpen(false);
-        setActiveIdx(-1);
+        if (!showDropdown) break;
         e.preventDefault();
+        closeList();
         break;
       case "Tab":
-        setOpen(false);
+        closeList();
         break;
     }
   };
 
-  const listbox = showDropdown && dropdownAnchor ? (
+  const listbox = listStyle ? (
     <ul
       ref={listboxRef}
       id={listboxId}
       role="listbox"
-      style={{
-        position: "fixed",
-        top: dropdownAnchor.top,
-        left: dropdownAnchor.left,
-        width: dropdownAnchor.width,
-        zIndex: LISTBOX_Z_INDEX,
-      }}
+      style={listStyle}
       className="max-h-52 overflow-auto rounded-lg border border-border/80 bg-card py-1 shadow-md"
       data-testid={extraCount > 0 ? "complaint-combo-list" : undefined}
     >
-      {resolving ? (
-        <li className="px-2.5 py-1.5 text-xs text-muted-foreground">Matching…</li>
-      ) : null}
-      {!resolving && loading && itemCount === 0 ? (
+      {loading && itemCount === 0 ? (
         <li className="px-2.5 py-1.5 text-xs text-muted-foreground">Searching…</li>
       ) : null}
-      {!resolving &&
-        extraItems.map((extra, idx) => {
+      {extraItems.map((extra, idx) => {
           const active = idx === activeIdx;
           return (
             <li
@@ -415,8 +324,9 @@ export function ComplaintAutocomplete({
               }}
               role="option"
               aria-selected={active}
-              data-testid="complaint-combo-option"
-              onMouseEnter={() => setActiveIdx(idx)}
+              data-testid={
+                extra.pickOnly ? "complaint-template-option" : "complaint-combo-option"
+              }
               onMouseDown={(e) => {
                 e.preventDefault();
                 commitExtra(extra.id);
@@ -427,16 +337,25 @@ export function ComplaintAutocomplete({
                   : "border-l-transparent text-foreground/90 hover:bg-muted/50"
               }`}
             >
-              <span className="min-w-0 flex-1 truncate leading-tight">{extra.label}</span>
+              <span className="min-w-0 flex-1 truncate leading-tight">
+                {extra.label}
+                {extra.detail ? (
+                  <span className="text-muted-foreground"> · {extra.detail}</span>
+                ) : null}
+              </span>
               {extra.badge ? (
                 <span
-                  data-testid="complaint-combo-most-frequent"
+                  data-testid={
+                    extra.pickOnly
+                      ? "complaint-template-badge"
+                      : "complaint-combo-most-frequent"
+                  }
                   className="shrink-0 rounded-full border border-border px-1.5 py-0 text-[10px] text-muted-foreground"
                 >
                   {extra.badge}
                 </span>
               ) : null}
-              {onClearExtra ? (
+              {onClearExtra && !extra.pickOnly ? (
                 <button
                   type="button"
                   aria-label="Clear this suggestion"
@@ -454,11 +373,10 @@ export function ComplaintAutocomplete({
             </li>
           );
         })}
-      {!resolving && extraCount > 0 && results.length > 0 ? (
+      {extraCount > 0 && results.length > 0 ? (
         <li role="presentation" className="my-0.5 border-t border-border/60" />
       ) : null}
-      {!resolving &&
-        results.map((complaint, catalogIdx) => {
+      {results.map((complaint, catalogIdx) => {
           const idx = extraCount + catalogIdx;
           const active = idx === activeIdx;
           const categoryLabel = formatCategoryLabel(complaint.category);
@@ -471,7 +389,6 @@ export function ComplaintAutocomplete({
               }}
               role="option"
               aria-selected={active}
-              onMouseEnter={() => setActiveIdx(idx)}
               onMouseDown={(e) => {
                 e.preventDefault();
                 commitSelection(complaint);
@@ -495,17 +412,14 @@ export function ComplaintAutocomplete({
             </li>
           );
         })}
-      {!resolving && extraCount === 0 && results.length === 0 && !loading ? (
-        <li className="px-2.5 py-1.5 text-xs leading-snug text-muted-foreground">
-          No matches — press Enter to add as custom text.
-        </li>
-      ) : null}
-      {(results.length > 0 || extraCount > 0) && onCommit && !resolving ? (
+      {itemCount > 0 && onCommit ? (
         <li
           className="border-t border-border/60 px-2.5 py-1 text-[11px] text-muted-foreground"
           aria-hidden
         >
-          ↑↓ navigate · Enter to select · Shift+Enter for custom text
+          {activeIdx >= 0
+            ? "Enter adds this one · Shift+Enter adds what you typed"
+            : "Enter adds what you typed · ↑↓ to pick from the list"}
         </li>
       ) : null}
     </ul>
@@ -525,7 +439,6 @@ export function ComplaintAutocomplete({
         aria-autocomplete="list"
         aria-expanded={showDropdown}
         aria-controls={listboxId}
-        aria-busy={resolving}
         aria-activedescendant={
           showDropdown && activeIdx >= 0 ? `${listboxId}-option-${activeIdx}` : undefined
         }
@@ -539,17 +452,19 @@ export function ComplaintAutocomplete({
           if (shouldFetch) setOpen(true);
         }}
         onClick={() => {
-          if (!disabled && !resolving && shouldFetch) setOpen(true);
+          if (!disabled && shouldFetch) setOpen(true);
         }}
         onKeyDown={handleKeyDown}
+        onBlur={onFinish}
         placeholder={placeholder}
-        className={`min-h-9 w-full rounded-md border bg-background px-2.5 py-1.5 text-sm transition-[border-radius,box-shadow] focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50 ${
-          showDropdown
-            ? "border-primary/30 rounded-b-none border-b-transparent shadow-sm"
-            : "border-input"
-        }`}
+        className={cn(
+          RX_FIELD_INPUT_CLASS,
+          "mt-0 transition-[border-radius,box-shadow]",
+          showDropdown &&
+            "rounded-b-none border-primary/30 border-b-transparent shadow-sm",
+        )}
         maxLength={200}
-        disabled={disabled || resolving}
+        disabled={disabled}
       />
       {typeof document !== "undefined" && listbox
         ? createPortal(listbox, document.body)

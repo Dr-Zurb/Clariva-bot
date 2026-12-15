@@ -168,7 +168,7 @@ function layoutFor(
         iconClass: "text-warning",
         ariaLabel: "Patient did not attend",
         title: "Patient did not attend",
-        subtitle: "Reschedule from the header menu.",
+        subtitle: "Use Book again at the top to give them a new visit.",
       };
     case "completed-no-session":
       return {

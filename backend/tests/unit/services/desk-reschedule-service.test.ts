@@ -64,9 +64,9 @@ const ACTOR_ID = '00000000-0000-0000-0000-0000000000cc';
 const APT_ID = '00000000-0000-0000-0000-0000000000ff';
 const PATIENT_ID = '00000000-0000-0000-0000-0000000000ee';
 
-const SAME_DAY = '2026-09-01T04:30:00.000Z';
-const SAME_DAY_LATER = '2026-09-01T05:30:00.000Z';
-const NEXT_DAY = '2026-09-02T04:30:00.000Z';
+const SAME_DAY = '2099-09-01T04:30:00.000Z';
+const SAME_DAY_LATER = '2099-09-01T05:30:00.000Z';
+const NEXT_DAY = '2099-09-02T04:30:00.000Z';
 
 const WAITING = {
   id: APT_ID,
@@ -195,6 +195,38 @@ describe('rescheduleAppointmentForDesk', () => {
     expect(result.appointment.opd_token_number).toBe(9);
   });
 
+  it('leaves the old queue when the visit moves to a clock-time day', async () => {
+    (resolveSessionDayMode as jest.Mock).mockResolvedValue({
+      mode: 'slot',
+      source: 'settings',
+    } as never);
+    mockAdmin({
+      row: WAITING,
+      updated: { ...WAITING, appointment_date: NEXT_DAY, opd_queue_entry: null },
+    });
+
+    const result = await rescheduleAppointmentForDesk(APT_ID, DOCTOR_ID, ACTOR_ID, NEXT_DAY, 'cid');
+    expect(deleteQueueEntryByAppointmentId).toHaveBeenCalledWith(APT_ID, 'cid');
+    expect(createQueueEntryAfterBooking).not.toHaveBeenCalled();
+    expect(result.appointment.opd_token_number).toBeNull();
+  });
+
+  it('leaves the old queue alone when the new time is refused', async () => {
+    (resolveSessionDayMode as jest.Mock).mockResolvedValue({
+      mode: 'slot',
+      source: 'settings',
+    } as never);
+    mockAdmin({
+      row: { ...WAITING, booking_origin: 'booked' },
+      conflictIds: ['other'],
+    });
+
+    await expect(
+      rescheduleAppointmentForDesk(APT_ID, DOCTOR_ID, ACTOR_ID, NEXT_DAY, 'cid')
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(deleteQueueEntryByAppointmentId).not.toHaveBeenCalled();
+  });
+
   it('returns 409 when the clock slot is taken', async () => {
     (resolveSessionDayMode as jest.Mock).mockResolvedValue({
       mode: 'slot',
@@ -227,7 +259,7 @@ describe('rescheduleAppointmentForDesk', () => {
 
   it('refuses checked-in visits', async () => {
     mockAdmin({
-      row: { ...WAITING, patient_checked_in_at: '2026-09-01T03:00:00.000Z' },
+      row: { ...WAITING, patient_checked_in_at: '2099-09-01T03:00:00.000Z' },
     });
     await expect(
       rescheduleAppointmentForDesk(APT_ID, DOCTOR_ID, ACTOR_ID, SAME_DAY_LATER, 'cid')

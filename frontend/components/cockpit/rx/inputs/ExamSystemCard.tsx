@@ -1,16 +1,20 @@
 "use client";
 
+import { useState } from "react";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { ExamAbdSystemBody } from "@/components/cockpit/rx/inputs/ExamAbdSystemBody";
 import { ExamCnsSystemBody } from "@/components/cockpit/rx/inputs/ExamCnsSystemBody";
 import { ExamCvsSystemBody } from "@/components/cockpit/rx/inputs/ExamCvsSystemBody";
+import { ExamExtraSystemBody } from "@/components/cockpit/rx/inputs/ExamExtraSystemBody";
 import { ExamGeneralSystemBody } from "@/components/cockpit/rx/inputs/ExamGeneralSystemBody";
 import { ExamRespSystemBody } from "@/components/cockpit/rx/inputs/ExamRespSystemBody";
 import { ObjectiveSectionTemplateButton } from "@/components/cockpit/rx/objective/ObjectiveSectionTemplateButton";
 import { examSystemIdToTemplateScope } from "@/lib/cockpit/apply-objective-template";
 import { isExamAdditionalNotesSystemId, type ExamSystemDefinition } from "@/lib/cockpit/exam-schema";
+import { resolveExtraExamCard } from "@/lib/cockpit/extra-exam-cards";
 import type { ExamFindingEntry, ExamSystemFinding } from "@/types/prescription";
 import { useRxForm } from "@/components/cockpit/rx/RxFormContext";
+import { EXAM_NOTES_MAX_LENGTH } from "@/lib/cockpit/apply-exam-text";
 import {
   chipLabelToFindingId,
   examSystemPreviewText,
@@ -66,12 +70,57 @@ function resolveExamSystemStatusDotClass(status: ExamSystemCardStatus): string {
   return cn("h-2 w-2 shrink-0 rounded-full", EXAM_STATUS_DOT_CLASS[status]);
 }
 
+/** The doctor's own words for a normal system ("chest clear"), still editable. */
+function ExamNormalWords({
+  systemId,
+  words,
+  disabled,
+}: {
+  systemId: string;
+  words: string;
+  disabled: boolean;
+}) {
+  const { dispatch } = useRxForm();
+  const [editing, setEditing] = useState(false);
+  // Stays while it is being edited, so it can be emptied and typed again.
+  if (!words.trim() && !editing) return null;
+  return (
+    <div className="mb-2.5">
+      <label htmlFor={`exam-words-${systemId}`} className={RX_EXAM_SUBSECTION_HEADING_CLASS}>
+        As typed
+      </label>
+      <input
+        id={`exam-words-${systemId}`}
+        type="text"
+        value={words}
+        onFocus={() => setEditing(true)}
+        onBlur={() => setEditing(false)}
+        onChange={(event) =>
+          dispatch({
+            type: "SET_EXAM_SYSTEM",
+            systemId,
+            status: "normal",
+            findings: [],
+            notes: event.target.value,
+          })
+        }
+        disabled={disabled}
+        className={RX_FIELD_INPUT_CLASS}
+        maxLength={EXAM_NOTES_MAX_LENGTH}
+        data-testid={`exam-words-${systemId}`}
+      />
+    </div>
+  );
+}
+
 export interface ExamSystemCardProps {
   definition: ExamSystemDefinition;
   finding?: ExamSystemFinding;
   disabled?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Added for this visit, so it is not on the doctor's page next time. */
+  isForVisitOnly?: boolean;
 }
 
 export function ExamSystemCard({
@@ -80,6 +129,7 @@ export function ExamSystemCard({
   disabled = false,
   open,
   onOpenChange,
+  isForVisitOnly = false,
 }: ExamSystemCardProps) {
   const { dispatch } = useRxForm();
   const status = resolveExamCardStatus(finding);
@@ -144,13 +194,12 @@ export function ExamSystemCard({
 
   function setNotes(notes: string) {
     if (disabled) return;
-    commitEntries(entries, notes.trim() || null);
+    commitEntries(entries, notes);
   }
 
   function setAdditionalNotesOnly(notes: string) {
     if (disabled) return;
-    const trimmed = notes.trim();
-    if (!trimmed) {
+    if (!notes.trim()) {
       dispatch({ type: "CLEAR_EXAM_SYSTEM", systemId });
       return;
     }
@@ -159,12 +208,13 @@ export function ExamSystemCard({
       systemId,
       status: "abnormal",
       findings: [],
-      notes: trimmed,
+      notes,
     });
   }
 
   const templateScope = examSystemIdToTemplateScope(systemId);
   const isAdditionalNotes = isExamAdditionalNotesSystemId(systemId);
+  const extraCard = resolveExtraExamCard(systemId);
 
   return (
     <article
@@ -177,8 +227,9 @@ export function ExamSystemCard({
         ref={headerRef}
         style={headerStyle}
         className={cn(
-          "flex flex-wrap items-center gap-2 rounded-t-md bg-card px-3 py-2",
-          open && "py-2.5",
+          // As tall as a row with template buttons, so that every card matches.
+          "flex min-h-11 flex-wrap items-center gap-2 rounded-t-md bg-card px-3 py-2",
+          open && "min-h-12 py-2.5",
           pinned && pinnedShadowClass,
         )}
       >
@@ -201,6 +252,8 @@ export function ExamSystemCard({
             >
               {previewText}
             </span>
+          ) : isForVisitOnly && !previewText ? (
+            <span className="truncate text-xs text-muted-foreground">This visit only</span>
           ) : null}
         </button>
 
@@ -245,6 +298,13 @@ export function ExamSystemCard({
               subsections read as recessed wells (L2) and their finding cards as
               raised rows (L3), keying the nesting spine via the shared helper. */}
           <CollapsibleDepthProvider depth={0}>
+          {status === "normal" ? (
+            <ExamNormalWords
+              systemId={systemId}
+              words={finding?.notes ?? ""}
+              disabled={disabled}
+            />
+          ) : null}
           {isAdditionalNotes ? (
             <div className="space-y-3" data-testid="exam-additional-notes-body">
               <label
@@ -261,7 +321,7 @@ export function ExamSystemCard({
                 rows={4}
                 className={cn(RX_FIELD_INPUT_CLASS, "min-h-[5.5rem] resize-y")}
                 placeholder="Exam notes that don't fit a system above…"
-                maxLength={2000}
+                maxLength={EXAM_NOTES_MAX_LENGTH}
                 data-testid={`exam-notes-${systemId}`}
               />
               <div className="flex justify-center pt-0.5">
@@ -278,6 +338,13 @@ export function ExamSystemCard({
                 </button>
               </div>
             </div>
+          ) : extraCard ? (
+            <ExamExtraSystemBody
+              card={extraCard}
+              finding={finding}
+              disabled={disabled}
+              onDone={() => onOpenChange(false)}
+            />
           ) : systemId === "general" ? (
             <ExamGeneralSystemBody
               finding={finding}
@@ -313,7 +380,7 @@ export function ExamSystemCard({
               <ExamSystemStatusToolbar
                 systemId={systemId}
                 status={status}
-                normalLine={definition.normalLine}
+                normalLine={finding?.notes?.trim() ? null : definition.normalLine}
                 disabled={disabled}
                 onMarkNormal={markNormal}
                 onClear={clearSection}
@@ -368,7 +435,7 @@ export function ExamSystemCard({
                   disabled={disabled}
                   className={cn(RX_FIELD_INPUT_CLASS, "mt-2")}
                   placeholder="Additional detail (optional)"
-                  maxLength={1000}
+                  maxLength={EXAM_NOTES_MAX_LENGTH}
                   data-testid={`exam-notes-${systemId}`}
                 />
               </div>

@@ -7,7 +7,8 @@
 
 import { LIORA_PAGES } from '../pages';
 
-export const GUIDE_SLICE_LIMIT = 6000;
+/** Must hold the whole guide: past it, the list of all pages loses its end. */
+export const GUIDE_SLICE_LIMIT = 9000;
 
 export interface GuideSetting {
   label: string;
@@ -35,9 +36,19 @@ const GLOSSARY = [
   'The public page is where patients book.',
   'The booking link opens that page.',
   'Social cards sit in Ideas, Chosen, Making, and Ready.',
-  'A visit is written in one of two ways, picked with the Rx pad | SOAP switch at the start of the visit\'s top row and saved to the account. Both hold the same fields and print the same prescription. The Layouts menu on the same row only arranges the panels.',
+  'To cancel a visit, open it, then More options (the three dots), then Cancel appointment. It asks first and cannot be undone. The patient is not told and no money is returned. It is offered only before the patient has arrived.',
+  'To move a visit to another day or time, open it, then More options (the three dots), then Reschedule. Pick a date and a free time, then confirm. It is offered only before the patient has arrived. A cancelled or no-show visit cannot be moved; its Book again button makes a new visit for the same patient. The patient is not told either way.',
+  'Opening an in-clinic visit for today marks the patient as arrived, so to move or cancel it without that, use Reschedule, or Cancel appointment (Cancel slot on a slot day), in the three-dot menu of its row in the OPD list. On a queue day phones and small tablets have no row menu; the front desk can do it there.',
+  'A visit is written in one of two ways, picked with the Rx pad | SOAP switch on the visit\'s top row, just after the panel buttons, and saved to the account. Both hold the same fields and print the same prescription. The Layouts menu on the same row only arranges the panels.',
   'Rx pad is one page, written top to bottom, with the sections in order: Vitals, Patient background, Allergies, Chief complaints, Examination, Reports, Diagnoses, Investigations / orders, Medications, Advice & education, Follow-up. Manage sections shows, hides, moves, and resets them.',
   'SOAP splits the same fields into tabs: complaints under Subjective, vitals and examination under Objective, the diagnosis under Assessment, medicines under Plan.',
+  'A chief complaint keeps the words the doctor typed, in English or Hindi. The days go to Duration and print beside it. More details follows the meaning; Details for, on the card, changes it.',
+  'Sexual history, inside Social history, is private: it stays in the visit and never prints on the prescription. The rest of Social history prints.',
+  'In Examination, one box takes it all in the doctor\'s own words, like "pallor+, chest clear, rest normal". Enter puts each finding on its card, and Undo takes it back. The rest goes to Additional notes.',
+  'The Exam cards icon shows, hides and moves the cards for every visit; This visit adds one for one patient. The speciality sets the starting cards. A filled card always shows. "Rest normal" marks only the cards kept there. Each joint has a row for each side. Thyroid swelling is on General.',
+  'In Reports, click an uploaded scan to see it in a popup over the visit. The popup can zoom, fit, rotate, go to a page, find a word in a PDF, download, print, and fill the window. A locked PDF asks for its password there. Arrows move between files, and Open original opens the file in a new tab.',
+  'Saved templates show up in the search boxes of a visit: type two letters of the template\'s name, then click it. Enter alone always adds the typed words, except in Investigations / orders, where it can take a template. A template only adds. What is already written stays as it is, a complaint comes without its duration and severity, a test without its value and date, and a surgery without how long ago it was. A whole-visit or Objective template leaves vitals out; the Vitals section has its own. The line under the box says what was added, with Undo. The Templates button at the top of a section adds the same way. A whole-tab or whole-visit template has one Undo beside its button, which takes all of it off. Undo goes once the doctor changes what was added. Allergies has no template search.',
+  'In Investigations / orders, the search box offers the tests the doctor orders most, from finished visits, and their saved templates. The × clears a suggested test. A template goes on the list as one package under its name, with its tests showing. Untick a test to take it off, or use the × to take off the whole package. A panel inside it, such as CBC, opens with its arrow to pick its tests. Changing it for one patient does not change the template. Save as template, at the top of the section, keeps the current list as a set.',
 ].join(' ');
 
 const extras: Record<
@@ -104,6 +115,7 @@ const extras: Record<
       { label: 'Practice info', changes: 'Practice name, timezone, specialty, qualifications, and address.' },
       { label: 'Pricing', changes: 'One fee, or a fee per service.' },
       { label: 'Letterhead & branding', changes: 'Clinic logo and prescription layout.' },
+      { label: 'My handouts', changes: 'Guides for patients, opened from a QR code on the prescription.' },
       { label: 'Booking rules', changes: 'Slot length, how far ahead patients can book, cancellation, and buffers.' },
       { label: 'OPD mode', changes: 'Fixed slots or a token queue.' },
       { label: 'Patient flow', changes: 'What happens after Done: countdown, instant, or manual, plus auto no-show.' },
@@ -131,6 +143,17 @@ const extras: Record<
       { label: 'Logo', changes: 'The clinic logo on the prescription.' },
       { label: 'Paper', changes: 'The paper size of the prescription.' },
       { label: 'Layout', changes: 'How the prescription is arranged.' },
+    ],
+    offered: true,
+  },
+  '/dashboard/settings/practice-setup/handouts': {
+    about: 'My handouts is the doctor\'s library of patient guides. It holds PDFs, photos, videos, and links, in folders. Double-click a file to see it. A guide is given at a visit from the Handouts button next to Layouts, or from Advice, Add handout. The prescription then prints a QR code that opens the guides. Tick a guide in the print window to print it too.',
+    reach: 'Settings, Practice setup, My handouts.',
+    settings: [
+      { label: 'New', changes: 'Makes a folder, uploads files or a whole folder from the computer, or adds a link.' },
+      { label: 'Replace', changes: 'Puts in a newer file. Patients who already have the guide see the new file.' },
+      { label: 'Rename and Move', changes: 'The name, and the folder it is in. A file can also be dragged onto a folder.' },
+      { label: 'Trash', changes: 'Stops offering the guide at visits. It can be put back, and it can also be hidden from patients who already have it.' },
     ],
     offered: true,
   },

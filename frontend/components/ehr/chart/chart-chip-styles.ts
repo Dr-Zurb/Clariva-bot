@@ -79,6 +79,6 @@ export const CHART_DURATION_VALUE_INPUT_CLASS = cn(
 );
 
 export const CHART_COMBOBOX_INPUT_CLASS = cn(
-  CHART_COMPACT_INPUT_CLASS,
+  RX_FIELD_INPUT_CLASS,
   "w-full min-w-0 transition-[border-radius,box-shadow]",
 );

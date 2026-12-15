@@ -8,7 +8,7 @@
 import * as React from 'react';
 import { View, Image } from '@react-pdf/renderer';
 import { letterheadImageFitCss, letterheadTypePt, logoSizePx } from '../../types/letterhead';
-import { letterheadHeading } from './letterhead-heading';
+import { letterheadDoctorLine, letterheadHeading } from './letterhead-heading';
 import { mmToPt, resolvePdfAccent, styles } from './styles';
 import { Text } from './Text';
 import type { PrescriptionPdfHeaderData, PrescriptionPdfLayout } from './types';
@@ -39,8 +39,12 @@ function IdentityBlock({
 }): React.ReactElement {
   const { qualifications, specialty, registrationNumber, clinicAddress } = data;
   const title = letterheadHeading(data.doctorName, data.clinicName);
+  const doctorLine = letterheadDoctorLine(data.doctorName, data.clinicName);
   const textAlign = align === 'center' ? 'center' : align === 'right' ? 'right' : 'left';
   const titleSize = letterheadTypePt('headerTitle', textSize);
+  // The page sets its line height for body text; a bigger line needs its own,
+  // or its letters touch the line below.
+  const { lineHeight } = styles.page;
   const metaSize = letterheadTypePt('headerMeta', textSize);
   return (
     <View
@@ -49,9 +53,24 @@ function IdentityBlock({
         alignItems: align === 'center' ? 'center' : align === 'right' ? 'flex-end' : 'flex-start',
       }}
     >
-      <Text style={{ ...styles.doctorName, fontSize: titleSize, textAlign, color: chrome }}>
+      <Text
+        style={{ ...styles.doctorName, fontSize: titleSize, lineHeight, textAlign, color: chrome }}
+      >
         {title}
       </Text>
+      {doctorLine ? (
+        <Text
+          style={{
+            ...styles.doctorName,
+            fontSize: letterheadTypePt('headerDoctor', textSize),
+            lineHeight,
+            textAlign,
+            color: chrome,
+          }}
+        >
+          {doctorLine}
+        </Text>
+      ) : null}
       {qualifications ? (
         <Text style={{ ...styles.doctorMeta, fontSize: metaSize, textAlign, color: chrome }}>
           {qualifications}

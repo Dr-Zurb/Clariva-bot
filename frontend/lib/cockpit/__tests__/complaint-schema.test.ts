@@ -14,7 +14,6 @@ import {
   HEADACHE_CHARACTER_CHIPS,
   HEADACHE_LOCATION_CHIPS,
   HEADACHE_SIDE_CHIPS,
-  inferComplaintCategoryFromName,
   isChestPainSchema,
   isFeverComplaintTimingField,
   isHeadacheSchema,
@@ -42,15 +41,15 @@ const labels = (name: string, category?: string) =>
 
 describe("complaint-schema resolver", () => {
   it("infers pain from headache-like names", () => {
-    expect(inferComplaintCategoryFromName("Headache")).toBe("pain");
-    expect(inferComplaintCategoryFromName("leg pain")).toBe("pain");
+    expect(resolveComplaintCategory({ complaintName: "Headache" })).toBe("pain");
+    expect(resolveComplaintCategory({ complaintName: "leg pain" })).toBe("pain");
     expect(resolveComplaintCategory({ complaintName: "Migraine" })).toBe("pain");
   });
 
   it("infers fever and cough categories", () => {
-    expect(inferComplaintCategoryFromName("Fever")).toBe("fever");
-    expect(inferComplaintCategoryFromName("high temperature")).toBe("fever");
-    expect(inferComplaintCategoryFromName("Dry cough")).toBe("cough");
+    expect(resolveComplaintCategory({ complaintName: "Fever" })).toBe("fever");
+    expect(resolveComplaintCategory({ complaintName: "high temperature" })).toBe("fever");
+    expect(resolveComplaintCategory({ complaintName: "Dry cough" })).toBe("cough");
   });
 
   it("defaults unknown complaints to a neutral (de-pained) schema", () => {
@@ -69,27 +68,26 @@ describe("complaint-schema resolver", () => {
   });
 
   it("routes the new clinical categories from free text", () => {
-    expect(inferComplaintCategoryFromName("Blurred vision")).toBe("eye");
-    expect(inferComplaintCategoryFromName("Hearing loss")).toBe("ear");
-    expect(inferComplaintCategoryFromName("Heart racing")).toBe("cardiac");
-    expect(inferComplaintCategoryFromName("Dizziness")).toBe("dizziness");
-    expect(inferComplaintCategoryFromName("Fainting")).toBe("dizziness");
-    expect(inferComplaintCategoryFromName("Irregular periods")).toBe("gynae");
-    expect(inferComplaintCategoryFromName("Anxiety")).toBe("mental");
-    expect(inferComplaintCategoryFromName("Difficulty sleeping")).toBe("mental");
-    expect(inferComplaintCategoryFromName("Dog bite")).toBe("trauma");
-    expect(inferComplaintCategoryFromName("Fall injury")).toBe("trauma");
+    expect(resolveComplaintCategory({ complaintName: "Blurred vision" })).toBe("eye");
+    expect(resolveComplaintCategory({ complaintName: "Hearing loss" })).toBe("ear");
+    expect(resolveComplaintCategory({ complaintName: "Heart racing" })).toBe("cardiac");
+    expect(resolveComplaintCategory({ complaintName: "Dizziness" })).toBe("dizziness");
+    expect(resolveComplaintCategory({ complaintName: "Fainting" })).toBe("dizziness");
+    expect(resolveComplaintCategory({ complaintName: "Irregular periods" })).toBe("gynae");
+    expect(resolveComplaintCategory({ complaintName: "Anxiety" })).toBe("mental");
+    expect(resolveComplaintCategory({ complaintName: "Difficulty sleeping" })).toBe("mental");
+    expect(resolveComplaintCategory({ complaintName: "Dog bite" })).toBe("trauma");
+    expect(resolveComplaintCategory({ complaintName: "Fall injury" })).toBe("trauma");
   });
 
   it("keeps tricky names out of false-positive categories", () => {
     // "burn"/"bite" must not shadow GIT / urinary; "ear" must not catch "heart".
-    expect(inferComplaintCategoryFromName("Heartburn")).toBe("git");
-    expect(inferComplaintCategoryFromName("Burning urination")).toBe("urinary");
+    expect(resolveComplaintCategory({ complaintName: "Heartburn" })).toBe("git");
+    expect(resolveComplaintCategory({ complaintName: "Burning urination" })).toBe("urinary");
     // "periods" (plural) is gynae; singular "Period pain" stays pain.
-    expect(inferComplaintCategoryFromName("Period pain")).toBe("pain");
-    // "Hair fall" must not route to trauma via "fall" (no keyword → null → default).
-    expect(inferComplaintCategoryFromName("Hair fall")).toBeNull();
-    expect(resolveComplaintCategory({ complaintName: "Hair fall" })).toBe("default");
+    expect(resolveComplaintCategory({ complaintName: "Period pain" })).toBe("pain");
+    // "Hair fall" must not route to trauma via "fall": the list files it under skin.
+    expect(resolveComplaintCategory({ complaintName: "Hair fall" })).toBe("derm");
   });
 
   it("returns headache-specific side and head-region fields (not generic pain)", () => {
@@ -370,11 +368,11 @@ describe("complaint-schema resolver", () => {
   });
 
   it("routes GIT / urinary / respiratory / ENT / derm complaints", () => {
-    expect(inferComplaintCategoryFromName("Loose stools")).toBe("git");
-    expect(inferComplaintCategoryFromName("Burning urination")).toBe("urinary");
-    expect(inferComplaintCategoryFromName("Shortness of breath")).toBe("respiratory");
-    expect(inferComplaintCategoryFromName("Blocked nose")).toBe("ent");
-    expect(inferComplaintCategoryFromName("Itching")).toBe("derm");
+    expect(resolveComplaintCategory({ complaintName: "Loose stools" })).toBe("git");
+    expect(resolveComplaintCategory({ complaintName: "Burning urination" })).toBe("urinary");
+    expect(resolveComplaintCategory({ complaintName: "Shortness of breath" })).toBe("respiratory");
+    expect(resolveComplaintCategory({ complaintName: "Blocked nose" })).toBe("ent");
+    expect(resolveComplaintCategory({ complaintName: "Itching" })).toBe("derm");
 
     expect(
       resolveComplaintAttributeFields({ complaintName: "Loose stools" }).some(
@@ -390,14 +388,69 @@ describe("complaint-schema resolver", () => {
     expect(labels("Cough", "fever")).toContain("Temperature");
   });
 
-  it("lets a bespoke name override beat even an explicit category", () => {
+  it("lets a bespoke name override beat the category's own form", () => {
     // "Dog bite" is category=trauma in the catalog, but the bite schema wins
     // (no generic 'Mechanism' chips that contradict the name).
     const bite = labels("Dog bite", "trauma");
     expect(bite).toContain("Local reaction");
     expect(bite).not.toContain("Mechanism");
-    // Headache override wins over a (contrived) explicit fever category.
-    expect(labels("Headache", "fever")).toContain("Side");
+  });
+
+  it("gives the plain form of a type the doctor picked by hand", () => {
+    // The title says headache, the saved type says fever: the doctor changed it.
+    expect(labels("Headache", "fever")).toContain("Temperature");
+    expect(labels("Headache", "fever")).not.toContain("Side");
+    expect(labels("Dog bite", "derm")).toContain("Appearance");
+  });
+
+  it("opens the same form however the complaint is typed", () => {
+    expect(labels("Pain in leg")).toEqual(labels("Leg pain"));
+    expect(labels("Pair me dard")).toEqual(labels("Leg pain"));
+    expect(labels("सिर दर्द")).toEqual(labels("Headache"));
+    expect(labels("Pain in chest")).toEqual(labels("Chest pain"));
+    expect(labels("Kutte ne kaata")).toEqual(labels("Dog bite"));
+    expect(labels("Pet me dard")).toEqual(labels("Stomach pain"));
+  });
+
+  describe("the side typed in the title can always be shown", () => {
+    const sideChips = (name: string) =>
+      resolveComplaintAttributeFields({ complaintName: name }).find((f) => f.key === "laterality")
+        ?.chips;
+
+    it("adds a side box where the form has none", () => {
+      expect(sideChips("Swelling")).toBeUndefined();
+      expect(sideChips("Swelling in left hand")).toEqual(["Left", "Right", "Both"]);
+      expect(sideChips("Rash on right arm")).toEqual(["Left", "Right", "Both"]);
+    });
+
+    it("adds the missing choices to a box that has others", () => {
+      expect(sideChips("Back pain")).toEqual(["Upper", "Mid", "Lower"]);
+      expect(sideChips("Left back pain")).toEqual([
+        "Upper", "Mid", "Lower", "Left", "Right", "Both",
+      ]);
+    });
+
+    it("leaves a box alone when it already has the side", () => {
+      expect(sideChips("Headache both sides")).toEqual([...HEADACHE_SIDE_CHIPS]);
+      expect(sideChips("Left side chest pain")).toEqual([...CHEST_LOCATION_CHIPS]);
+      expect(sideChips("Pain in left side of stomach")).toHaveLength(9);
+    });
+
+    it("shows a saved side even when the title does not mention one", () => {
+      const chips = (name: string, laterality: string) =>
+        resolveComplaintAttributeFields({ complaintName: name, laterality }).find(
+          (f) => f.key === "laterality",
+        )?.chips;
+      expect(chips("Swelling", "Left")).toEqual(["Left", "Right", "Both"]);
+      expect(chips("Swelling", "Lower right")).toBeUndefined();
+      expect(chips("Chest pain", "Left")).toEqual([...CHEST_LOCATION_CHIPS]);
+      expect(chips("Stomach pain", "Left")).toHaveLength(9);
+    });
+
+    it("does not add one for a left or right that is not a side", () => {
+      expect(sideChips("Left medicine, now fever")).toBeUndefined();
+      expect(sideChips("Right now having fever")).toBeUndefined();
+    });
   });
 
   describe("name overrides fix restating / contradicting fields", () => {
@@ -496,7 +549,8 @@ describe("complaint-schema resolver", () => {
     it("does not let 'hair fall' trigger the injury override", () => {
       const f = labels("Hair fall");
       expect(f).not.toContain("Site of injury");
-      expect(f).toEqual(["Onset", "Duration", "Site / area", "Severity", "Notes"]);
+      // The complaint list files it under skin, so it opens the skin details.
+      expect(f).toEqual(labels("Rash"));
     });
 
     it("ear discharge asks discharge type, not a contradictory 'Discharge: none?'", () => {
@@ -602,12 +656,12 @@ describe("complaint-schema resolver", () => {
 
   describe("eye / ear pain routing consistency", () => {
     it("routes eye/ear pain to pain (with laterality), not the eye/ear schema", () => {
-      expect(inferComplaintCategoryFromName("Eye pain")).toBe("pain");
-      expect(inferComplaintCategoryFromName("Ear pain")).toBe("pain");
-      expect(inferComplaintCategoryFromName("Earache")).toBe("pain");
+      expect(resolveComplaintCategory({ complaintName: "Eye pain" })).toBe("pain");
+      expect(resolveComplaintCategory({ complaintName: "Ear pain" })).toBe("pain");
+      expect(resolveComplaintCategory({ complaintName: "Earache" })).toBe("pain");
       // function complaints still route to eye/ear
-      expect(inferComplaintCategoryFromName("Blurred vision")).toBe("eye");
-      expect(inferComplaintCategoryFromName("Hearing loss")).toBe("ear");
+      expect(resolveComplaintCategory({ complaintName: "Blurred vision" })).toBe("eye");
+      expect(resolveComplaintCategory({ complaintName: "Hearing loss" })).toBe("ear");
     });
   });
 

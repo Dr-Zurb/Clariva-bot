@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   formatAllergiesForOutput,
+  formatSocialHistoryForOutput,
   formatVitalsForOutput,
 } from "@/lib/cockpit/rx-output-format";
 
@@ -33,6 +34,30 @@ describe("formatAllergiesForOutput", () => {
         { noKnownAllergies: true }
       )
     ).toBe("Peanuts (severe — anaphylaxis)");
+  });
+});
+
+describe("formatSocialHistoryForOutput", () => {
+  it("leaves sexual history out and keeps the rest", () => {
+    expect(
+      formatSocialHistoryForOutput("the saved line is not used", {
+        diet: { type: "vegetarian" },
+        sexual: { enabled: true, active: true, notes: "dummy words" },
+        notes: "Lives near clinic",
+      })
+    ).toBe("Diet: Vegetarian · Lives near clinic");
+  });
+
+  it("prints nothing when only sexual history was filled", () => {
+    expect(
+      formatSocialHistoryForOutput("Sexual: active", {
+        sexual: { enabled: true, active: true },
+      })
+    ).toBeNull();
+  });
+
+  it("keeps typed text when there are no boxes", () => {
+    expect(formatSocialHistoryForOutput("  Non-smoker ", null)).toBe("Non-smoker");
   });
 });
 

@@ -45,6 +45,7 @@ import {
   getFreshSignedUrlForExistingPdf,
 } from '../services/prescription-pdf-service';
 import { listAdviceHandoutsForPublicShare } from '../services/prescription-attachment-service';
+import { listHandoutsForRxLink } from '../services/prescription-handout-service';
 import { verifyRxToken } from '../services/prescription-token-service';
 import { logger } from '../config/logger';
 import { logDataAccess } from '../utils/audit-logger';
@@ -281,11 +282,9 @@ export const getPublicPrescriptionHandler = asyncHandler(async (req: Request, re
     }
   }
 
-  // Advice handouts (patient-shareable attachments only — advice/ path tag).
-  let adviceHandouts: Awaited<ReturnType<typeof listAdviceHandoutsForPublicShare>> = [];
-  try {
-    adviceHandouts = await listAdviceHandoutsForPublicShare(rx.id, correlationId);
-  } catch (err) {
+  // Library guides first, then files added for this visit (advice/ path tag).
+  // The prescription opens without them, and one list does not take the other away.
+  const softFail = (err: unknown): [] => {
     logger.warn(
       {
         correlationId,
@@ -294,7 +293,14 @@ export const getPublicPrescriptionHandler = asyncHandler(async (req: Request, re
       },
       'public-prescription: advice handouts soft-failed'
     );
-  }
+    return [];
+  };
+  const adviceHandouts = (
+    await Promise.all([
+      listHandoutsForRxLink(rx.id, correlationId).catch(softFail),
+      listAdviceHandoutsForPublicShare(rx.id, correlationId).catch(softFail),
+    ])
+  ).flat();
 
   // ---- Audit (informational; no PHI in metadata) -------------------------
   // The patient is unauthenticated so we use the doctor_id as the

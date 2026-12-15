@@ -16,11 +16,12 @@ import {
 import { COLLAPSE_CLOSE_MS } from "@/lib/cockpit/collapse-scroll";
 import type { Complaint } from "@/components/cockpit/rx/RxFormContext";
 import { ComplaintCard } from "@/components/cockpit/rx/subjective/ComplaintCard";
+import { ComplaintCaptureBar } from "@/components/cockpit/rx/subjective/ComplaintCaptureBar";
 import {
-  ComplaintCaptureBar,
+  captureComplaints,
+  saysAlready,
   type ComplaintCapturePayload,
-} from "@/components/cockpit/rx/subjective/ComplaintCaptureBar";
-import { complaintNamesEquivalent } from "@/lib/cockpit/complaint-search-normalize";
+} from "@/lib/cockpit/complaint-capture";
 import { useDepthToneSurface } from "@/components/ui/sticky-stack";
 import { cn } from "@/lib/utils";
 
@@ -38,7 +39,7 @@ export interface AssociatedSymptomsPanelProps {
   setActiveChildId: Dispatch<SetStateAction<string | null>>;
   disabled?: boolean;
   token?: string;
-  onAddChild: (payload: ComplaintCapturePayload) => void;
+  onAddChild: (child: Complaint) => void;
   onPatchChild: (index: number, patch: Partial<Complaint>) => void;
   onRemoveChild: (index: number) => void;
   onReorderChildren: (fromIndex: number, toIndex: number) => void;
@@ -107,15 +108,26 @@ export function AssociatedSymptomsPanel({
   }, [activeChildId, parentScrollInstanceId]);
 
   const captureInputId = `complaint-capture-associated-${parentId}`;
-  const isDuplicateName = (name: string) =>
-    associatedComplaints.some((c) => complaintNamesEquivalent(c.name, name));
+  const [captureNote, setCaptureNote] = useState<string | null>(null);
 
-  const visibleSuggestions = suggestionChips.filter((chip) => !isDuplicateName(chip));
+  const visibleSuggestions = suggestionChips.filter(
+    (chip) => !associatedComplaints.some((child) => saysAlready(child, chip)),
+  );
 
   const handleCapture = (payload: ComplaintCapturePayload) => {
     if (disabled) return;
-    if (isDuplicateName(payload.name)) return;
-    onAddChild(payload);
+    const { added, matched, note } = captureComplaints(payload, associatedComplaints, parentName);
+    setCaptureNote(note);
+    matched.forEach(({ index, patch }) => {
+      if (Object.keys(patch).length > 0) onPatchChild(index, patch);
+    });
+    // Each new card goes on top, so the last one typed goes in first.
+    added.slice().reverse().forEach(onAddChild);
+
+    const [existing] = matched;
+    if (existing && added.length === 0) {
+      setActiveChildId(associatedComplaints[existing.index]!.id);
+    }
   };
 
   const dragHandleProps = (index: number) => ({
@@ -172,8 +184,10 @@ export function AssociatedSymptomsPanel({
           disabled={disabled}
           token={token}
           onCapture={handleCapture}
+          note={captureNote}
           inputId={captureInputId}
           inputAriaLabel={`Add associated symptom for ${parentName}`}
+          isAssociated
         />
       ) : null}
 
@@ -187,7 +201,7 @@ export function AssociatedSymptomsPanel({
             <button
               key={chip}
               type="button"
-              onClick={() => handleCapture({ name: chip })}
+              onClick={() => handleCapture({ name: chip, oneCard: true })}
               className="min-h-9 rounded-full border border-dashed border-border px-3 text-xs text-muted-foreground hover:border-primary/60 hover:text-foreground"
               aria-label={`Add ${chip}`}
             >

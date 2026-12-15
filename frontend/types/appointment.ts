@@ -74,6 +74,8 @@ export interface Appointment {
   /** crc-01 — first arrival stamp (desk or lobby). */
   patient_checked_in_at?: string | null;
   notes?: string;
+  /** Why the visit was booked, as typed at booking. */
+  reason_for_visit?: string | null;
   created_at: string;
   updated_at: string;
   /** Booked modality. May be absent on legacy rows; treat absence as 'video' (the v0 default). */

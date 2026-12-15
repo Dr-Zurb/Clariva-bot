@@ -42,13 +42,22 @@ import {
 } from "@/lib/chart/chart-medication";
 import { useStableMedKey } from "@/lib/chart/use-stable-med-key";
 import {
-  formatApplySummary,
   pmhHasContent,
   pmhMedToCreatePayload,
   snapshotPmh,
   usePmhTemplateApply,
   type ApplyRowResult,
+  type PmhApplyResult,
 } from "@/lib/chart/use-pmh-template-apply";
+import { chartEditsSaved, splitChartRows, tellLeftOnChart } from "@/lib/chart/template-chart-undo";
+import { countTemplateUse } from "@/hooks/useSectionTemplates";
+import { useTemplateSuggestions } from "@/hooks/useTemplateSearch";
+import { templateAddNotice, type TemplateAdd } from "@/lib/cockpit/template-add";
+import {
+  TemplateNoticeText,
+  useNoticeTimeout,
+} from "@/components/cockpit/rx/templates/TemplateNoticeLine";
+import type { DoctorRxTemplate } from "@/types/rx-template";
 import {
   type SectionTemplateControlsBinding,
 } from "@/components/cockpit/rx/subjective/SubjectiveSectionTemplateButton";
@@ -262,8 +271,14 @@ export default function ProblemOrientedMedicalSection({
     [patientId],
   );
   const [actionError, setActionError] = useState<string | null>(null);
-  const [templateNotice, setTemplateNotice] = useState<string | null>(null);
+  const [templateNotice, setTemplateNotice] = useState<{
+    text: string;
+    onUndo?: () => void;
+  } | null>(null);
+  const clearTemplateNotice = useCallback(() => setTemplateNotice(null), []);
+  useNoticeTimeout(templateNotice, clearTemplateNotice);
   const [conditionCapture, setConditionCapture] = useState("");
+  const templates = useTemplateSuggestions(token, "past_medical", conditionCapture);
 
   const conditionSaveTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const conditionPendingPayloadRef = useRef<Map<string, ConditionUpdatePayload>>(new Map());
@@ -866,7 +881,7 @@ export default function ProblemOrientedMedicalSection({
     }
   };
 
-  const applyTemplate = usePmhTemplateApply({
+  const applyPmhTemplate = usePmhTemplateApply({
     getExisting: () => ({
       conditions: (background?.conditions ?? []).map((c) => ({ condition: c.condition })),
       medications: background
@@ -877,8 +892,71 @@ export default function ProblemOrientedMedicalSection({
       commitCondition(c.condition, { status: c.status, note: c.note ?? null }),
     createMedication: (m) => commitMedication(pmhMedToCreatePayload(m), "additional", { silent: true }),
     reload,
-    onSummary: (summary) => setTemplateNotice(formatApplySummary(summary, "items")),
   });
+
+  /** The rows a template just made, as they are on the chart now. */
+  const rowsMadeByTemplate = ({ createdConditions, createdMedications }: PmhApplyResult) => {
+    const now = queryClient.getQueryData<MedicalBackgroundGrouped | null>(bgKey);
+    const conditionKeys = new Set(createdConditions.map(normalizeKey));
+    const drugKey = (name: string) => name.trim().toLowerCase();
+    const medicationKeys = new Set(createdMedications.map(drugKey));
+    return {
+      conditions: (now?.conditions ?? []).filter((c) =>
+        conditionKeys.has(normalizeKey(c.condition)),
+      ),
+      medications: (now?.unlinkedMedications ?? []).filter((m) =>
+        medicationKeys.has(drugKey(m.drug_name)),
+      ),
+    };
+  };
+
+  const undoTemplate = async (made: ReturnType<typeof rowsMadeByTemplate>) => {
+    await chartEditsSaved();
+    const now = queryClient.getQueryData<MedicalBackgroundGrouped | null>(bgKey);
+    if (!now) return;
+    const conditions = splitChartRows(
+      made.conditions,
+      now.conditions,
+      queryClient.getQueryData<PatientChronicCondition[]>(
+        queryKeys.patient(patientId).conditions(),
+      ),
+    );
+    const medications = splitChartRows(made.medications, allMedications(now));
+    // Linking a medicine to a condition is the doctor's own change too.
+    const isUnlinked = (med: PatientMedication) =>
+      now.unlinkedMedications.some(({ id }) => id === med.id);
+    for (const condition of conditions.untouched) await removeCondition(condition);
+    for (const med of medications.untouched.filter(isUnlinked)) await archiveMedication(med);
+    tellLeftOnChart([
+      ...conditions.changed.map((c) => c.condition),
+      ...[...medications.changed, ...medications.untouched.filter((m) => !isUnlinked(m))].map(
+        (m) => m.drug_name,
+      ),
+    ]);
+  };
+
+  /** Saves straight to the chart, so the line under the box offers Undo (TPL-D1). */
+  const applyTemplate = async (
+    template: DoctorRxTemplate,
+    { quiet = false }: { quiet?: boolean } = {},
+  ): Promise<TemplateAdd> => {
+    const applied = await applyPmhTemplate(template);
+    const made = rowsMadeByTemplate(applied);
+    const result: TemplateAdd = {
+      actions: [],
+      added: applied.created,
+      skipped: applied.skipped,
+      failed: applied.failed,
+      ...(applied.created > 0 ? { undo: { onUndo: () => void undoTemplate(made) } } : {}),
+    };
+    if (!quiet) {
+      setTemplateNotice({
+        text: templateAddNotice("past_medical", template.name, result),
+        onUndo: result.undo?.onUndo,
+      });
+    }
+    return result;
+  };
 
   const buildTemplateSave = useCallback(() => {
     if (!background || !pmhHasContent(background)) return null;
@@ -891,14 +969,14 @@ export default function ProblemOrientedMedicalSection({
     if (!templateControlsRef) return;
     if (controlsReady) {
       templateControlsRef.current = {
-        applyOverride: applyTemplate,
+        applyOverride: (template: DoctorRxTemplate) => applyTemplateRef.current(template),
         buildSaveOverride: buildTemplateSave,
         defaultSaveName: "Medical history",
       };
     } else {
       templateControlsRef.current = null;
     }
-  }, [applyTemplate, buildTemplateSave, controlsReady, templateControlsRef]);
+  }, [buildTemplateSave, controlsReady, templateControlsRef]);
 
   useEffect(() => {
     onTemplateControlsReadyChange?.(controlsReady);
@@ -1021,26 +1099,39 @@ export default function ProblemOrientedMedicalSection({
 
   return (
     <div className="space-y-3" data-testid="problem-oriented-medical">
-      {templateNotice ? (
-        <p className="text-xs text-muted-foreground" role="status">
-          {templateNotice}
-        </p>
-      ) : null}
-
       {(!readonly || sortedConditions.length > 0) && (
         <HistorySubsection testId="pmh-conditions" label="Conditions">
           {!readonly && (
             <div className="space-y-3">
-              <DiagnosisAutocomplete
-                inputId={conditionInputId}
-                testId="pmh-combobox"
-                value={conditionCapture}
-                onChange={setConditionCapture}
-                onCommit={handleConditionCaptureCommit}
-                token={token}
-                ariaLabel="Add past medical history condition"
-                placeholder="Add condition — search ICD or type and press Enter"
-              />
+              <div>
+                <DiagnosisAutocomplete
+                  inputId={conditionInputId}
+                  testId="pmh-combobox"
+                  value={conditionCapture}
+                  onChange={setConditionCapture}
+                  onCommit={handleConditionCaptureCommit}
+                  token={token}
+                  ariaLabel="Add past medical history condition"
+                  placeholder="Add condition — search ICD or type and press Enter"
+                  templates={templates}
+                  onPickTemplate={(template) => {
+                    void applyTemplate(template);
+                    countTemplateUse(token, template);
+                  }}
+                />
+                <TemplateNoticeText
+                  scope="past_medical"
+                  text={templateNotice?.text}
+                  onUndo={
+                    templateNotice?.onUndo
+                      ? () => {
+                          templateNotice.onUndo?.();
+                          clearTemplateNotice();
+                        }
+                      : undefined
+                  }
+                />
+              </div>
               <ChartQuickAddChips
                 items={quickAddItems}
                 groupLabel="Common conditions"

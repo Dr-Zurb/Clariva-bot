@@ -23,6 +23,7 @@ import {
   DESTINATION_FLASH_CLASS,
   useDestinationFlash,
 } from "@/lib/patient-profile/v3/destination-flash";
+import { soapPaneTextClass } from "@/lib/patient-profile/pane-icons";
 import { cn } from "@/lib/utils";
 
 export const VISIBLE_TAB_LIMIT = 4;
@@ -582,7 +583,10 @@ export default function PaneTabStripV3({
                           )}
                         >
                           {Icon ? (
-                            <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                            <Icon
+                              className={cn("h-3.5 w-3.5 shrink-0", soapPaneTextClass(paneId))}
+                              aria-hidden
+                            />
                           ) : null}
                           <span className="max-w-[140px] truncate">{pane.title}</span>
                           {showPerTabClose && onCloseTab ? (
@@ -679,7 +683,10 @@ export default function PaneTabStripV3({
                           )}
                         >
                           {Icon ? (
-                            <Icon className="h-4 w-4 shrink-0" aria-hidden />
+                            <Icon
+                              className={cn("h-4 w-4 shrink-0", soapPaneTextClass(paneId))}
+                              aria-hidden
+                            />
                           ) : null}
                           <span className="min-w-0 flex-1 truncate">{pane.title}</span>
                           {showPerTabClose && onCloseTab ? (

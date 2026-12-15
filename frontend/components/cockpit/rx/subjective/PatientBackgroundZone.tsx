@@ -18,10 +18,13 @@ import {
 import { SectionReorderLeadingAction } from "@/components/cockpit/rx/subjective/SortableSectionShell";
 import { formatActivePastSummary } from "@/components/ehr/chart/ChartPillToggle";
 import {
-  buildScopedTemplateApplyActions,
+  addScopedTemplate,
   buildScopedTemplateSavePayload,
   scopeHasContent,
+  templateSubjective,
 } from "@/lib/cockpit/apply-subjective-template";
+import { resolvePastSurgicalHistoryForCarryForward } from "@/lib/cockpit/carry-forward-subjective";
+import { useAddFromTemplate } from "@/hooks/useAddFromTemplate";
 import { pmhTemplateHasContent } from "@/lib/chart/use-pmh-template-apply";
 import {
   formatPastSurgicalHistoryPreview,
@@ -60,7 +63,8 @@ export function PatientBackgroundZone({
   sectionOpen,
   onSectionOpenChange,
 }: PatientBackgroundZoneProps) {
-  const { state, dispatch, setPastSurgicalHistoryStructured } = useRxForm();
+  const { state, setPastSurgicalHistoryStructured } = useRxForm();
+  const addFromTemplate = useAddFromTemplate();
   const [counts, setCounts] = useState({
     conditionActive: 0,
     conditionPast: 0,
@@ -129,11 +133,13 @@ export function PatientBackgroundZone({
       if (pmhTemplateHasContent(template.pmh_json)) {
         await pmhControlsRef.current?.applyOverride(template);
       }
-      for (const action of buildScopedTemplateApplyActions("past_surgical", template)) {
-        dispatch(action);
+      if (resolvePastSurgicalHistoryForCarryForward(templateSubjective(template))) {
+        addFromTemplate("past_surgical", template, (fields) =>
+          addScopedTemplate("past_surgical", template, fields),
+        );
       }
     },
-    [dispatch],
+    [addFromTemplate],
   );
 
   const buildPatientBackgroundSave = useCallback((): ScopedSavePayload | null => {

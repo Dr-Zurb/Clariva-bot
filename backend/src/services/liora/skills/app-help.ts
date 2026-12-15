@@ -3,9 +3,10 @@
  * It does not declare a draft, and it does not read a patient.
  */
 
+import { GUIDE_SLICE_LIMIT } from '../guide/guide';
 import type { LioraReply, LioraSkill, LioraTurnInput } from '../rules';
 
-export const APP_HELP_SLICE = 6000;
+export const APP_HELP_SLICE = GUIDE_SLICE_LIMIT;
 export const CLINICAL_LINE = 'AxoAid helps with the app, not with patient care.';
 export const PATIENT_LINE = 'AxoAid cannot see patients.';
 

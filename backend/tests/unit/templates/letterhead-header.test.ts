@@ -75,3 +75,29 @@ describe('Header banner', () => {
     expect(styles.some((s) => Number(s.marginHorizontal) < 0)).toBe(false);
   });
 });
+
+/** The words the header prints, top to bottom. */
+function printedLines(node: React.ReactNode): string[] {
+  if (typeof node === 'string') return [node];
+  if (Array.isArray(node)) return node.flatMap(printedLines);
+  if (!React.isValidElement(node)) return [];
+  if (typeof node.type === 'function') {
+    return printedLines((node.type as (props: unknown) => React.ReactNode)(node.props));
+  }
+  return printedLines((node.props as { children?: React.ReactNode }).children);
+}
+
+describe('Header names', () => {
+  it.each(['classic', 'centred'] as const)('prints the doctor under the clinic: %s', (preset) => {
+    const layout = { ...bannerLayout, preset };
+    const data = { doctorName: 'Dr. Asha Sharma', clinicName: 'City Clinic', qualifications: 'MBBS' };
+    expect(printedLines(Header({ data, layout }))).toEqual([
+      'City Clinic',
+      'Dr. Asha Sharma',
+      'MBBS',
+    ]);
+    expect(
+      printedLines(Header({ data: { ...data, clinicName: 'Dr Asha Sharma' }, layout }))
+    ).toEqual(['Dr Asha Sharma', 'MBBS']);
+  });
+});

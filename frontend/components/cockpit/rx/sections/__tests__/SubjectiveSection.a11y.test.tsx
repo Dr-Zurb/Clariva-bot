@@ -262,7 +262,8 @@ describe("subj-31 · Subjective collapse a11y (controlled mode)", () => {
     await waitFor(() => expect(mockGetDoctorSettings).toHaveBeenCalled());
 
     const chiefToggle = screen.getByRole("button", { name: "Toggle chief complaints" });
-    expect(chiefToggle).toHaveAttribute("aria-expanded", "true");
+    // Sections stay closed until the saved open/closed state is in.
+    await waitFor(() => expect(chiefToggle).toHaveAttribute("aria-expanded", "true"));
 
     fireEvent.click(chiefToggle);
     expect(chiefToggle).toHaveAttribute("aria-expanded", "false");

@@ -10,7 +10,7 @@
 
 ## Future features
 
-- [ ] **Specialty section catalog + presets** — expand history sections; preselect by specialty (e.g. gynae menstrual/obstetric). Full spec in [`section-catalog.md`](section-catalog.md). Promote to Phase 13+ daily-plan when ready.
+- [ ] **Specialty section catalog + presets** — expand history sections; preselect by specialty (e.g. gynae menstrual/obstetric). Full spec in [`section-catalog.md`](section-catalog.md). Planned 13 Dec 2026 in [`speciality-pad/v1.md`](../../../Product%20plans/speciality-pad/v1.md).
 - [ ] **Voice dictation** into free-text notes + custom-section bodies — natural fit for telemed cockpit.
 - [ ] **Section quick-jump** — once a doctor has 10+ sections (specialty packs will push this), add a small “jump to section” affordance.
 

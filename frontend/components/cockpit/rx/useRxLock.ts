@@ -103,6 +103,11 @@ export function useRxLock(): RxLock {
   return resolveRxLock(useContext(RxLockContext));
 }
 
+/** The visit's state, or undefined outside a visit. */
+export function useVisitState(): CockpitState | undefined {
+  return useContext(RxLockContext)?.cockpitState;
+}
+
 /**
  * Section helper: parent `disabled` ORs with the visit lock.
  * No provider → honour `disabledProp` only so isolated section tests stay editable.

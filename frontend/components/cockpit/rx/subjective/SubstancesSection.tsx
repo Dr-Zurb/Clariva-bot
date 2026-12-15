@@ -503,7 +503,7 @@ function SubstanceItemRow({
           maxLength={200}
           data-testid={`social-substances-item-${index}-note`}
           onChange={(e) => onPatch({ note: e.target.value.trim() || undefined })}
-          className={cn(RX_FIELD_INPUT_CLASS, "h-8 min-w-0 flex-1 text-xs")}
+          className={cn(RX_FIELD_INPUT_CLASS, "min-w-0 flex-1")}
         />
       </div>
     </CollapsibleEntryCard>

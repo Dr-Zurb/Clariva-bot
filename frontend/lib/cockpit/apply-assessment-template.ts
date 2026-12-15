@@ -8,7 +8,9 @@ import type {
   RxFormAction,
   RxFormFields,
 } from "@/components/cockpit/rx/RxFormContext";
-import { normalizeDiagnoses } from "@/lib/cockpit/diagnoses";
+import { normalizeDiagnoses, seedPrimaryDiagnosisFromLegacy } from "@/lib/cockpit/diagnoses";
+import { findDiagnosisOnNote } from "@/lib/cockpit/last-visit-apply";
+import { addTextToField, joinTemplateAdds, type TemplateAdd } from "@/lib/cockpit/template-add";
 import { knownConditionsTemplateHasContent } from "@/lib/chart/use-known-conditions-template-apply";
 import type { CustomSubsection } from "@/lib/cockpit/custom-subsections";
 import type {
@@ -45,13 +47,46 @@ function templateAssessment(template: DoctorRxTemplate): RxTemplateAssessment {
   return template.assessment_json ?? {};
 }
 
-/** Strip chart links and mint fresh ids for apply-into-form. */
-function diagnosesForApply(rows: DiagnosisRow[] | undefined): DiagnosisRow[] {
-  return normalizeDiagnoses(rows).map((row) => ({
-    ...row,
-    id: crypto.randomUUID(),
-    conditionId: null,
-  }));
+/**
+ * The doctor's rows go first, so their primary diagnosis stays the primary and
+ * a template's becomes secondary.
+ */
+function addDiagnoses(assessment: RxTemplateAssessment, fields: RxFormFields): TemplateAdd {
+  const current =
+    fields.diagnoses.length > 0
+      ? fields.diagnoses
+      : seedPrimaryDiagnosisFromLegacy(fields.provisionalDiagnosis);
+  const offered = normalizeDiagnoses(assessment.diagnoses);
+  const missing = offered
+    .filter((row) => !findDiagnosisOnNote(current, row))
+    .map((row) => ({ ...row, id: crypto.randomUUID(), conditionId: null }));
+  return {
+    actions:
+      missing.length > 0
+        ? [{ type: "SET_DIAGNOSES", diagnoses: [...current, ...missing] }]
+        : [],
+    added: missing.length,
+    skipped: offered.length - missing.length,
+  };
+}
+
+function addAssessmentNotes(
+  assessment: RxTemplateAssessment,
+  fields: RxFormFields,
+): TemplateAdd {
+  const acuity = assessment.assessmentAcuity ?? null;
+  const isAcuityBlank = fields.assessmentAcuity == null;
+  return joinTemplateAdds([
+    addTextToField(fields, "assessmentNote", assessment.assessmentNote),
+    {
+      actions:
+        acuity != null && isAcuityBlank
+          ? [{ type: "SET_FIELD", key: "assessmentAcuity", value: acuity }]
+          : [],
+      added: acuity != null && isAcuityBlank ? 1 : 0,
+      skipped: acuity != null && !isAcuityBlank ? 1 : 0,
+    },
+  ]);
 }
 
 /** Persistable diagnoses snapshot — drop chart condition links. */
@@ -211,61 +246,27 @@ export function defaultAssessmentSaveName(
   }
 }
 
-function setFieldAction<K extends keyof RxFormFields>(
-  key: K,
-  value: RxFormFields[K],
-): RxFormAction {
-  return { type: "SET_FIELD", key, value };
-}
-
 /**
- * Apply form-state actions for an Assessment scope.
- * `known_conditions` is chart-backed — no form actions (caller applies chart).
+ * Add an Assessment template to what is written (TPL-D1). Known conditions are
+ * on the chart, not the form, so the caller adds those.
  */
-export function buildAssessmentTemplateApplyActions(
-  scope: AssessmentTemplateScope,
+export function addAssessmentTemplate(
+  scope: Exclude<AssessmentTemplateScope, "known_conditions">,
   template: DoctorRxTemplate,
-): RxFormAction[] {
+  fields: RxFormFields,
+): TemplateAdd {
   const assessment = templateAssessment(template);
-  const actions: RxFormAction[] = [];
-
-  const applyDiagnoses = () => {
-    if (assessment.diagnoses !== undefined) {
-      actions.push({
-        type: "SET_DIAGNOSES",
-        diagnoses: diagnosesForApply(assessment.diagnoses),
-      });
-    }
-  };
-  const applyNotes = () => {
-    if (assessment.assessmentNote !== undefined) {
-      actions.push(
-        setFieldAction("assessmentNote", assessment.assessmentNote ?? ""),
-      );
-    }
-    if (assessment.assessmentAcuity !== undefined) {
-      actions.push(
-        setFieldAction("assessmentAcuity", assessment.assessmentAcuity ?? null),
-      );
-    }
-  };
-
   switch (scope) {
     case "diagnoses":
-      applyDiagnoses();
-      break;
+      return addDiagnoses(assessment, fields);
     case "assessment_notes":
-      applyNotes();
-      break;
-    case "known_conditions":
-      break;
+      return addAssessmentNotes(assessment, fields);
     case "assessment_full":
-      applyDiagnoses();
-      applyNotes();
-      break;
+      return joinTemplateAdds([
+        addDiagnoses(assessment, fields),
+        addAssessmentNotes(assessment, fields),
+      ]);
   }
-
-  return actions;
 }
 
 export const SAVE_EMPTY_MESSAGES: Record<AssessmentTemplateScope, string> = {

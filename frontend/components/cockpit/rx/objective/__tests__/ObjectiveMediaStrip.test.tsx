@@ -143,6 +143,12 @@ beforeEach(() => {
   mockUploadToSignedUrl.mockReset();
   mockExtractLabPdf.mockReset();
   mockGetDownloadUrl.mockResolvedValue({ data: { downloadUrl: "https://signed/url.jpg" } });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response("file", { headers: { "Content-Type": "image/jpeg" } })),
+  );
+  URL.createObjectURL = () => "blob:in-memory";
+  URL.revokeObjectURL = () => undefined;
 });
 
 describe("ObjectiveMediaStrip (obj-22)", () => {
@@ -264,6 +270,85 @@ describe("ObjectiveMediaStrip (obj-22)", () => {
     await screen.findByTestId("objective-media-item");
     expect(screen.queryByLabelText("Upload report pages")).not.toBeInTheDocument();
     expect(screen.queryByTestId("objective-media-remove")).not.toBeInTheDocument();
+  });
+
+  it("opens a scan in a popup on the pad, also on a locked visit", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    render(
+      <Harness
+        disabled
+        initialAttachments={[
+          makeAttachment({ id: "obj-1", file_path: "doc-1/rx-1/objective/cbc.jpg" }),
+        ]}
+      />,
+    );
+
+    const thumbnail = await screen.findByLabelText("Open Attachment 1");
+    thumbnail.focus();
+    fireEvent.click(thumbnail);
+    const dialog = await screen.findByRole("dialog", { name: "cbc.jpg" });
+    expect(await within(dialog).findByAltText("cbc.jpg")).toHaveAttribute("src", "blob:in-memory");
+    // Fetched once for the thumbnail; the popup uses the same copy.
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(await within(dialog).findByRole("link", { name: "Open original" })).toHaveAttribute(
+      "href",
+      "https://signed/url.jpg",
+    );
+    expect(open).not.toHaveBeenCalled();
+    open.mockRestore();
+
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(thumbnail).toHaveFocus());
+  });
+
+  it("fetches a PDF when the mouse rests on it, not when the visit opens", async () => {
+    render(
+      <Harness
+        initialAttachments={[
+          makeAttachment({
+            id: "pdf-1",
+            file_path: "doc-1/rx-1/objective/cbc.pdf",
+            file_type: "application/pdf",
+          }),
+        ]}
+      />,
+    );
+    const thumbnail = await screen.findByLabelText("Open Attachment 1");
+    await waitFor(() => expect(mockGetDownloadUrl).toHaveBeenCalledTimes(1));
+    expect(fetch).not.toHaveBeenCalled();
+
+    // Passing over it does nothing.
+    fireEvent.pointerEnter(thumbnail);
+    fireEvent.pointerLeave(thumbnail);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(fetch).not.toHaveBeenCalled();
+
+    fireEvent.pointerEnter(thumbnail);
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    // It used the link the strip already had.
+    expect(mockGetDownloadUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets go of the files when the visit is left", async () => {
+    const revoke = vi.fn();
+    URL.revokeObjectURL = revoke;
+    const { unmount } = render(
+      <Harness
+        initialAttachments={[
+          makeAttachment({
+            id: "photo-1",
+            file_path: "doc-1/rx-1/objective/cbc.jpg",
+            file_type: "image/jpeg",
+          }),
+        ]}
+      />,
+    );
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(document.querySelector("img")).toHaveAttribute("src", "blob:in-memory"));
+    expect(revoke).not.toHaveBeenCalled();
+    unmount();
+    expect(revoke).toHaveBeenCalledWith("blob:in-memory");
   });
 
   it("extracts a PDF only after the doctor confirms", async () => {

@@ -57,7 +57,7 @@ describe("deriveExaminationFindingsFromExam (obj-01)", () => {
   it("renders an abnormal system with no findings as Abnormal", () => {
     expect(
       deriveExaminationFindingsFromExam([{ systemId: "skin", status: "abnormal" }]),
-    ).toBe("Skin: Abnormal");
+    ).toBe("Skin, hair and nails: Abnormal");
   });
 
   it("sorts unknown systems after the core set, alphabetically", () => {
@@ -164,9 +164,11 @@ describe("rxFormReducer exam actions (obj-01)", () => {
         systemId: "respiratory",
         status: "abnormal",
         findings: [{ findingId: "wheeze", attributes: {} }],
-        notes: "right base",
+        // As typed, so a space is not lost between two words. Saving trims it.
+        notes: " right base ",
       },
     ]);
+    expect(buildRxPayload(state.fields).examinationJson?.[0]?.notes).toBe("right base");
     expect(state.isDirty).toBe(true);
 
     state = rxFormReducer(state, {
@@ -177,6 +179,28 @@ describe("rxFormReducer exam actions (obj-01)", () => {
     expect(state.fields.examFindings).toEqual([
       { systemId: "respiratory", status: "normal", findings: [], notes: null },
     ]);
+  });
+
+  it("moves an old visit's plain text to Additional notes before the first card", () => {
+    const old = { ...createEmptyRxFormFields(), examinationFindings: "Throat red" };
+    for (const action of [
+      { type: "SET_EXAM_SYSTEM", systemId: "resp", status: "normal" },
+      { type: "MARK_ALL_EXAM_NORMAL", systemIds: ["resp"] },
+      { type: "SET_EXAM_FINDINGS", examFindings: [{ systemId: "resp", status: "normal" }] },
+      { type: "SET_FIELD", key: "examFindings", value: [{ systemId: "resp", status: "normal" }] },
+    ] as Parameters<typeof rxFormReducer>[1][]) {
+      const { fields } = rxFormReducer(baseState(old), action);
+      expect(buildRxPayload(fields).examinationFindings).toBe(
+        "Respiratory: Normal\nAdditional notes: Throat red",
+      );
+    }
+  });
+
+  it("does not bring old printed text back after every card is cleared", () => {
+    const saved = { ...createEmptyRxFormFields(), examFindings: [GENERAL], examinationFindings: "General: Normal" };
+    const loaded = rxFormReducer(baseState(), { type: "RESET", initialFields: saved });
+    const cleared = rxFormReducer(loaded, { type: "SET_EXAM_FINDINGS", examFindings: [] });
+    expect(buildRxPayload(cleared.fields).examinationFindings).toBeNull();
   });
 
   it("removes a system via CLEAR_EXAM_SYSTEM", () => {

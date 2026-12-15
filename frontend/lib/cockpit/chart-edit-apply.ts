@@ -4,13 +4,15 @@
  */
 
 import {
-  createEmptyComplaint,
   EMPTY_RX_MEDICINE,
+  examFindingsWithPlainText,
+  examinationTextOf,
   rxFormReducer,
   type RxFormAction,
   type RxFormFields,
   type RxMedicine,
 } from "@/components/cockpit/rx/RxFormContext";
+import { applyExamText } from "@/lib/cockpit/apply-exam-text";
 import {
   formatStrengthLabel,
   inferFormFromDoseUnit,
@@ -30,7 +32,13 @@ import {
   type LabelEditValue,
   type MedicineEditValue,
 } from "@/lib/cockpit/chart-edit-operations";
+import {
+  captureAiComplaints,
+  captureChanges,
+} from "@/lib/cockpit/complaint-capture";
+import { followTitle } from "@/lib/cockpit/complaint-title-details";
 import { createEmptyDiagnosisRow } from "@/lib/cockpit/diagnoses";
+import { EXAM_OBJECTIVE_NOTES_SYSTEM_ID } from "@/lib/cockpit/exam-schema";
 import {
   parseInvestigationOrdersFromFlat,
   serializeInvestigationOrdersToFlat,
@@ -55,6 +63,8 @@ export function planChartEdits(input: {
   operations: unknown;
   writable: boolean;
   createId?: () => string;
+  /** The exam cards on this doctor's page, for "rest normal". */
+  keptExamCards?: readonly string[];
 }): ChartEditPlan {
   if (!input.writable) return { ok: false, reason: "not_writable", actions: [] };
   const parsed = parseChartEditOperations(input.operations);
@@ -67,7 +77,7 @@ export function planChartEdits(input: {
 
   for (const op of parsed.operations) {
     const key = op.itemId ?? op.section;
-    const action = actionFor(op, fields, createId);
+    const action = actionFor(op, fields, createId, input.keptExamCards);
     if (!action) {
       stale.push(key);
       continue;
@@ -94,7 +104,8 @@ export function planChartEdits(input: {
 function actionFor(
   op: ChartEditOperation,
   fields: RxFormFields,
-  createId: () => string
+  createId: () => string,
+  keptExamCards?: readonly string[]
 ): RxFormAction[] | null {
   switch (op.section) {
     case "complaints":
@@ -110,7 +121,7 @@ function actionFor(
     case "followUp":
       return followUpActions(op, fields);
     case "examination":
-      return textActions(op, fields, "examinationFindings");
+      return examinationActions(op, fields, keptExamCards);
     case "advice":
       return textActions(op, fields, "advice");
     case "clinicalNotes":
@@ -128,12 +139,14 @@ function complaintActions(
   createId: () => string
 ): RxFormAction[] | null {
   if (op.op === "add") {
-    const value = op.value as ComplaintEditValue;
-    const complaint = createEmptyComplaint(createId());
-    complaint.name = value.name;
-    if (value.duration) complaint.duration = value.duration;
-    if (value.severity) complaint.severity = value.severity;
-    return [{ type: "ADD_COMPLAINT", complaint }];
+    const { name, duration, severity } = op.value as ComplaintEditValue;
+    const read = { name, patch: { duration, severity }, associated: [] };
+    return captureChanges(captureAiComplaints([read], fields.complaints)).map(
+      (change) =>
+        change.type === "ADD_COMPLAINT"
+          ? { ...change, complaint: { ...change.complaint, id: createId() } }
+          : change
+    );
   }
   const index = fields.complaints.findIndex((row) => row.id === op.itemId);
   const current = index >= 0 ? fields.complaints[index] : undefined;
@@ -148,7 +161,7 @@ function complaintActions(
       type: "UPDATE_COMPLAINT",
       index,
       patch: {
-        name: value.name,
+        ...followTitle(current, { name: value.name }),
         ...(value.duration !== undefined ? { duration: value.duration } : {}),
         ...(value.severity !== undefined ? { severity: value.severity } : {}),
       },
@@ -341,10 +354,42 @@ function followUpActions(op: ChartEditOperation, fields: RxFormFields): RxFormAc
   ];
 }
 
+/**
+ * The examination is on the cards, so new text is added there. Nothing already
+ * on a card changes. An edit that would make a card say two things is refused.
+ */
+function examinationActions(
+  op: ChartEditOperation,
+  fields: RxFormFields,
+  keptExamCards?: readonly string[]
+): RxFormAction[] | null {
+  const current = examinationTextOf(fields);
+  if (op.op === "remove") {
+    if (current !== op.expected) return null;
+    return [
+      { type: "SET_FIELD", key: "examinationFindings", value: "" },
+      {
+        type: "SET_EXAM_FINDINGS",
+        examFindings: fields.examFindings.filter(
+          (row) => row.systemId === EXAM_OBJECTIVE_NOTES_SYSTEM_ID
+        ),
+      },
+    ];
+  }
+  if (op.expected !== "" && op.expected !== current) return null;
+  const value = op.value as string;
+  // Words already there come back unchanged. Other new wording is a rewrite.
+  if (op.expected !== "" && !value.startsWith(current)) return null;
+  const added = op.expected === "" ? value : value.slice(current.length);
+  const result = applyExamText(examFindingsWithPlainText(fields), added, keptExamCards);
+  if (result.tooLong || result.checks.length > 0) return null;
+  return [{ type: "SET_EXAM_FINDINGS", examFindings: result.examFindings }];
+}
+
 function textActions(
   op: ChartEditOperation,
   fields: RxFormFields,
-  key: "examinationFindings" | "advice" | "clinicalNotes" | "referral"
+  key: "advice" | "clinicalNotes" | "referral"
 ): RxFormAction[] | null {
   if (fields[key] !== op.expected) return null;
   const value = op.op === "remove" ? "" : (op.value as string);

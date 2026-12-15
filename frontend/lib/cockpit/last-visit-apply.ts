@@ -7,16 +7,21 @@ import {
   type RxMedicine,
 } from "@/components/cockpit/rx/RxFormContext";
 import { cloneComplaintsForCarryForward } from "@/lib/cockpit/carry-forward-subjective";
-import { complaintNamesEquivalent } from "@/lib/cockpit/complaint-search-normalize";
+import { saysAlready, titleWithSide } from "@/lib/cockpit/complaint-capture";
 import { applyMode } from "@/lib/cockpit/rx-diff";
 import type { LastVisitMedicine } from "@/lib/api/last-visit-summary";
 import { formatDateShort } from "@/lib/format-date";
 import { formatMedicineSigLine } from "@/lib/medicineCodes";
 import { hydrateDoseScheduleFromStored } from "@/lib/chart/chart-medication";
 import {
+  displayLabelForInvestigationSegment,
   parseInvestigationsOrders,
   serializeInvestigationsOrders,
 } from "@/components/cockpit/rx/inputs/investigations-orders-format";
+import {
+  addInvestigationSetToFlat,
+  splitNamedSetsInFlat,
+} from "@/lib/cockpit/investigation-order-catalog";
 import {
   normalizeConditionKey,
   seedPrimaryDiagnosisFromLegacy,
@@ -140,9 +145,7 @@ export function findComplaintIndexOnNote(
   existing: Complaint[],
   incoming: Complaint
 ): number {
-  return existing.findIndex((c) =>
-    complaintNamesEquivalent(c.name, incoming.name)
-  );
+  return existing.findIndex((c) => saysAlready(c, titleWithSide(incoming)));
 }
 
 export function complaintAlreadyOnNote(
@@ -284,10 +287,19 @@ export function lastVisitInvestigationsHeadline(orders: string[]): string {
   return `${orders.length} orders`;
 }
 
+/** A past visit may hold a named set ("Routine: CBC, ESR"). It repeats as that set. */
+function repeatNamedSet(current: string, order: string) {
+  if (splitNamedSetsInFlat(order) === order) return null;
+  const name = displayLabelForInvestigationSegment(order);
+  return addInvestigationSetToFlat(current, name, order);
+}
+
 export function investigationAlreadyOnNote(
   current: string,
   order: string
 ): boolean {
+  const set = repeatNamedSet(current, order);
+  if (set) return set.added === 0;
   const key = order.trim().toLowerCase();
   return parseInvestigationsOrders(current).some(
     (c) => c.trim().toLowerCase() === key
@@ -298,6 +310,8 @@ export function appendLastVisitInvestigation(
   current: string,
   order: string
 ): string {
+  const set = repeatNamedSet(current, order);
+  if (set) return set.value;
   if (investigationAlreadyOnNote(current, order)) return current;
   return serializeInvestigationsOrders([
     ...parseInvestigationsOrders(current),
