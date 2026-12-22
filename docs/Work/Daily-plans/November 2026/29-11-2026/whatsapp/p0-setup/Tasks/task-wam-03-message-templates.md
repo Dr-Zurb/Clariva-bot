@@ -119,6 +119,12 @@ The old `_hindi` visit templates are unused and were left in place.
 
 **Phone test, 14 Dec 2026, 12:49 pm:** one made-up `rx_ready_pdf` (English) was sent to the owner's phone through Meta's API, outside the app. It arrived within the minute with the PDF attached, although Meta's first answer was `held_for_quality_assessment`. The app's own route, a signed link to the stored PDF, is still untested. So are the visit templates.
 
+**22 Dec 2026, later: these approvals were lost when 1250 left the Business app. See `wam-02`. The 10 templates the app uses were submitted again the same evening on the new account and are waiting for Meta.**
+
+**22 Dec 2026: all approved.** The owner's WhatsApp Manager, Axolem account, shows `visit_booked`, `visit_reminder`, `visit_checkin` and `visit_starting` as Active in English and Hindi (last edited 14 Dec), plus `rx_ready_pdf` and `rx_ready_pdf_hindi`. 17 templates, all Active, 0 sent in the last 7 days.
+
+**Phone test, 22 Dec 2026, 8:57 pm:** the four English visit templates were sent to the owner's phone with made-up details, through the app's own sender (`sendWhatsappTemplate`), run by hand with the switch on for that run only. Meta accepted all four. **The owner confirmed all four arrived.** The button address (`https://axolem.com/my-visit?token=demo`) was opened in a browser and loads the visit page, which says the made-up link is not valid, as expected. A tap on the phone itself is not confirmed. The four Hindi templates were sent the same way at 9:03 pm and Meta accepted all four. **The owner confirmed all of them arrived.** The app puts an English time ("Wed, 23 Dec, 4:30 pm") inside the Hindi sentence. The visit page's error text ("Invalid consultation token format") is too technical for a patient.
+
 `visit_booked_prep` has the same button fault. The app does not send it, so it is left alone. Three Hindi templates have no STOP line. Add it when they are recreated.
 
 ---

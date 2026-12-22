@@ -118,4 +118,66 @@ So it has to leave the WhatsApp Business app before any real patient is messaged
 - [ ] Check that Meta returns `is_on_biz_app: false`
 - [ ] Then the profile text, display name review, username, and webhook
 
-The number is offline during the switch. Templates belong to the Messaging account, so they should stay, but this is not confirmed. A copy of all of them is in [`templates-copy-2026-12-14.json`](../templates-copy-2026-12-14.json).
+The number is offline during the switch. Templates belong to the Messaging account, so they should stay, but this is not confirmed. **Re-checked 22 Dec 2026: treat the templates as at risk.** Wati's guide says the switch creates a new Messaging account and every template must be recreated and approved again. Meta's pages do not say what happens to the account, the templates or the phone number id. Meta puts the disconnect under Settings → Account → Business Platform, Wati under Business tools. Do not delete the number in WhatsApp Manager: that takes it out of the Messaging account, and Meta blocks it for 30 days after a paid message. Ask Meta support before the disconnect, and test the visit templates on the owner's phone first, while the number still works. A copy of all of them is in [`templates-copy-2026-12-14.json`](../templates-copy-2026-12-14.json).
+
+---
+
+## Found on 22 Dec 2026: patients see the number, not "Axolem"
+
+The test messages showed the bare number in the chat list, with our logo. `verified_name` is "Axolem", but [Meta says](https://developers.facebook.com/documentation/business-messaging/whatsapp/display-names) that value does not mean the name is approved, and an unsaved chat shows the name only once it is. The number's health status says: "Your display name has not been approved yet. Your message limit will increase after the display name is approved." `name_status` is `AVAILABLE_WITHOUT_REVIEW`, and the limit is 250.
+
+**The name review has to wait for the move.** On 22 Dec the owner's screen showed every button on the number's Profile page greyed out, including Display name → Edit and Username → Create. Meta's pages do not explain this. [Wati](https://support.wati.io/en/articles/11822421) says a number shared with the Business app does not get the standard name review: either pay for Meta Verified or move the number to the API only. So the move is also the fix for the name.
+
+- [ ] Owner: ask Meta support about the templates, the phone number id and the name review before the move. Ticket at `https://business.facebook.com/direct-support/`; [Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/support) aims for a first reply within 24 hours on business days. Never include the token or app secret
+- [ ] After the move: WhatsApp Manager → Account tools → Phone numbers → the 1250 number → Profile → Display name → Edit, and send it for review. Not confirmed: whether the same name can be sent again
+- [ ] After approval, Meta may need the number registered again with its PIN within 14 days
+- [ ] The business profile still says "Get latest Trendy Products" (from kivshop). Fix it after the move and before the name review
+- [ ] Username (for example `axolem`): optional, after the move. The Business app on 1250 shows "Reserve username", but do not reserve it there yet: a username belongs to one number, and Meta does not say whether it survives deleting the account. [Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids) shows the approved business name first, then the username, then the number. A number shared with the Business app can only manage it in that app. Meta also asks for a higher messaging limit, and a name used by a Facebook Page or Instagram account must be linked to the number
+- [ ] Do not go live before the name is approved
+
+**Decided by the owner, 22 Dec 2026: keep 1250.** The option of a new number was put to the owner and turned down, so the move goes ahead once Meta support has answered. The option, for the record: the 14 Dec decision was one number for everything. Since then two things changed: the move may cost the templates, and the name review is locked until the move. A fresh SIM that was never on WhatsApp, added to the same Axolem Messaging account (step 4.2), would avoid deleting anything: 1250 and its chats stay as they are, and the 17 approved templates sit on the account, not the number. Checked the same day through Meta's API: the account is approved, the business is verified, 17 of 17 templates are approved, and 1250 is its only number. Not confirmed: that Meta accepts a second number on this account, and that its name review is open. Both can be seen by trying, with nothing lost.
+
+### Meta's answer, 22 Dec 2026 (from its AI assistant, not a person)
+
+Asked in Direct Support from the owner's sign-in, with the Axolem account attached. The assistant said:
+
+- Delete the account in the Business app (Settings → Account → Delete my account), then register the number again with `POST /<PHONE_NUMBER_ID>/register`. It did not mention the Disconnect step
+- The Messaging account, the 17 approved templates and the phone number id all stay the same
+- No waiting period
+- The name can be sent for review after the move, then the number is registered once more
+
+This disagrees with Wati, which says a new account is created and the templates are lost. No person at Meta has confirmed either. It also said our app needs App Review and is not subscribed to the Messaging account. The subscription belongs to the webhook step. App Review was not looked into; do not start it on the assistant's word.
+
+**Before the move, 22 Dec 2026:** 1250 is connected, `is_on_biz_app: true`, name not approved, 17 of 17 templates approved. A fresh copy of the templates is in [`templates-copy-2026-12-22.json`](../templates-copy-2026-12-22.json), without the sample-file links. The owner does not need the kivshop chats, so there is no backup step. The worst known case is submitting the templates again.
+
+**Disconnect is required.** On 22 Dec the Business app refused to delete the account: "This account is still connected to the Business Platform. Disconnect your account before deleting it." So the order is Disconnect, check the templates and the number through the API, then delete.
+
+**First disconnect attempt, 22 Dec 2026: it did not take effect.** "Disconnect account" on the delete warning only opened "Business apps and services", which listed nothing to disconnect, and the app still refused to delete the account. Checked through the API at 9:33, 9:35 and 9:41 pm: still `CONNECTED` and `is_on_biz_app: true`, same phone number id, 17 of 17 templates approved. Nothing has been deleted.
+
+Order to try next:
+
+1. [Meta's documented place](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users): Settings → Account → Business Platform → Disconnect Account
+2. If nothing is listed there either: register 1250 in the ordinary WhatsApp app, then delete the account from there. [Meta lists this](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/account_update) as a reason a shared number is disconnected (`BUSINESS_DOWNGRADE`), and [Wati](https://support.wati.io/en/articles/11822421) uses it to take a number out of the Business app. It must not replace the owner's personal WhatsApp on the same phone. The effect on the templates is not documented
+3. The API cannot do it: Meta blocks deregistering a number that is also in the Business app
+
+**22 Dec 2026, 9:47 pm: step 1 above does not work.** On this phone Settings → Account → Business Platform opens the same empty "Business apps and services" page, with no Disconnect button. Meta still returns `CONNECTED` and `is_on_biz_app: true`. Next: update the app, restart the phone and try the delete once more, then step 2 through [Add account](https://blog.whatsapp.com/multiple-accounts-coming-to-whatsapp) in the ordinary WhatsApp app, so the owner's personal number stays signed in. Check the API again before anything is deleted there.
+
+### 22 Dec 2026, 9:54 pm: 1250 is out of the Business app, and the Messaging account went with it
+
+The owner added 1250 to the ordinary WhatsApp app as a second account, which signed it out of WhatsApp Business. Right after, the Axolem Messaging account (ending 9096), its 17 approved templates and the phone number id (ending 8537) could no longer be reached: the API says they do not exist, WhatsApp Manager says there is no access, and Business Settings lists only the Test Messaging Account. Wati's warning was right and Meta's AI assistant was wrong. Any prepaid balance on that account is not checked.
+
+- [x] Owner: delete the 1250 account in the ordinary WhatsApp app (Settings → Account → three dots). Done 22 Dec 2026, as reported by the owner
+- [x] New Messaging account "Axolem" (id 1183034437557313) created 22 Dec 2026 with 1250, verified by an SMS code the owner entered. Category Medical and health, website axolem.com (Meta had prefilled haloaid.com). Meta shows the account as approved. There was no waiting period for the number
+- [x] System user ("Employee") has full access to the new account, 22 Dec 2026
+- [x] Owner registered the number with their own PIN, 22 Dec 2026. Meta returns `CONNECTED`, `CLOUD_API`, `is_on_biz_app: false`. The PIN is kept by the owner only
+- [x] The 10 templates the app uses were submitted on 22 Dec 2026, read back with the same wording, all PENDING. The two prescription ones carry a made-up sample PDF. Source: [`templates-copy-2026-12-22.json`](../templates-copy-2026-12-22.json)
+- [ ] New phone number id 1510866305441501 in `WHATSAPP_CLOUD_PHONE_NUMBER_ID`: set locally 22 Dec 2026, still to do on Render
+- [x] Profile text: new description, Medical and health, axolem.com. The kivshop text is gone
+- [x] Owner added a payment method, 22 Dec 2026. Meta's block (error 141006) is gone. The old prepaid balance (about ₹100) is not on either account Meta lists
+- [ ] Name review: `AVAILABLE_WITHOUT_REVIEW`, not approved. Tried 22 Dec 2026: Edit opens, but Submit stays grey for the same name "Axolem". Nothing was submitted
+  - Meta's display-name page says the review starts by itself once the messaging limit goes above 250. Meta's limits page lists business verification as one route to 2,000. Ours is verified, but the limit is still 250 and WhatsApp Manager asks for more high-quality conversations
+  - Other verified businesses report the same block on Meta's developer forum, some for months, with support cases closed by Meta's AI agent
+  - Until approval, patients see the number. The message text still names the clinic or doctor and Axolem. This does not block sending (250 new conversations in 24 hours)
+- [x] Owner saved the new phone number ID on Render, 22 Dec 2026. The live server restarted right after and is healthy. The saved value itself was not read back
+- [x] Webhook connected, 22 Dec 2026: callback `https://backend-77rs.onrender.com/webhooks/whatsapp`, field `messages`, Axolem account subscribed to the app. Meta's check of the server passed. Instagram and Page webhooks unchanged. A real reply has not been tested yet
+- [ ] Before any patient uses it: put the message ID fix live. Meta's message IDs contain the phone number, and `/webhooks/whatsapp` was logging and storing them raw. Fixed in the working tree 22 Dec 2026 (the ID is hashed first, with tests), not deployed. No WhatsApp event had been received when this was found

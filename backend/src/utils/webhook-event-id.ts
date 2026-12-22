@@ -703,6 +703,31 @@ export function generateFallbackEventId(payload: unknown): string {
 }
 
 /**
+ * Idempotency key for one WhatsApp Cloud API change.
+ *
+ * Meta's message ids (wamid) contain the patient's phone number in base64.
+ * The key is logged and stored, so the id is hashed first. The same event
+ * always gives the same key, so repeats are still caught.
+ */
+export function whatsappChangeEventId(
+  value: Record<string, unknown>,
+  correlationId: string
+): string {
+  const first = (list: unknown): { id?: unknown; status?: unknown } | undefined =>
+    Array.isArray(list) ? (list[0] ?? undefined) : undefined;
+  const key = (id: string): string =>
+    `whatsapp:${createHash('sha256').update(id).digest('hex')}`;
+
+  const status = first(value.statuses);
+  if (typeof status?.id === 'string' && status.id) {
+    return `${key(status.id)}:${typeof status.status === 'string' ? status.status : 'status'}`;
+  }
+  const message = first(value.messages);
+  if (typeof message?.id === 'string' && message.id) return key(message.id);
+  return `whatsapp:${correlationId}`;
+}
+
+/**
  * Extract event ID with automatic fallback
  *
  * Attempts platform-specific extraction first, falls back to hash if not available.
