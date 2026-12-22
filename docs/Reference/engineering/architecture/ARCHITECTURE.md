@@ -554,7 +554,7 @@ app.use(errorHandler);
 1. **correlationId FIRST** - Must exist before body parsers (ensures correlation ID exists even if parsing fails)
 2. **requestTiming second** - Needs correlationId, needed by requestLogger for duration
 3. **Body parsers AFTER correlationId** - If parsing fails, correlation ID already exists for error logging
-4. **sanitizeInput after body parsing** - Sanitizes parsed body
+4. **sanitizeInput after body parsing** - Sanitizes parsed body (skips My notes, which keeps text as typed)
 5. **Security & compression** - Helmet, CORS, compression
 6. **requestLogger after timing** - Needs `req.startTime` and `req.correlationId`
 7. **Rate limiting** - After logging

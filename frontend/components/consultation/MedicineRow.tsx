@@ -71,7 +71,7 @@ import {
   durationUnitTakesValue,
   extractRouteSite,
   formatDurationLegacyLabel,
-  formatMedicineSigLine,
+  formatMedicineSigWithStrength,
   getRouteSiteCatalog,
   resolveDurationUnitInput,
   resolveRouteCodeInput,
@@ -184,7 +184,7 @@ function MedicineRowSummary({
   dragHandleProps,
   onRefine,
 }: MedicineRowSummaryProps) {
-  const sigLine = formatMedicineSigLine(value);
+  const sigLine = formatMedicineSigWithStrength(value);
   const labelName = value.medicineName.trim() || `Medicine ${index + 1}`;
 
   function handleKeyDown(e: KeyboardEvent<HTMLDivElement>) {
@@ -417,7 +417,7 @@ export default function MedicineRow({
   }
 
   const canCollapse = hasName && !rowDisabled && !!onRequestCollapse;
-  const sigLine = formatMedicineSigLine(value);
+  const sigLine = formatMedicineSigWithStrength(value);
   const collapseLabel = value.medicineName.trim() || `Medicine ${index + 1}`;
 
   const strengthParsed = resolveStrengthFields(value.dosage);

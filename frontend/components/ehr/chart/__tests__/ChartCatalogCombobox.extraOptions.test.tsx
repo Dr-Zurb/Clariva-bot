@@ -120,3 +120,46 @@ describe("ChartCatalogCombobox extra options", () => {
     expect(input).toHaveValue("cb");
   });
 });
+
+describe("ChartCatalogCombobox with an empty box", () => {
+  it("takes a row reached with the arrow keys", () => {
+    const { input, onSelectExtra } = setup([TEMPLATE, { id: "t2", label: "Second" }]);
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSelectExtra).toHaveBeenCalledWith("t2");
+  });
+
+  it("does nothing on a plain Enter, also when the pointer rests on a row", () => {
+    const { input, onCommit, onSelectExtra } = setup([TEMPLATE]);
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.mouseEnter(screen.getByRole("option", { name: /CBC and fever/ }));
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(onSelectExtra).not.toHaveBeenCalled();
+  });
+});
+
+describe("ChartCatalogCombobox that only finds", () => {
+  it("says when nothing fits, and Enter keeps the text", () => {
+    const onCommit = vi.fn();
+    render(
+      <ChartCatalogCombobox
+        inputId="find-combo"
+        ariaLabel="Find"
+        placeholder="Search"
+        catalogOptions={[]}
+        filterCatalog={() => []}
+        resolveCatalog={() => undefined}
+        noMatchText="Nothing here."
+        onCommit={onCommit}
+      />,
+    );
+    const input = screen.getByRole("combobox", { name: "Find" });
+    fireEvent.change(input, { target: { value: "knee" } });
+    expect(screen.getAllByRole("option").map((row) => row.textContent)).toEqual(["Nothing here."]);
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(input).toHaveValue("knee");
+  });
+});

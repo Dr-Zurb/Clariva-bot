@@ -417,4 +417,135 @@ describe("MedicineCaptureBar", () => {
       }),
     ]);
   });
+
+  describe("putting a frequent medicine in the box to edit", () => {
+    const PARACETAMOL_COMBO = {
+      ...MULTIVITAMIN_COMBO,
+      medicineName: "Paracetamol",
+      nameKey: "paracetamol",
+      dosage: "650 mg",
+      frequencyCode: "TID",
+      durationValue: 5,
+      duration: "5 days",
+      foodTiming: "after_food",
+      form: "tablet",
+      drugMasterId: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+    };
+    const LINE = "Tab Paracetamol 650 mg 1 tab TID 5 days After food";
+
+    async function openList(combos: unknown[] = [PARACETAMOL_COMBO]) {
+      mockUseDoctorMedicineCombos.mockReturnValue({
+        combos,
+        isLoading: false,
+        clearCombo: mockClearCombo,
+      });
+      renderBar();
+      const input = getCaptureInput() as HTMLInputElement;
+      fireEvent.change(input, { target: { value: "para" } });
+      await screen.findByTestId("medicine-combo-list");
+      return input;
+    }
+
+    it("tells two strengths of the same medicine apart", async () => {
+      await openList([
+        PARACETAMOL_COMBO,
+        { ...PARACETAMOL_COMBO, dosage: "500 mg" },
+      ]);
+      const [first, second] = screen.getAllByTestId("medicine-combo-option");
+      expect(first).toHaveTextContent("Paracetamol · 650 mg · 1 tab · TID");
+      expect(second).toHaveTextContent("Paracetamol · 500 mg · 1 tab · TID");
+    });
+
+    it("fills the box on the right arrow and adds nothing", async () => {
+      const input = await openList();
+      fireEvent.keyDown(input, { key: "ArrowRight" });
+
+      expect(input).toHaveValue(LINE);
+      expect(onAddMedicines).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("medicine-combo-list")).not.toBeInTheDocument();
+      expect(screen.getByText(/adds/i)).toHaveTextContent(
+        "Paracetamol · 650 mg · 1 tab · TID · 1-1-1 · 5 days · After food"
+      );
+    });
+
+    it("fills the highlighted row, not the first", async () => {
+      const input = await openList([
+        PARACETAMOL_COMBO,
+        { ...PARACETAMOL_COMBO, dosage: "500 mg" },
+      ]);
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      fireEvent.keyDown(input, { key: "ArrowRight" });
+      expect(input.value).toMatch(/500 mg/);
+    });
+
+    it("fills the box from the edit button and adds nothing", async () => {
+      const input = await openList();
+      fireEvent.mouseDown(
+        screen.getByRole("button", { name: "Edit before adding" })
+      );
+      expect(input).toHaveValue(LINE);
+      expect(onAddMedicines).not.toHaveBeenCalled();
+    });
+
+    it("adds the edited line with the catalog link kept", async () => {
+      const input = await openList();
+      fireEvent.keyDown(input, { key: "ArrowRight" });
+      fireEvent.change(input, {
+        target: { value: LINE.replace("5 days", "3 days") },
+      });
+      fireEvent.keyDown(input, { key: "Enter" });
+
+      expect(onAddMedicines).toHaveBeenCalledTimes(1);
+      expect(onAddMedicines).toHaveBeenCalledWith([
+        expect.objectContaining({
+          medicineName: "Paracetamol",
+          dosage: "650 mg",
+          frequencyCode: "TID",
+          durationValue: 3,
+          foodTiming: "after_food",
+          drugMasterId: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        }),
+      ]);
+      expect(input).toHaveValue("");
+    });
+
+    it("does not carry the link to a medicine typed after emptying the box", async () => {
+      const input = await openList();
+      fireEvent.keyDown(input, { key: "ArrowRight" });
+      fireEvent.change(input, { target: { value: "" } });
+      fireEvent.change(input, {
+        target: { value: "Paracetamol 500 mg od" },
+      });
+      fireEvent.keyDown(input, { key: "Enter" });
+      await waitFor(() => expect(onAddMedicines).toHaveBeenCalled());
+      expect(onAddMedicines).toHaveBeenCalledWith([
+        expect.objectContaining({ dosage: "500 mg", drugMasterId: null }),
+      ]);
+    });
+
+    it("moves the cursor as usual when it is not at the end", async () => {
+      const input = await openList();
+      input.setSelectionRange(2, 2);
+      const notCaptured = fireEvent.keyDown(input, { key: "ArrowRight" });
+      expect(notCaptured).toBe(true);
+      expect(input).toHaveValue("para");
+    });
+
+    it("fills a catalog row on the right arrow, same as Enter", async () => {
+      mockSearchDrugs.mockResolvedValue({
+        data: {
+          results: [
+            catalogDrug("Prednisolone", { form: "tablet", strength: "10mg" }),
+          ],
+        },
+      });
+      renderBar();
+      const input = getCaptureInput();
+      fireEvent.change(input, { target: { value: "predni" } });
+      await screen.findByTestId("medicine-catalog-option");
+      fireEvent.keyDown(input, { key: "ArrowRight" });
+      expect(input).toHaveValue("Tab Prednisolone 10mg");
+      expect(onAddMedicines).not.toHaveBeenCalled();
+    });
+  });
 });

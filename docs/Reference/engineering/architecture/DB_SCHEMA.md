@@ -675,6 +675,26 @@ A doctor's own patient guides, and the QR page that shows them. Columns and chec
 
 ---
 
+### `doctor_note_pages` (migration 307)
+
+My notes: the pages a doctor writes for themselves. Not part of a patient's record. Replaces `doctor_own_notes` (306), which 307 drops.
+
+A row has either a `day` (one page a day for each doctor) or a `title` (a page the doctor named, up to 80 characters), never both. `lines` is a JSON list of `{ id, kind, text, done }`, in order, some with `indent`, `marks` or `picture` (CONTRACTS.md, My notes). Rows from before 308 need no change. `version` goes up on every save, so two screens cannot overwrite each other. `is_empty` is worked out from `lines`. Deleting the doctor's login deletes the rows.
+
+**RLS:** a doctor can read their own rows. The service role does all writes. **Do not log** `title` or `lines`.
+
+---
+
+### `doctor_note_pictures` (migration 308)
+
+One row for each picture in My notes: `id`, `doctor_id`, `unused_since`, `created_at`. The file has the same id in the private bucket `doctor-note-pictures`, up to 4 MB. The pages say where a picture is; this table says whose it is.
+
+`note_pictures_to_delete(p_limit)` sets `unused_since` on pictures that are on none of the doctor's pages, clears it on any that came back by Undo, and gives the ids unused for over a day. A job on the server runs it every six hours, deletes the files, then the rows. Deleting the doctor's login empties `doctor_id`, so the same job deletes the files too.
+
+**RLS:** a doctor can read their own rows. The service role does all writes.
+
+---
+
 ### `visit_documents` (migrations 233, 236)
 
 **Purpose:** Appointment-scoped clinical documents captured at the front desk (lab reports, old prescriptions, imaging). Parent row holds the label; pages are separate files.

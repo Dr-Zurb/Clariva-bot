@@ -688,6 +688,167 @@ describe("Add handout in a visit", () => {
   });
 });
 
+describe("quick adding in the Advice card", () => {
+  const box = () => screen.getByRole("combobox", { name: "Search your handouts" });
+  const strip = () => screen.getByTestId("advice-handouts-strip");
+  const rows = () => screen.queryAllByRole("option").map((row) => row.textContent);
+  /** The rows come once the library is in. */
+  const type = async (text: string) => {
+    fireEvent.focus(box());
+    fireEvent.change(box(), { target: { value: text } });
+    await waitFor(() => expect(rows()).not.toEqual(["Loading your library…"]));
+  };
+  const enter = () => fireEvent.keyDown(box(), { key: "Enter" });
+  const drop = (files: File[], target: HTMLElement = strip()) =>
+    fireEvent.drop(target, { dataTransfer: { types: ["Files"], files } });
+
+  function fileUploads() {
+    getPrescriptionUploadUrl.mockResolvedValue({ data: { path: "p/advice/a", token: "up" } });
+    upload.mockResolvedValue({ error: null });
+    let made = 0;
+    registerPrescriptionAttachment.mockImplementation(async () => ({
+      data: {
+        attachment: {
+          id: `a${(made += 1)}`,
+          file_path: "p/advice/a.pdf",
+          file_type: "application/pdf",
+        },
+      },
+    }));
+  }
+
+  it("offers guides on a click, and says where each one is", async () => {
+    show(<Visit rxId="rx-1" />);
+    await waitFor(() => expect(api.fetchHandoutLibrary).toHaveBeenCalled());
+    fireEvent.focus(box());
+    await waitFor(() =>
+      expect(rows()).toEqual([
+        "BP care at homePDF",
+        "Inhaler videoVideo on YouTube",
+        "Stretches · Knee pain › HindiPDF",
+      ]),
+    );
+  });
+
+  it("gives the first match on Enter, shows it at once, and stays ready for the next", async () => {
+    let saved: () => void = () => undefined;
+    api.giveHandouts.mockImplementation(
+      () =>
+        new Promise<void>((done) => {
+          saved = done;
+        }),
+    );
+    show(<Visit rxId="rx-1" />);
+    await type("knee");
+    enter();
+    expect(screen.getByTestId("advice-handouts-adding")).toHaveTextContent("Stretches");
+    expect(box()).toHaveValue("");
+    await waitFor(() => expect(api.giveHandouts).toHaveBeenCalledWith("t", "rx-1", ["h3"]));
+
+    // The second one waits for the first.
+    await type("bp");
+    enter();
+    expect(screen.getAllByTestId("advice-handouts-adding")).toHaveLength(2);
+    expect(api.giveHandouts).toHaveBeenCalledTimes(1);
+
+    const stretchesGiven = { ...given, handoutId: "h3", title: "Stretches" };
+    api.fetchPrescriptionHandouts.mockResolvedValue([stretchesGiven]);
+    saved();
+    await waitFor(() => expect(api.giveHandouts).toHaveBeenLastCalledWith("t", "rx-1", ["h1"]));
+    expect(await screen.findByRole("button", { name: "Open Stretches" })).toBeInTheDocument();
+    api.fetchPrescriptionHandouts.mockResolvedValue([stretchesGiven, given]);
+    saved();
+    expect(await screen.findByRole("button", { name: "Open BP care at home" })).toBeInTheDocument();
+    expect(screen.queryByTestId("advice-handouts-adding")).not.toBeInTheDocument();
+  });
+
+  it("says why nothing is offered, and never adds the typed words", async () => {
+    api.fetchPrescriptionHandouts.mockResolvedValue([given]);
+    show(<Visit rxId="rx-1" />);
+    await screen.findByRole("button", { name: "Open BP care at home" });
+    await type("bp care");
+    expect(rows()).toEqual(["Already given at this visit."]);
+    await type("asthma");
+    expect(rows()).toEqual(["Nothing in your library matches “asthma”."]);
+    enter();
+    fireEvent.keyDown(box(), { key: "Enter", shiftKey: true });
+    expect(box()).toHaveValue("asthma");
+    expect(api.giveHandouts).not.toHaveBeenCalled();
+  });
+
+  it("takes the guide away again and shows why when it could not be saved", async () => {
+    api.giveHandouts.mockRejectedValue(new Error("This prescription cannot be edited"));
+    show(<Visit rxId="rx-1" />);
+    await type("bp");
+    enter();
+    expect(await screen.findByRole("alert")).toHaveTextContent("cannot be edited");
+    expect(screen.queryByTestId("advice-handouts-adding")).not.toBeInTheDocument();
+  });
+
+  it("stops when the visit is full", async () => {
+    api.fetchPrescriptionHandouts.mockResolvedValue(
+      Array.from({ length: 8 }, (_, n) => ({ ...given, handoutId: `g${n}`, title: `G${n}` })),
+    );
+    show(<Visit rxId="rx-1" />);
+    await screen.findByText("G7");
+    expect(box()).toBeDisabled();
+    expect(box()).toHaveAttribute("placeholder", "This visit has the most guides it can hold");
+  });
+
+  it("keeps a dropped file for this patient only, on the same draft as a guide", async () => {
+    fileUploads();
+    let make: (value: unknown) => void = () => undefined;
+    createPrescription.mockImplementation(
+      () =>
+        new Promise((done) => {
+          make = done;
+        }),
+    );
+    show(<Visit rxId={null} />);
+    await type("bp");
+    enter();
+    drop([pdf("plan.pdf"), pdf("diet.pdf")]);
+    expect(screen.getAllByTestId("advice-handouts-pending")).toHaveLength(2);
+    await waitFor(() => expect(createPrescription).toHaveBeenCalled());
+    make({ data: { prescription: { id: "rx-new" } } });
+    expect(await screen.findAllByTestId("advice-handouts-item")).toHaveLength(2);
+    expect(createPrescription).toHaveBeenCalledTimes(1);
+    expect(getPrescriptionUploadUrl).toHaveBeenCalledWith(
+      "t",
+      "rx-new",
+      expect.objectContaining({ category: "advice" }),
+    );
+    expect(api.giveHandouts).toHaveBeenCalledWith("t", "rx-new", ["h1"]);
+    expect(api.createHandout).not.toHaveBeenCalled();
+  });
+
+  it("says which files it cannot take", async () => {
+    fileUploads();
+    show(<Visit rxId="rx-1" />);
+    drop([new File(["x"], "a.mp4", { type: "video/mp4" })]);
+    expect(await screen.findByRole("alert")).toHaveTextContent("For a video, use Add handout.");
+    drop(Array.from({ length: 10 }, (_, n) => pdf(`${n}.pdf`)));
+    expect(await screen.findAllByTestId("advice-handouts-item")).toHaveLength(8);
+    expect(screen.getByRole("alert")).toHaveTextContent("Only 8 files fit here. 2 not added.");
+  });
+
+  it("leaves a file dropped on the window to the window", async () => {
+    show(<Visit rxId="rx-1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Add handout" }));
+    drop([pdf("plan.pdf")], await screen.findByRole("dialog"));
+    expect(screen.queryByTestId("advice-handouts-pending")).not.toBeInTheDocument();
+    expect(getPrescriptionUploadUrl).not.toHaveBeenCalled();
+  });
+
+  it("has no search and takes no files on a finished visit", async () => {
+    show(<Visit rxId="rx-1" disabled />);
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("advice-handouts-add")).not.toBeInTheDocument();
+    drop([pdf("plan.pdf")]);
+    expect(getPrescriptionUploadUrl).not.toHaveBeenCalled();
+  });
+});
+
 describe("the Handouts button in the top bar", () => {
   const button = () => screen.queryByRole("button", { name: "Handouts" });
 

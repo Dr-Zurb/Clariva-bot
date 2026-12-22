@@ -400,3 +400,27 @@ describe("PrescriptionPatientPreview", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("letterheadPreviewModelFromRx medicines", () => {
+  it("puts the form in front of the medicine name", () => {
+    const model = letterheadPreviewModelFromRx({
+      ...viewModel,
+      medicines: [
+        {
+          medicineName: "Ceftriaxone",
+          form: "injection",
+          dosage: "1 g",
+          route: null,
+          routeCode: "IV",
+          frequency: null,
+          frequencyCode: "BID",
+          duration: null,
+          durationValue: 5,
+          durationUnit: "days",
+          instructions: null,
+        },
+      ],
+    });
+    expect(model.rx?.medicines?.[0]?.name).toBe("Inj Ceftriaxone");
+  });
+});

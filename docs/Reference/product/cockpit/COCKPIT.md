@@ -102,7 +102,7 @@ fires `sendAndFinish` regardless of where the `plan` tab is dragged.
 ├──────────────────────────────────────────────────────────────────────────┤
 │ SafetyStickyStrip (anchored — never in the tree)                          │
 ├──────────────────────────────────────────────────────────────────────────┤
-│ Palette: [describe…] [S][O][A][P] [Rx pad·SOAP] [Layouts] [Handouts] [undo][redo] [fullscreen] [AxoAid] │
+│ Palette: [describe…] [S][O][A][P] [Rx pad·SOAP] [Layouts] [Handouts] [My notes] [undo][redo] [fullscreen] [AxoAid] │
 ├───────────────────────────┬──────────────────────────────────────────────┤
 │ ┌ Snapshot │ History │     │ ┌ Consult │ Subjective │ [section chrome] │   │
 │ │  (tabs)  │         │     │ │  (tabs) │            │ expand/clear…    │   │
@@ -638,6 +638,54 @@ Working Dx + DDx chips; hosts canonical `id="diagnosis"`. PatientRibbon 🎯
 focuses this input. `AssessmentSection` inside Plan hides duplicate Dx when the
 strip is present.
 
+### My notes
+
+**My notes** in the top row opens a small pad over the visit for the doctor's own notes
+(owner, 21 Dec 2026: part notebook, part sticky pad). It is the same pad as on every other
+doctor page, and Ctrl/Cmd+J opens it even while typing in the Rx pad.
+
+- **Pages.** A new page each day, and pages the doctor names. Two are there from the start:
+  Topics to study and Fix in clinic. A new page offers more names, and is kept only once it
+  has a name or writing.
+- **One bar at the top** has the page's name, New page, Open full and Close. The name opens
+  the list of pages over the pad: today, then named pages, last written on first, then
+  earlier days. From nine pages on, the list has a Find box. The bar is soft blue: amber is
+  for warnings and violet for AxoAid (owner, 21 Dec 2026).
+- **Lines** are a heading, a tick, a bullet, a number, a picture or plain. Enter gives
+  another of the same, and Enter on a blank one ends the list. "- ", "[] ", "1. " and "# "
+  at the start of a line work too. Tab and Shift+Tab indent all the selected lines.
+- **It writes like any notes app** (owner, 21 Dec 2026: "all basic notes features"). Any lines
+  can be selected, copied, cut and pasted together. Undo and Redo are always on the toolbar,
+  never in the menu (owner, 21 Dec 2026). Bold, italic, underline, strike
+  through and highlight. What is pasted from a website or Word keeps its headings, lists,
+  styles and links, and none of its pictures.
+- **Links.** A typed web address becomes one. The link button puts one on the selected words.
+  With the cursor in a link, a bar offers Open, change and remove.
+- **Pictures** from the button (the camera on a phone), pasted, or dropped in. Each is made
+  smaller first, which also removes where the photo was taken. A press shows it large. One
+  that has not reached the server says so on the picture, and is sent again by itself.
+- **Move to** puts the selected lines at the end of a named page. In the small pad it is behind
+  the dots, with the buttons that do not fit. One plain line becomes a tick line there.
+- **It saves by itself.** With no internet the words stay, the button shows a warning, and
+  it tries again. The same page changed on two screens keeps the lines from both.
+- **Small and full.** The pad can be dragged, does not block the page, and opens on today.
+  Open full keeps the list beside the page.
+- **Rename and Delete** are in a small menu behind the dots beside each page in the list, in
+  both sizes. An earlier day has only a bin, and today has neither. Delete asks first, in the
+  same menu, so the list never moves.
+- **Every visit starts with it shut**, because the patient may see the screen. Closing it
+  puts the cursor back where it was.
+- A phone has the button beside AxoAid.
+
+Not built, on purpose: reminders, due dates, colours, tables, folders, and a search inside
+the notes.
+
+Files: `components/my-notes/` (`MyNotesProvider.tsx` wraps the dashboard, `MyNotesPad.tsx`
+is both sizes, `PageList.tsx` the list, `NotePageEditor.tsx` the page), `lib/my-notes/`
+(`notes-store.ts` saves, `note-pictures.ts` sends pictures, `editor.ts` and `commands.ts` are
+the Tiptap editor, `pasted-lines.ts` reads what is pasted), `own-note-service.ts`. The editor
+loads after the page, so it does not slow the dashboard down.
+
 ### Handouts (Advice)
 
 **Handouts** in the top row, next to Layouts, and **Add handout** in Advice open the
@@ -645,6 +693,16 @@ same window (owner, 13 Dec 2026). **My library** is the doctor's files in folder
 **Add new** takes a file or a link. The same library is a full page in Settings,
 Practice setup, My handouts.
 
+- **Quick adding in the Advice card** (owner, 21 Dec 2026). A search box under the
+  Handouts heading finds a guide in any folder and gives it, without the window. A click
+  in the empty box lists the guides given last and most often, then the rest by name.
+  Enter takes the first match, and a guide whose own name fits comes before one whose
+  folder fits. The box empties and stays ready for the next one. The guide shows at once
+  as "Adding…". Guides picked quickly are saved one after another. The box only finds:
+  typed words are never added.
+- **Add file, or a file dropped anywhere on the Handouts part, is always for this patient
+  only.** A PDF or a photo, up to 8. Nothing dropped there can reach the library or the
+  QR page. A video or a link still goes through Add handout.
 - **It works like the files on a computer, on purpose** (owner: "no need to invent
   anything new here"). Folders inside folders to any depth, a path to go back by,
   list or icon view, drag and drop, right click, rename, move, trash, and dropping in
@@ -688,7 +746,8 @@ Practice setup, My handouts.
 - The PDF made ready before printing is dropped when the guides or the ticks change
   (`givenHandoutsPrintKey`).
 
-Files: `AdviceHandoutsStrip.tsx`, `VisitHandoutsButton.tsx`, `VisitHandoutsDialog.tsx`,
+Files: `AdviceHandoutsStrip.tsx`, `VisitHandoutSearch.tsx`, `VisitHandoutsButton.tsx`,
+`VisitHandoutsDialog.tsx`,
 `components/handouts/` (`HandoutBrowser.tsx` is the library), `lib/handout-tree.ts`,
 `lib/handout-upload.ts`, `doctor-handout-folder-service.ts`,
 `prescription-handout-service.ts`, `handout-print-service.ts`,
@@ -728,6 +787,30 @@ On a desktop, AxoAid opens beside the chart with no dark overlay (AG-16).
 The chart stays visible, scrolls, and takes clicks and typing. Esc closes AxoAid
 only when focus is inside the sheet. Every other sheet, including Previous Rx, keeps
 the overlay. At 640px or less, AxoAid is full screen and modal, as before.
+
+### Medicine box: Enter and the right arrow (owner, 21 Dec 2026)
+
+Type two letters in Medications and one list opens: the doctor's frequent
+medicines, their templates, then our catalog.
+
+| Highlighted row | Enter | Right arrow |
+|---|---|---|
+| Frequent medicine | Adds it | Puts the full line in the box, to edit |
+| Our catalog | Puts it in the box; Enter again adds it | Same as Enter |
+| Template | Adds all its medicines, once the doctor has moved to it | Nothing |
+
+- The right arrow picks a row only with the cursor at the end of the text;
+  anywhere else it moves the cursor. The pencil on a frequent row does the same,
+  for screens without arrow keys.
+- On a line put in the box this way, only what the doctor changed comes from the
+  text. The rest, with the catalog link behind the allergy and interaction checks,
+  stays the frequent medicine's (`frontend/lib/cockpit/medicine-combo-line.ts`).
+- The strength always shows: on frequent rows, medicine packs, template previews,
+  the "adds …" line, the medicine card (closed or open) and the last-visit lines
+  (`formatMedicineSigWithStrength`). A frequent row wraps on a narrow screen so
+  the strength is never cut off.
+- The past-medicines box in the patient's history has no right arrow: a pick
+  there is saved to the chart at once.
 
 ### Drug favorites + autocomplete ranking
 

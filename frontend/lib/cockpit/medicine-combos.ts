@@ -3,7 +3,7 @@
  */
 
 import type { DoctorMedicineCombo } from "@/lib/api/doctor-medicine-combos";
-import { formatMedicineSigLine } from "@/lib/medicineCodes";
+import { formatMedicineSigWithStrength } from "@/lib/medicineCodes";
 import type {
   DoseUnit,
   DurationUnit,
@@ -26,7 +26,7 @@ export function matchMedicineCombos(
 }
 
 export function formatMedicineComboSig(combo: DoctorMedicineCombo): string {
-  return formatMedicineSigLine({
+  return formatMedicineSigWithStrength({
     dosage: combo.dosage,
     doseQty: combo.doseQty,
     doseUnit: combo.doseUnit as DoseUnit | null,

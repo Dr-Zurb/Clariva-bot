@@ -124,6 +124,24 @@ describe("MedicineRow summary mode", () => {
     expect(screen.queryByLabelText("Dosage")).not.toBeInTheDocument();
   });
 
+  it("keeps the strength on the line once a dose is set, closed and open", () => {
+    const value = completeRow({
+      dosage: "650 mg",
+      doseQty: 1,
+      doseUnit: "tab",
+    });
+    const { unmount } = renderRow({}, { value, isEditing: false });
+    expect(screen.getByTestId("medicine-row-summary-2")).toHaveTextContent(
+      "Paracetamol · 650 mg · 1 tab · TID · 5 days"
+    );
+    unmount();
+
+    renderRow({}, { value, isEditing: true });
+    expect(
+      screen.getByTestId("medicine-row-collapse-header-2")
+    ).toHaveTextContent("650 mg · 1 tab · TID · 5 days");
+  });
+
   it("calls onRefine from the summary sparkles button without expanding", () => {
     const onRefine = vi.fn();
     const { onRequestEdit } = renderRow({}, { isEditing: false, onRefine });

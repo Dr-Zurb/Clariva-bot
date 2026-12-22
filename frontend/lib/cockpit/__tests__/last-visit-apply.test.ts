@@ -148,6 +148,18 @@ describe("last-visit-apply", () => {
     ).toContain("Dextromethorphan");
   });
 
+  it("shows the strength beside the dose on a last-visit medicine", () => {
+    const label = (dosage: string) =>
+      formatLastVisitMedicineLabel({
+        ...priorMed("Paracetamol"),
+        dosage,
+        doseQty: 1,
+        doseUnit: "tab",
+      });
+    expect(label("650 mg")).toContain("Paracetamol · 650 mg · 1 tab");
+    expect(label("500 mg")).not.toBe(label("650 mg"));
+  });
+
   it("carries a last-visit diagnosis as ongoing or resolved without duplicating", () => {
     const prior: DiagnosisRow = {
       id: "dx-1",

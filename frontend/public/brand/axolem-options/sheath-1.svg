@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 108" fill="none" role="img" aria-label="Axolem">
+  <defs>
+    <linearGradient id="s1" x1="70" y1="80" x2="290" y2="80" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0B2E6E" />
+      <stop offset="0.55" stop-color="#1E56E0" />
+      <stop offset="1" stop-color="#2E9BFF" />
+    </linearGradient>
+  </defs>
+  <text x="180" y="58" text-anchor="middle" fill="#0F2E6E" font-family="Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="52" font-weight="700" letter-spacing="-1.4">Axolem</text>
+  <path d="M78 86 H102" stroke="#1E56E0" stroke-width="2.4" stroke-linecap="round" />
+  <path d="M258 86 H282" stroke="#1E56E0" stroke-width="2.4" stroke-linecap="round" />
+  <rect x="102" y="78" width="156" height="16" rx="8" fill="url(#s1)" />
+  <circle cx="74" cy="86" r="4.5" fill="#0B2E6E" />
+  <circle cx="286" cy="86" r="4.5" fill="#2E9BFF" />
+</svg>

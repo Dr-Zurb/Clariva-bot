@@ -457,6 +457,56 @@ describe("DrugAutocomplete — extra options (combos above catalog)", () => {
     expect(onSelectExtra).not.toHaveBeenCalled();
   });
 
+  it("does nothing on the right arrow for a template, or where filling is off", async () => {
+    const onSelect = vi.fn();
+    const onSelectExtra = vi.fn();
+    const onFillExtra = vi.fn();
+    mockedSearch.mockResolvedValue({
+      data: { results: [makeDrug(drugA, "Multivitamin")] },
+    } as never);
+    const props = {
+      value: "multi",
+      onChange: vi.fn(),
+      onSelect,
+      onSelectExtra,
+      token: "test-token-1234567890",
+    };
+
+    // The past-medicines box: a pick there adds at once, so no `onFillExtra`.
+    const { unmount } = render(<DrugAutocomplete {...props} inputId="med-off" />);
+    const plain = screen.getByRole("combobox");
+    await act(async () => {
+      fireEvent.focus(plain);
+    });
+    await screen.findByTestId("medicine-catalog-option");
+    fireEvent.keyDown(plain, { key: "ArrowRight" });
+    expect(onSelect).not.toHaveBeenCalled();
+    unmount();
+
+    render(
+      <DrugAutocomplete
+        {...props}
+        inputId="med-template"
+        extraOptions={[{ id: "tpl", label: "Multi pack", pickOnly: true }]}
+        onFillExtra={onFillExtra}
+      />
+    );
+    const input = screen.getByRole("combobox");
+    await act(async () => {
+      fireEvent.focus(input);
+    });
+    await screen.findByTestId("medicine-catalog-option");
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    expect(screen.getByTestId("medicine-template-option")).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    fireEvent.keyDown(input, { key: "ArrowRight" });
+    expect(onFillExtra).not.toHaveBeenCalled();
+    expect(onSelectExtra).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("medicine-combo-edit")).not.toBeInTheDocument();
+  });
+
   it("fills the field from a catalog row without selecting an extra", async () => {
     const onSelect = vi.fn();
     const onSelectExtra = vi.fn();

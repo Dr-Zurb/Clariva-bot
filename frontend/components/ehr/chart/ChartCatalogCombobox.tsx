@@ -43,7 +43,7 @@ function buildRows(
   filtered: ChartCatalogOption[],
   query: string,
   resolveCatalog: (query: string) => string | undefined,
-  customLabel: (text: string) => string,
+  allowCustom: boolean,
 ): ComboboxRow[] {
   const trimmed = query.trim();
   const catalogMatch = trimmed ? resolveCatalog(trimmed) : undefined;
@@ -58,7 +58,7 @@ function buildRows(
       ...(opt.hint ? { hint: opt.hint } : {}),
     });
   }
-  if (trimmed && !catalogMatch) {
+  if (allowCustom && trimmed && !catalogMatch) {
     rows.push({ kind: "custom", text: trimmed });
   }
   return rows;
@@ -107,6 +107,11 @@ export interface ChartCatalogComboboxProps {
   filterCatalog: (options: ChartCatalogOption[], query: string) => ChartCatalogOption[];
   resolveCatalog: (query: string) => string | undefined;
   customLabel?: (text: string) => string;
+  /**
+   * For a box that only finds things and never adds the typed words themselves.
+   * Shown in the list when nothing fits. Enter then does nothing.
+   */
+  noMatchText?: string;
   onCommit: (payload: ChartCatalogCommit) => void;
   /** Rows shown above the catalog for the current text. The caller does the matching. */
   extraOptions?: readonly ChartCatalogExtraOption[];
@@ -141,6 +146,7 @@ export function ChartCatalogCombobox({
   filterCatalog,
   resolveCatalog,
   customLabel = (text) => `Add "${text}"`,
+  noMatchText,
   onCommit,
   extraOptions = NO_EXTRA_OPTIONS,
   onSelectExtra,
@@ -156,19 +162,23 @@ export function ChartCatalogCombobox({
   const listId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   /** Null until the doctor moves the highlight, so the default row can follow the text. */
   const [movedTo, setHighlighted] = useState<number | null>(null);
+  /** The row last reached with the arrow keys. */
+  const [keyRow, setKeyRow] = useState<number | null>(null);
 
+  const allowCustom = noMatchText === undefined;
   const trimmedQuery = query.trim();
   const filteredOptions = useMemo(
     () => filterCatalog(catalogOptions, query),
     [catalogOptions, filterCatalog, query],
   );
   const rows = useMemo(
-    () => buildRows(extraOptions, filteredOptions, query, resolveCatalog, customLabel),
-    [customLabel, extraOptions, filteredOptions, query, resolveCatalog],
+    () => buildRows(extraOptions, filteredOptions, query, resolveCatalog, allowCustom),
+    [allowCustom, extraOptions, filteredOptions, query, resolveCatalog],
   );
   const defaultIndex = useMemo(
     () =>
@@ -220,8 +230,16 @@ export function ChartCatalogCombobox({
   const tryCommitOnEnter = useCallback(
     (shiftKey: boolean) => {
       const trimmed = query.trim();
-      if (!trimmed) return;
-      if (shiftKey) {
+      // In an empty box Enter only takes a row the doctor moved to, never the first
+      // one or one the pointer happens to rest on.
+      const movedByKey = open && movedTo !== null && movedTo === keyRow;
+      if (!trimmed) {
+        const row = movedByKey ? rows[movedTo] : undefined;
+        if (row) commitRow(row);
+        return;
+      }
+      if (!allowCustom && rows.length === 0) return;
+      if (shiftKey && allowCustom) {
         onCommit({ kind: "custom", text: trimmed });
         finishCommit();
         return;
@@ -241,7 +259,20 @@ export function ChartCatalogCombobox({
       onCommit({ kind: "custom", text: trimmed });
       finishCommit();
     },
-    [catalogOptions, commitRow, finishCommit, highlighted, onCommit, query, resolveCatalog, rows],
+    [
+      allowCustom,
+      catalogOptions,
+      commitRow,
+      finishCommit,
+      highlighted,
+      keyRow,
+      movedTo,
+      onCommit,
+      open,
+      query,
+      resolveCatalog,
+      rows,
+    ],
   );
 
   useEffect(() => {
@@ -258,6 +289,13 @@ export function ChartCatalogCombobox({
     document.addEventListener("mousedown", onDoc);
     return () => document.removeEventListener("mousedown", onDoc);
   }, [onQueryChange, open]);
+
+  /** For the arrow keys. A long list scrolls along; a resting pointer never scrolls it. */
+  const moveTo = (index: number) => {
+    setHighlighted(index);
+    setKeyRow(index);
+    listRef.current?.children[index]?.scrollIntoView?.({ block: "nearest" });
+  };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (disabled) return;
@@ -294,12 +332,12 @@ export function ChartCatalogCombobox({
         setHighlighted(null);
         return;
       }
-      if (rows.length > 0) setHighlighted(Math.min(highlighted + 1, rows.length - 1));
+      if (rows.length > 0) moveTo(Math.min(highlighted + 1, rows.length - 1));
       return;
     }
     if (e.key === "ArrowUp") {
       e.preventDefault();
-      if (rows.length > 0) setHighlighted(Math.max(highlighted - 1, 0));
+      if (rows.length > 0) moveTo(Math.max(highlighted - 1, 0));
     }
   };
 
@@ -356,10 +394,21 @@ export function ChartCatalogCombobox({
       />
       {showDropdown && (
         <ul
+          ref={listRef}
           id={listId}
           role="listbox"
           className="absolute left-0 right-0 z-50 max-h-52 overflow-auto rounded-b-md border border-t-0 border-border bg-popover py-1 text-xs shadow-lg"
         >
+          {rows.length === 0 && noMatchText ? (
+            <li
+              role="option"
+              aria-selected={false}
+              aria-disabled="true"
+              className="px-3 py-2 text-muted-foreground"
+            >
+              {noMatchText}
+            </li>
+          ) : null}
           {rows.map((row, index) => {
             const active = index === highlighted;
             if (row.kind === "extra") {

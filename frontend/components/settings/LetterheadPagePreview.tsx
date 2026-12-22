@@ -284,7 +284,7 @@ const SAMPLE = {
   examinationFindings: "Throat congested. Chest clear.",
   diagnosis: "Viral upper respiratory infection",
   medicine: {
-    name: "Paracetamol 500 mg",
+    name: "Tab Paracetamol 500 mg",
     dose: "1 tab",
     route: "Oral",
     frequency: "Thrice daily",

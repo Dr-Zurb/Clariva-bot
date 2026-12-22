@@ -4,8 +4,9 @@
  * <MedicineCaptureBar> — one-line Plan medicine capture.
  *
  * Bare names open one dropdown: frequent/saved combos commit a full card;
- * drug_master names only autocomplete into the field. Enter on the typed
- * line still parses + silently merges catalog. Sig tokens hide the picker.
+ * drug_master names only autocomplete into the field. The right arrow, or a
+ * combo's edit button, puts the row in the field and adds nothing. Enter on the
+ * typed line still parses + silently merges catalog. Sig tokens hide the picker.
  * Saved medicine templates sit under the combos (TPL-D1); Enter skips them
  * until the doctor moves to one.
  */
@@ -22,6 +23,11 @@ import { type RxMedicine } from "@/components/cockpit/rx/RxFormContext";
 import { useDoctorMedicineCombos } from "@/hooks/useDoctorMedicineCombos";
 import { countTemplateUse, useSectionTemplates } from "@/hooks/useSectionTemplates";
 import { searchDrugs } from "@/lib/api";
+import type { DoctorMedicineCombo } from "@/lib/api/doctor-medicine-combos";
+import {
+  formatMedicineComboLine,
+  rxMedicineFromComboLine,
+} from "@/lib/cockpit/medicine-combo-line";
 import {
   lineHasSigDetails,
   parseMedicineLine,
@@ -41,7 +47,7 @@ import {
   rxMedicineFromCombo,
   rxMedicineFromParsed,
 } from "@/lib/cockpit/rx-medicine-from-capture";
-import { formatMedicineSigLine } from "@/lib/medicineCodes";
+import { formatMedicineSigWithStrength } from "@/lib/medicineCodes";
 import type { DrugMasterRow } from "@/types/drug-master";
 import type { DoctorRxTemplate } from "@/types/rx-template";
 
@@ -71,6 +77,10 @@ export function MedicineCaptureBar({
    * the interaction and allergy checks) when the committed line still names it.
    */
   const pickedDrugRef = useRef<DrugMasterRow | null>(null);
+  /** The combo the doctor put in the box to edit; its line may be changed. */
+  const [comboInBox, setComboInBox] = useState<DoctorMedicineCombo | null>(
+    null
+  );
   const { combos, clearCombo } = useDoctorMedicineCombos(token);
   const templates = useSectionTemplates(token, "medicines");
 
@@ -86,6 +96,7 @@ export function MedicineCaptureBar({
       if (named.length === 0) return;
       onAddMedicines(named);
       pickedDrugRef.current = null;
+      setComboInBox(null);
       setText("");
       focusInput();
     },
@@ -123,14 +134,27 @@ export function MedicineCaptureBar({
     [matchingCombos, matchingTemplates]
   );
 
-  const previewResidue = parsedPreview
-    ? unrecognisedMedicineResidue(parsedPreview)
-    : "";
-  const previewSig = parsedPreview
-    ? formatMedicineSigLine({ ...parsedPreview, instructions: "" })
+  const comboMedicine = useMemo(
+    () => (comboInBox ? rxMedicineFromComboLine(comboInBox, text) : null),
+    [comboInBox, text]
+  );
+  const comboUnchanged =
+    comboInBox != null && text.trim() === formatMedicineComboLine(comboInBox);
+  /**
+   * What Enter will add. Nothing for a bare name: the list is open then, and
+   * Enter takes its highlighted row.
+   */
+  const preview =
+    isSigLine || comboUnchanged ? (comboMedicine ?? parsedPreview) : null;
+  const previewResidue =
+    parsedPreview && !comboUnchanged
+      ? unrecognisedMedicineResidue(parsedPreview)
+      : "";
+  const previewSig = preview
+    ? formatMedicineSigWithStrength({ ...preview, instructions: "" })
     : "";
   const showPlainTextHint =
-    !parsedPreview &&
+    !preview &&
     matchingCombos.length === 0 &&
     text.trim().split(/\s+/).filter(Boolean).length > MAX_CLEAN_NAME_WORDS;
 
@@ -174,6 +198,7 @@ export function MedicineCaptureBar({
         onPickTemplate(picked.template);
         countTemplateUse(token, picked.template);
         pickedDrugRef.current = null;
+        setComboInBox(null);
         setText("");
         focusInput();
         return;
@@ -194,6 +219,18 @@ export function MedicineCaptureBar({
     ]
   );
 
+  const fillComboById = useCallback(
+    (id: string) => {
+      const idx = extraOptions.findIndex((option) => option.id === id);
+      const combo = matchingCombos[idx];
+      if (!combo) return;
+      pickedDrugRef.current = null;
+      setComboInBox(combo);
+      setText(formatMedicineComboLine(combo));
+    },
+    [extraOptions, matchingCombos]
+  );
+
   const clearComboById = useCallback(
     (id: string) => {
       const idx = extraOptions.findIndex((option) => option.id === id);
@@ -208,6 +245,17 @@ export function MedicineCaptureBar({
     if (committingRef.current) return;
     const trimmed = text.trim();
     if (!trimmed || disabled) return;
+
+    if (comboMedicine) {
+      // An edited combo with no catalog link gets the same look-up as a typed
+      // line, so the allergy and interaction checks can run.
+      if (comboUnchanged || comboMedicine.drugMasterId) {
+        commitMedicines([comboMedicine]);
+      } else {
+        void commitDeterministic(comboMedicine);
+      }
+      return;
+    }
 
     const parsed = parseMedicineLine(trimmed);
     if (!parsed?.medicineName) return;
@@ -228,7 +276,15 @@ export function MedicineCaptureBar({
       return;
     }
     commitMedicines([fallback]);
-  }, [text, disabled, token, commitDeterministic, commitMedicines]);
+  }, [
+    text,
+    disabled,
+    token,
+    comboMedicine,
+    comboUnchanged,
+    commitDeterministic,
+    commitMedicines,
+  ]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.defaultPrevented || disabled) return;
@@ -244,14 +300,20 @@ export function MedicineCaptureBar({
           <DrugAutocomplete
             inputId="medicine-capture-bar"
             value={text}
-            onChange={setText}
+            onChange={(next) => {
+              setText(next);
+              // An emptied box is a fresh start, not an edit of the last combo.
+              if (!next.trim()) setComboInBox(null);
+            }}
             onSelect={(drug) => {
               pickedDrugRef.current = drug;
+              setComboInBox(null);
               setText(formatDrugMasterCaptureLine(drug));
             }}
             extraOptions={extraOptions}
             onSelectExtra={pickExtraById}
             onClearExtra={clearComboById}
+            onFillExtra={fillComboById}
             token={token}
             placeholder="Add medicine — type a full line and press Enter (e.g. amlodipine 5 mg 2 tab od 30 days after food)"
             disabled={disabled}
@@ -260,12 +322,12 @@ export function MedicineCaptureBar({
         </div>
       </div>
 
-      {parsedPreview ? (
+      {preview ? (
         <p className="text-[11px] text-muted-foreground" aria-live="polite">
           <kbd className="rounded border border-border bg-muted px-1">↵</kbd>{" "}
           adds{" "}
           <span className="font-medium text-foreground">
-            {parsedPreview.medicineName}
+            {preview.medicineName}
           </span>
           {previewSig ? <> · {previewSig}</> : null}
           {previewResidue ? (

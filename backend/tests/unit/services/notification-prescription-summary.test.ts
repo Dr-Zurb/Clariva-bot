@@ -117,3 +117,21 @@ describe('buildPrescriptionTextSummary exam isolation (obj-04 close-gate)', () =
     expect(withExam).not.toContain('Respiratory');
   });
 });
+
+describe('buildPrescriptionTextSummary medicine form', () => {
+  it('puts the recorded form in front of the medicine name', () => {
+    const summary = buildPrescriptionTextSummary(
+      {
+        prescription_medicines: [
+          { medicine_name: 'Azithromycin', form: 'tablet', dosage: '500 mg' },
+          { medicine_name: 'Ceftriaxone', form: 'injection', dosage: '1 g' },
+          { medicine_name: 'Cetirizine', dosage: '10 mg' },
+        ],
+      },
+      'Test Clinic',
+    );
+    expect(summary).toContain('Tab Azithromycin 500 mg');
+    expect(summary).toContain('Inj Ceftriaxone 1 g');
+    expect(summary).toContain('\nCetirizine 10 mg');
+  });
+});

@@ -92,7 +92,7 @@
 - Users may request structured export of their data
 - Export format: JSON or CSV
 - Export includes: appointments, profile data, consent records
-- No doctor data export exists yet. When one is built, it must include AxoAid notes and the AxoAid profile.
+- No doctor data export exists yet. When one is built, it must include AxoAid notes, the AxoAid profile, and My notes.
 - Export excludes: internal logs, security metadata, audit logs (unless required by law)
 
 **Export Process:**
@@ -141,6 +141,18 @@ Added 25 Nov 2026. A thumb on one reply. Not a chat record.
 - **Retention.** A rating stays until the doctor clears it or the account is deleted. Turning AxoAid off does not delete ratings.
 - **Deletion.** Account deletion deletes the ratings. The login cascade also removes the rows.
 - **Audit.** The rating row is the record. Logs do not include the rating, the skill, or any reply text.
+
+### My notes
+
+Added 21 Dec 2026. A doctor's private notes to themselves, such as a topic to study. Separate from AxoAid memory notes.
+
+- **Class.** Free writing and pictures that can name or show a patient, so both are handled as PHI. It is not part of the patient's record: findings and advice belong in the visit.
+- **Who sees it.** Only the doctor who wrote it. Never clinic staff or patients, and never on a prescription. Every visit starts with the notes shut, because the patient may see the screen.
+- **External AI.** None. No AxoAid skill may read these notes without a new decision here.
+- **Pictures.** In a private bucket. Each view uses a link that works for one hour. The browser makes a smaller copy before sending, which leaves out where and when the photo was taken.
+- **Retention.** Until the doctor deletes the line or the page, or the account is deleted. A picture's file goes one to two days after it is on no page, so that Undo works. Nothing written is kept in the browser's storage.
+- **Patient erasure.** Notes and pictures are not searched for a patient, and do not point at a visit. The doctor checks them by hand.
+- **Audit.** Opening the notes, a page or a picture, and every save and delete, with ids and field names only. Never the text.
 
 ### Handout QR page
 

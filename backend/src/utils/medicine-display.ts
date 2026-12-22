@@ -164,6 +164,94 @@ export function getFoodTimingLabel(code: FoodTiming | null | undefined): string 
 }
 
 // ---------------------------------------------------------------------------
+// Form in front of the medicine name ("Tab Telmisartan")
+// ---------------------------------------------------------------------------
+
+/**
+ * Mirror of FORM_INPUT_ALIASES, CHART_MED_FORM_OPTIONS and
+ * `medicineNameWithForm` in frontend/lib/chart/chart-medication.ts. Keep the
+ * two in step so the paper says what the preview says.
+ */
+const FORM_ALIASES: Record<string, string> = {
+  tab: 'tablet',
+  tabs: 'tablet',
+  tablet: 'tablet',
+  tablets: 'tablet',
+  cap: 'capsule',
+  caps: 'capsule',
+  capsule: 'capsule',
+  capsules: 'capsule',
+  syp: 'syrup',
+  syr: 'syrup',
+  syrup: 'syrup',
+  susp: 'suspension',
+  suspension: 'suspension',
+  oint: 'ointment',
+  ointment: 'ointment',
+  cream: 'cream',
+  gel: 'gel',
+  drop: 'drops',
+  drops: 'drops',
+  inj: 'injection',
+  injection: 'injection',
+  inhaler: 'inhaler',
+  mdi: 'inhaler',
+  neb: 'nebuliser',
+  nebuliser: 'nebuliser',
+  sachet: 'sachet',
+  powder: 'powder',
+  patch: 'patch',
+  sol: 'solution',
+  solution: 'solution',
+  lotion: 'lotion',
+  spray: 'spray',
+  shampoo: 'shampoo',
+  supp: 'suppository',
+  suppository: 'suppository',
+};
+
+/** Forms with a short label. Any other form prints in full ("Lotion"). */
+const FORM_SHORT_LABELS: Record<string, string> = {
+  tablet: 'Tab',
+  capsule: 'Cap',
+  syrup: 'Syp',
+  ointment: 'Oint',
+  injection: 'Inj',
+  suspension: 'Susp',
+};
+
+function wordsOf(text: string): string[] {
+  return text.toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? [];
+}
+
+/**
+ * "Telmisartan" + "tablet" → "Tab Telmisartan". The name stays as typed when
+ * no form was recorded or when it already says one ("Tablet telmisartan",
+ * "Calamine lotion").
+ */
+export function medicineNameWithForm(
+  name: string | null | undefined,
+  form: string | null | undefined
+): string {
+  const base = (name ?? '').trim();
+  const formWords = wordsOf(form ?? '');
+  if (!base || formWords.length === 0) return base;
+
+  const typedForm = formWords.join(' ');
+  const canonical = FORM_ALIASES[typedForm] ?? typedForm;
+  const nameWords = wordsOf(base);
+  const alreadySaysForm =
+    (nameWords[0] !== undefined && FORM_ALIASES[nameWords[0]] !== undefined) ||
+    nameWords.some((word) => FORM_ALIASES[word] === canonical) ||
+    ` ${nameWords.join(' ')} `.includes(` ${typedForm} `);
+  if (alreadySaysForm) return base;
+
+  const label =
+    FORM_SHORT_LABELS[canonical] ?? canonical.charAt(0).toUpperCase() + canonical.slice(1);
+  return `${label} ${base}`;
+}
+
+// ---------------------------------------------------------------------------
 // PrescriptionMedicine → display strings
 // ---------------------------------------------------------------------------
 
@@ -239,7 +327,7 @@ export function projectMedicineForDisplay(med: PrescriptionMedicine): MedicineDi
     : instructionsText;
 
   return {
-    name: med.medicine_name ?? '',
+    name: medicineNameWithForm(med.medicine_name, med.form),
     dosage,
     route,
     frequency,

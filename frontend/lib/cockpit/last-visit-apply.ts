@@ -11,7 +11,7 @@ import { saysAlready, titleWithSide } from "@/lib/cockpit/complaint-capture";
 import { applyMode } from "@/lib/cockpit/rx-diff";
 import type { LastVisitMedicine } from "@/lib/api/last-visit-summary";
 import { formatDateShort } from "@/lib/format-date";
-import { formatMedicineSigLine } from "@/lib/medicineCodes";
+import { formatMedicineSigWithStrength } from "@/lib/medicineCodes";
 import { hydrateDoseScheduleFromStored } from "@/lib/chart/chart-medication";
 import {
   displayLabelForInvestigationSegment,
@@ -77,7 +77,7 @@ export function lastVisitMedicinesHeadline(
 export function formatLastVisitMedicineLabel(
   medicine: LastVisitMedicine
 ): string {
-  const sig = formatMedicineSigLine({
+  const sig = formatMedicineSigWithStrength({
     dosage: medicine.dosage,
     doseQty: medicine.doseQty,
     doseUnit: medicine.doseUnit,

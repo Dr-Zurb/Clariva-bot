@@ -116,7 +116,7 @@ describe("LetterheadPagePreview", () => {
       screen.getByText("Halo Clinic").nextElementSibling,
     ).toHaveTextContent("Dr. Test");
     expect(screen.getByText("Sample patient")).toBeInTheDocument();
-    expect(screen.getByText("Paracetamol 500 mg")).toBeInTheDocument();
+    expect(screen.getByText("Tab Paracetamol 500 mg")).toBeInTheDocument();
     expect(
       screen.getByText(/electronically generated — does not require signature/i),
     ).toBeInTheDocument();

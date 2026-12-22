@@ -649,6 +649,15 @@ Private bucket. Path `{doctor_id}/logo.{png|jpg}`. Doctors get SELECT-own on the
 
 ---
 
+## My notes (migrations 307, 308)
+
+- `doctor_note_pages` and `doctor_note_pictures`: `SELECT` where `doctor_id = auth.uid()`. Clinic staff have no access.
+- No write policy. The service role writes.
+- `note_pictures_to_delete()`: only the service role can run it.
+- Storage bucket `doctor-note-pictures`: private, no storage policy. The server saves each picture and makes each link.
+
+---
+
 ## `consult_voice_captures` (migration 296)
 
 **RLS Enabled:** ✅ Yes. Applied by the owner on 6 Dec 2026. A read-only check that day: the anon key reads 0 rows and lists 0 objects. A doctor-token check waits for the first real row.

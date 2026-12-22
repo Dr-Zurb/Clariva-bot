@@ -12,6 +12,7 @@ import { HaloSensePanel } from "@/components/liora/HaloSensePanel";
 import { useHaloSensePanel } from "@/components/liora/useHaloSensePanel";
 import { useHaloSenseServer } from "@/components/liora/useHaloSenseServer";
 import { isHaloSenseEnabled } from "@/lib/liora/enabled";
+import { MyNotesProvider } from "@/components/my-notes/MyNotesProvider";
 import { Header } from "./Header";
 import { Sidebar } from "./Sidebar";
 import { GlobalCommandPalette } from "./GlobalCommandPalette";
@@ -185,6 +186,7 @@ function DashboardShellInner({
   }, []);
 
   return (
+    <MyNotesProvider token={accessToken}>
     <HaloSenseHandoffProvider>
     <HaloSenseIdeaPageProvider onChange={setSheetPage}>
     <HaloSenseIdeaBridgeProvider onChange={setIdeaBridge}>
@@ -276,5 +278,6 @@ function DashboardShellInner({
     </HaloSenseIdeaBridgeProvider>
     </HaloSenseIdeaPageProvider>
     </HaloSenseHandoffProvider>
+    </MyNotesProvider>
   );
 }

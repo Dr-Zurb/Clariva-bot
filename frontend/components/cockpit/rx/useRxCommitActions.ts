@@ -12,7 +12,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
 import {
   buildRxPayload,
+  rxFormFieldsFromPrescription,
   useRxForm,
+  type RxSavedCopy,
 } from "@/components/cockpit/rx/RxFormContext";
 import { useRxSafety } from "@/components/cockpit/rx/RxSafetyContext";
 import { usePrescriptionFormShell } from "@/components/cockpit/rx/PrescriptionFormShellContext";
@@ -30,7 +32,10 @@ import {
   type RxReviseLeaveAction,
 } from "@/components/cockpit/rx/rxRevise";
 import type { RevisionReason } from "@/types/prescription";
-import { doctorSettingsQueryOptions } from "@/lib/query/options";
+import {
+  doctorSettingsQueryOptions,
+  patientAllergiesQueryOptions,
+} from "@/lib/query/options";
 import type { PatientRxViewModel } from "@/components/ehr/PatientRxView";
 import { sanitizeCustomSubsectionsForOutput } from "@/lib/cockpit/custom-subsections";
 import { resolveFollowUpForOutput } from "@/lib/cockpit/follow-up-format";
@@ -43,7 +48,14 @@ import { usePatientAllergiesQuery } from "@/hooks/queries/usePatientAllergiesQue
 import { givenHandoutsPrintKey } from "@/hooks/queries/useHandoutQueries";
 import { useGuidesOnPaper } from "@/components/cockpit/rx/useGuidesOnPaper";
 import type { GuidesOnPaperProps } from "@/components/cockpit/rx/GuidesOnPaper";
-import { fetchHandoutsPdf } from "@/lib/api/handouts";
+import { fetchHandoutsPdf, fetchPrescriptionHandouts } from "@/lib/api/handouts";
+import { queryKeys } from "@/lib/query/keys";
+import { readAlsoPrintPreference } from "@/lib/cockpit/rx-also-print";
+import {
+  addRxNotSent,
+  clearRxNotSent,
+  replaceRxNotSentSlip,
+} from "@/lib/cockpit/rx-not-sent";
 import {
   computePreSendWarnings,
   focusTargetFor,
@@ -145,6 +157,28 @@ export function rxPdfWarmMedicineKey(
 const PRINT_MEDICINE_ATTEMPTS = 4;
 /** A few ticks in a row make one new file. */
 const GUIDE_PICK_SETTLE_MS = 400;
+/** After a save, no typing for this long means a file is worth making. */
+const READY_COPY_PAUSE_MS = 1_500;
+/** Older files are made again: the letterhead or the desk's notes may have changed. */
+const READY_COPY_MAX_AGE_MS = 5 * 60_000;
+
+interface ReadyFrame {
+  /** Null until the file has arrived. */
+  iframe: HTMLIFrameElement | null;
+  whenReady: Promise<HTMLIFrameElement>;
+  dropped: boolean;
+}
+
+/** A PDF made before it is asked for, so Print opens the dialog at once. */
+interface ReadyCopy {
+  /** The save this was made from. A later save makes this copy old. */
+  savedCopy: RxSavedCopy;
+  /** Everything else on the paper that the doctor can change from this visit. */
+  printKey: string;
+  madeAt: number;
+  blob: Promise<Blob>;
+  frame: ReadyFrame | null;
+}
 
 function isRxMedicineMismatch(err: unknown): boolean {
   return (
@@ -306,6 +340,18 @@ function mountRxPrintIframe(objectUrl: string): HTMLIFrameElement {
   return iframe;
 }
 
+/** Old rows get a new id each time they are loaded. Ids are never printed. */
+function printedWords(payload: unknown): string {
+  return JSON.stringify(payload, (key, value) => (key === "id" ? undefined : value));
+}
+
+/** Take away a loaded file that was never printed. */
+function discardPrintIframe(iframe: HTMLIFrameElement): void {
+  if (iframe.dataset.rxPrintFired === "1") return;
+  iframe.remove();
+  if (iframe.src.startsWith("blob:")) URL.revokeObjectURL(iframe.src);
+}
+
 /** Open the system dialog for an iframe whose PDF has already loaded. */
 function printPreparedIframe(
   iframe: HTMLIFrameElement,
@@ -359,6 +405,9 @@ function preloadRxPrintIframe(objectUrl: string): {
     };
     iframe.onload = () => succeed();
     iframe.onerror = () => fail();
+    if (isSafariPrintHost()) {
+      window.setTimeout(succeed, PRINT_BLIND_FALLBACK_MS);
+    }
     const poll = window.setInterval(() => {
       if (iframe.dataset.rxPrintReady === "1") succeed();
     }, PRINT_POLL_MS);
@@ -368,6 +417,51 @@ function preloadRxPrintIframe(objectUrl: string): {
   });
   document.body.appendChild(iframe);
   return { iframe, whenReady };
+}
+
+function loadIntoFrame(copy: ReadyCopy): ReadyFrame {
+  if (copy.frame) return copy.frame;
+  const frame: ReadyFrame = {
+    iframe: null,
+    dropped: false,
+    whenReady: copy.blob.then((blob) => {
+      if (frame.dropped) throw new Error("Could not load prescription PDF");
+      const loading = preloadRxPrintIframe(
+        URL.createObjectURL(pdfBlobForObjectUrl(blob)),
+      );
+      frame.iframe = loading.iframe;
+      return loading.whenReady;
+    }),
+  };
+  copy.frame = frame;
+  frame.whenReady.catch(() => {
+    if (copy.frame === frame) copy.frame = null;
+  });
+  return frame;
+}
+
+/** Opens the dialog before returning when the file has already loaded. */
+function printReadyCopy(
+  copy: ReadyCopy,
+  onDialogClosed?: () => void,
+): Promise<void> {
+  const frame = loadIntoFrame(copy);
+  // The dialog owns this frame now. Another print loads the same file again.
+  copy.frame = null;
+  const open = (iframe: HTMLIFrameElement) => {
+    if (printPreparedIframe(iframe, onDialogClosed)) return;
+    discardPrintIframe(iframe);
+    throw new Error("Could not open the print dialog");
+  };
+  if (frame.iframe?.dataset.rxPrintReady !== "1") {
+    return frame.whenReady.then(open);
+  }
+  try {
+    open(frame.iframe);
+    return Promise.resolve();
+  } catch (err) {
+    return Promise.reject(err);
+  }
 }
 
 function printPdfObjectUrl(
@@ -539,7 +633,13 @@ export function useRxCommitActions({
   registerActions = true,
 }: UseRxCommitActionsArgs): UseRxCommitActionsResult {
   const shell = usePrescriptionFormShell();
-  const { state: rxState, autoSave, isDirty, buildPayload } = useRxForm();
+  const {
+    state: rxState,
+    autoSave,
+    isDirty,
+    buildPayload,
+    savedCopyRef,
+  } = useRxForm();
   const {
     formAllergyMatches,
     unacceptedDeskAllergies,
@@ -556,7 +656,7 @@ export function useRxCommitActions({
 
   const { fields } = rxState;
   const medicines = fields.medicines;
-  const { flush: autoSaveFlush } = autoSave;
+  const { flush: autoSaveFlush, savedAt } = autoSave;
   const allergyQuery = usePatientAllergiesQuery(token, patientId ?? "");
   const queryClient = useQueryClient();
 
@@ -586,14 +686,11 @@ export function useRxCommitActions({
 
   const finishAfterSendRef = useRef(false);
   const printAfterSendRef = useRef(false);
-  const pdfWarmRef = useRef<{
-    rxId: string;
-    objectUrl: Promise<string>;
-    medicineKey: string;
-    contentKey: string;
-    iframe: HTMLIFrameElement | null;
-    whenReady: Promise<HTMLIFrameElement>;
-  } | null>(null);
+  const readyCopyRef = useRef<ReadyCopy | null>(null);
+  const makingReadyRef = useRef<Promise<void> | null>(null);
+  const mountedRef = useRef(true);
+  const previewOpenRef = useRef(previewOpen);
+  previewOpenRef.current = previewOpen;
   const isDirtyRef = useRef(isDirty);
   isDirtyRef.current = isDirty;
   const doctorMetaRef = useRef<{
@@ -644,6 +741,8 @@ export function useRxCommitActions({
     shell?.prescription?.id ?? prescriptionIdRef?.current
   );
   const canPrint = hasRxId || canSend;
+  /** An issued or closed slip is written only when the doctor changes it. */
+  const stillOpen = cockpitState !== "ended" && shell?.noteClosed !== true;
   const issuedPendingReissue = needsReissue(shell?.prescription, {
     isDirty,
     skipId: justCreatedRevisionIdRef.current,
@@ -784,6 +883,7 @@ export function useRxCommitActions({
         instructions: m.instructions || null,
         doseQty: m.doseQty,
         doseUnit: m.doseUnit,
+        form: m.form,
         foodTiming: m.foodTiming,
       })),
     };
@@ -935,38 +1035,87 @@ export function useRxCommitActions({
     void ensureDoctorMeta();
   }, [ensureDoctorMeta]);
 
-  const dropPdfWarm = useCallback((revoke: boolean) => {
-    const existing = pdfWarmRef.current;
-    pdfWarmRef.current = null;
-    if (!existing) return;
-    if (existing.iframe && existing.iframe.dataset.rxPrintFired !== "1") {
-      existing.iframe.remove();
-    }
-    if (revoke) {
-      void existing.objectUrl
-        .then((url) => URL.revokeObjectURL(url))
-        .catch(() => undefined);
-    }
+  const dropReadyCopy = useCallback(() => {
+    const frame = readyCopyRef.current?.frame;
+    readyCopyRef.current = null;
+    if (!frame) return;
+    frame.dropped = true;
+    if (frame.iframe) discardPrintIframe(frame.iframe);
   }, []);
 
   useEffect(() => {
-    return () => dropPdfWarm(true);
-  }, [dropPdfWarm]);
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      dropReadyCopy();
+    };
+  }, [dropReadyCopy]);
 
   useEffect(() => {
     return () => endPrintAdvanceHold();
   }, [appointmentId]);
 
-  /** Write only when needed so a clean flush does not drop the warmed PDF. */
+  /** The server prints what is stored. True when that is what the screen shows. */
+  const isScreenSaved = useCallback((): boolean => {
+    const saved = savedCopyRef.current;
+    return (
+      saved !== null &&
+      saved.prescriptionId === prescriptionIdRef?.current &&
+      saved.content === JSON.stringify(buildPayload())
+    );
+  }, [buildPayload, prescriptionIdRef, savedCopyRef]);
+
+  const matchedRxRef = useRef<unknown>(null);
+  /**
+   * An ended visit is not saved just to look at it, so there is no save to
+   * match. If the screen adds nothing to the prescription that was loaded (the
+   * desk's vitals can), the stored one is what the screen shows. Asked once for
+   * each loaded prescription: later, only a real save may say so.
+   */
+  const matchLoadedCopy = useCallback(() => {
+    const rx = shell?.prescription;
+    if (
+      !rx ||
+      isDirtyRef.current ||
+      matchedRxRef.current === rx ||
+      rx.id !== prescriptionIdRef?.current ||
+      savedCopyRef.current?.prescriptionId === rx.id
+    ) {
+      return;
+    }
+    const options = { consultationType: shell?.providerProps.consultationType };
+    const loaded = buildRxPayload(
+      rxFormFieldsFromPrescription(rx, undefined, options),
+      options,
+    );
+    const onScreen = buildPayload();
+    if (printedWords(loaded) !== printedWords(onScreen)) return;
+    matchedRxRef.current = rx;
+    savedCopyRef.current = {
+      prescriptionId: rx.id,
+      content: JSON.stringify(onScreen),
+    };
+  }, [
+    buildPayload,
+    prescriptionIdRef,
+    savedCopyRef,
+    shell?.prescription,
+    shell?.providerProps.consultationType,
+  ]);
+
+  /**
+   * Without `force`, only the doctor's own edits are written. With it, also
+   * what was filled in for them, such as the desk's vitals.
+   */
   const persistDraftForCommit = useCallback(
     async (opts?: { force?: boolean }) => {
-      if (!prescriptionIdRef?.current || opts?.force || isDirty) {
-        await autoSaveFlush({ force: true });
-        dropPdfWarm(true);
-        return;
+      if (!isDirtyRef.current) {
+        if (isScreenSaved()) return;
+        if (prescriptionIdRef?.current && !opts?.force) return;
       }
+      await autoSaveFlush({ force: true });
     },
-    [autoSaveFlush, dropPdfWarm, isDirty, prescriptionIdRef]
+    [autoSaveFlush, isScreenSaved, prescriptionIdRef]
   );
 
   const requestRevisionIfNeeded = useCallback(
@@ -1010,12 +1159,20 @@ export function useRxCommitActions({
       const next = result.data.prescription;
       justCreatedRevisionIdRef.current = next.id;
       if (prescriptionIdRef) prescriptionIdRef.current = next.id;
+      replaceRxNotSentSlip(appointmentId, next.id);
       shell?.setPrescription(next);
       shell?.setAttachments(next.prescription_attachments ?? []);
-      dropPdfWarm(true);
+      dropReadyCopy();
       return next.id;
     },
-    [dropPdfWarm, persistDraftForCommit, prescriptionIdRef, shell, token],
+    [
+      appointmentId,
+      dropReadyCopy,
+      persistDraftForCommit,
+      prescriptionIdRef,
+      shell,
+      token,
+    ],
   );
 
   const showDeliveryPromptFor = useCallback((action: RxReviseLeaveAction) => {
@@ -1043,15 +1200,6 @@ export function useRxCommitActions({
     [loadPickedGuides],
   );
 
-  const loadPdfObjectUrl = useCallback(
-    async (rxId: string, medicineKey: string): Promise<string> => {
-      const handoutIds = await guidesWithRx(rxId);
-      const { blob } = await fetchPrescriptionPdf(token, rxId, { medicineKey, handoutIds });
-      return URL.createObjectURL(pdfBlobForObjectUrl(blob));
-    },
-    [guidesWithRx, token]
-  );
-
   /**
    * Save is the caller's job on the first try. A mismatch means the stored
    * rows were not the list on screen (save still in the delete/insert
@@ -1067,6 +1215,7 @@ export function useRxCommitActions({
       let lastError: unknown;
       for (let attempt = 0; attempt < PRINT_MEDICINE_ATTEMPTS; attempt += 1) {
         if (attempt > 0) {
+          savedCopyRef.current = null;
           await autoSaveFlush({ force: true });
         }
         const medicineKey = rxPdfWarmMedicineKey(buildPayload().medicines);
@@ -1081,58 +1230,133 @@ export function useRxCommitActions({
             );
             continue;
           }
-          dropPdfWarm(true);
           return result;
         } catch (err) {
           lastError = err;
           if (!isRxMedicineMismatch(err)) throw err;
         }
       }
-      dropPdfWarm(true);
       if (lastError instanceof Error) throw lastError;
       throw new Error(
         "Prescription medicines were not ready to print. Nothing was printed.",
       );
     },
-    [autoSaveFlush, buildPayload, dropPdfWarm, guidesWithRx, token],
+    [autoSaveFlush, buildPayload, guidesWithRx, savedCopyRef, token],
   );
 
-  const prewarmPdf = useCallback(
-    (rxId: string): Promise<string> => {
-      const payload = buildPayload();
-      const medicineKey = rxPdfWarmMedicineKey(payload.medicines);
-      const contentKey = JSON.stringify(payload) + givenHandoutsPrintKey(queryClient, rxId);
-      const existing = pdfWarmRef.current;
-      if (
-        existing?.rxId === rxId &&
-        existing.medicineKey === medicineKey &&
-        existing.contentKey === contentKey
-      ) {
-        return existing.objectUrl;
-      }
-      dropPdfWarm(true);
-      const objectUrl = loadPdfObjectUrl(rxId, medicineKey).catch((err) => {
-        if (pdfWarmRef.current?.rxId === rxId) pdfWarmRef.current = null;
-        throw err;
-      });
-      const warm = {
-        rxId,
-        objectUrl,
-        medicineKey,
-        contentKey,
-        iframe: null as HTMLIFrameElement | null,
-        whenReady: Promise.resolve(null as unknown as HTMLIFrameElement),
-      };
-      warm.whenReady = objectUrl.then((url) => {
-        const preloaded = preloadRxPrintIframe(url);
-        warm.iframe = preloaded.iframe;
-        return preloaded.whenReady;
-      });
-      pdfWarmRef.current = warm;
-      return objectUrl;
-    },
-    [buildPayload, dropPdfWarm, loadPdfObjectUrl, queryClient]
+  const printKeyNow = useCallback(
+    (rxId: string): string =>
+      JSON.stringify([
+        patientName ?? null,
+        patientIdentity ?? null,
+        queryClient.getQueryData(
+          patientAllergiesQueryOptions(token, patientId ?? "").queryKey,
+        ) ?? null,
+        givenHandoutsPrintKey(queryClient, rxId),
+      ]),
+    [patientId, patientIdentity, patientName, queryClient, token],
   );
+
+  /** The file in waiting, only if it is exactly what the screen shows now. */
+  const usableReadyCopy = useCallback((): ReadyCopy | null => {
+    const copy = readyCopyRef.current;
+    if (!copy || copy.savedCopy !== savedCopyRef.current || !isScreenSaved()) {
+      return null;
+    }
+    if (Date.now() - copy.madeAt > READY_COPY_MAX_AGE_MS) return null;
+    return copy.printKey === printKeyNow(copy.savedCopy.prescriptionId)
+      ? copy
+      : null;
+  }, [isScreenSaved, printKeyNow, savedCopyRef]);
+
+  /**
+   * Make the PDF before it is asked for. Calls run one after another, and one
+   * that finds a good file already there does nothing.
+   */
+  const makeReady = useCallback(
+    (opts: { save: boolean; load: boolean }): Promise<void> => {
+      const run = async (): Promise<void> => {
+        if (opts.save) await persistDraftForCommit({ force: stillOpen });
+        if (!stillOpen) matchLoadedCopy();
+        const rxId = prescriptionIdRef?.current;
+        if (!rxId || !isScreenSaved()) return;
+        // These are part of printKey, so they must not arrive after the file.
+        await Promise.all([
+          ensureDoctorMeta(),
+          queryClient
+            .ensureQueryData({
+              queryKey: queryKeys.handouts.given(rxId),
+              queryFn: () => fetchPrescriptionHandouts(token, rxId),
+            })
+            .catch(() => undefined),
+          patientId
+            ? queryClient
+                .ensureQueryData(patientAllergiesQueryOptions(token, patientId))
+                .catch(() => undefined)
+            : undefined,
+        ]);
+        const savedCopy = savedCopyRef.current;
+        if (!mountedRef.current || !savedCopy || !isScreenSaved()) return;
+        let copy = usableReadyCopy();
+        if (!copy) {
+          dropReadyCopy();
+          const made: ReadyCopy = {
+            savedCopy,
+            printKey: printKeyNow(rxId),
+            madeAt: Date.now(),
+            blob: guidesWithRx(rxId)
+              .then((handoutIds) =>
+                fetchPrescriptionPdf(token, rxId, {
+                  medicineKey: rxPdfWarmMedicineKey(buildPayload().medicines),
+                  handoutIds,
+                }),
+              )
+              .then(({ blob }) => blob),
+            frame: null,
+          };
+          made.blob.catch(() => {
+            if (readyCopyRef.current === made) readyCopyRef.current = null;
+          });
+          readyCopyRef.current = made;
+          copy = made;
+        }
+        if (opts.load) loadIntoFrame(copy);
+      };
+      const before = makingReadyRef.current;
+      const job = before ? before.then(run, run) : run();
+      makingReadyRef.current = job;
+      const done = () => {
+        if (makingReadyRef.current === job) makingReadyRef.current = null;
+      };
+      job.then(done, done);
+      return job;
+    },
+    [
+      buildPayload,
+      dropReadyCopy,
+      ensureDoctorMeta,
+      guidesWithRx,
+      isScreenSaved,
+      matchLoadedCopy,
+      patientId,
+      persistDraftForCommit,
+      prescriptionIdRef,
+      printKeyNow,
+      queryClient,
+      savedCopyRef,
+      stillOpen,
+      token,
+      usableReadyCopy,
+    ],
+  );
+  const makeReadyRef = useRef(makeReady);
+  makeReadyRef.current = makeReady;
+
+  /** Waiting for a file that is being made is shorter than starting another. */
+  const waitForReadyCopy = useCallback(async (): Promise<ReadyCopy | null> => {
+    await makingReadyRef.current?.catch(() => undefined);
+    return usableReadyCopy();
+  }, [usableReadyCopy]);
 
   const openPreview = useCallback(() => {
     void (async () => {
@@ -1147,37 +1371,33 @@ export function useRxCommitActions({
       }
       setPreviewVM(buildPreviewViewModel());
       setPreviewOpen(true);
-      void persistDraftForCommit()
-        .then(() => {
-          const rxId = prescriptionIdRef?.current;
-          if (rxId) void prewarmPdf(rxId).catch(() => undefined);
-        })
-        .catch(() => undefined);
+      void makeReady({ save: true, load: true }).catch(() => undefined);
     })();
-  }, [
-    ensureDoctorMeta,
-    buildPreviewViewModel,
-    persistDraftForCommit,
-    prewarmPdf,
-    prescriptionIdRef,
-  ]);
+  }, [ensureDoctorMeta, buildPreviewViewModel, makeReady]);
 
   const prewarmOnIntent = useCallback(() => {
-    void persistDraftForCommit()
-      .then(() => {
-        const rxId = prescriptionIdRef?.current;
-        if (rxId) void prewarmPdf(rxId).catch(() => undefined);
-      })
-      .catch(() => undefined);
-  }, [persistDraftForCommit, prewarmPdf, prescriptionIdRef]);
+    void makeReady({ save: true, load: true }).catch(() => undefined);
+  }, [makeReady]);
+
+  // A doctor who prints every slip should not wait for it after the last word.
+  useEffect(() => {
+    if (!savedAt || isDirty || previewOpen || !stillOpen) return;
+    const timer = window.setTimeout(() => {
+      if (!readAlsoPrintPreference()) return;
+      // Not loaded into a frame yet: that could take the focus from typing.
+      void makeReadyRef
+        .current({ save: false, load: false })
+        .catch(() => undefined);
+    }, READY_COPY_PAUSE_MS);
+    return () => window.clearTimeout(timer);
+  }, [isDirty, previewOpen, savedAt, stillOpen]);
 
   const closePreview = useCallback(() => {
     setPreviewOpen(false);
   }, []);
 
-  // A tick changes what will print, so the file in waiting is made again.
-  const prewarmPdfRef = useRef(prewarmPdf);
-  prewarmPdfRef.current = prewarmPdf;
+  // A tick, a guide or an allergy changes what will print, so the file in
+  // waiting is made again.
   const pickedGuides = guidesToPrint
     .filter((guide) => guide.picked)
     .map((guide) => guide.id)
@@ -1185,14 +1405,14 @@ export function useRxCommitActions({
   useEffect(() => {
     if (!previewOpen) return;
     const timer = window.setTimeout(() => {
-      const rxId = prescriptionIdRef?.current;
-      // Nothing is waiting yet: the first one will have these ticks.
-      if (rxId && pdfWarmRef.current) {
-        void prewarmPdfRef.current(rxId).catch(() => undefined);
-      }
+      // Nothing is waiting yet: the first one will have these.
+      if (!readyCopyRef.current) return;
+      void makeReadyRef
+        .current({ save: false, load: true })
+        .catch(() => undefined);
     }, GUIDE_PICK_SETTLE_MS);
     return () => window.clearTimeout(timer);
-  }, [pickedGuides, previewOpen, prescriptionIdRef]);
+  }, [allergyQuery.data, pickedGuides, previewHandouts, previewOpen]);
 
   const printGuidesApart = useCallback(async () => {
     const rxId = shell?.prescription?.id ?? prescriptionIdRef?.current;
@@ -1321,57 +1541,14 @@ export function useRxCommitActions({
     printAfterSendRef.current = false;
     finishAfterSendRef.current = false;
     try {
-      // The preview already rendered this slip. Print that file now,
-      // before another save round-trip, when the screen has not changed.
-      const warm = pdfWarmRef.current;
-      const warmRxId = prescriptionIdRef?.current;
-      const warmPayload = buildPayload();
-      const warmMatches =
-        shouldPrint &&
-        !isDirtyRef.current &&
-        !!warm &&
-        !!warmRxId &&
-        warm.rxId === warmRxId &&
-        warm.medicineKey === rxPdfWarmMedicineKey(warmPayload.medicines) &&
-        warm.contentKey ===
-          JSON.stringify(warmPayload) + givenHandoutsPrintKey(queryClient, warmRxId);
-      const claimed = warmMatches ? warm : null;
-      if (claimed) pdfWarmRef.current = null;
+      let ready = shouldPrint ? usableReadyCopy() : null;
+      if (shouldPrint && !ready) ready = await waitForReadyCopy();
 
-      if (shouldPrint) {
-        beginPrintAdvanceHold();
-        setAdvanceCancelled(true);
-      }
-
-      let printJob: Promise<void> | null = null;
-      if (claimed?.iframe?.dataset.rxPrintReady === "1") {
-        if (!printPreparedIframe(claimed.iframe, releasePrintAdvanceHold)) {
-          printJob = Promise.reject(new Error("Could not open the print dialog"));
-        } else {
-          printJob = Promise.resolve();
-        }
-      } else if (claimed) {
-        printJob = claimed.whenReady
-          .then((iframe) => {
-            if (!printPreparedIframe(iframe, releasePrintAdvanceHold)) {
-              throw new Error("Could not open the print dialog");
-            }
-          })
-          .catch(async () => {
-            await persistDraftForCommit({ force: true });
-            const id = prescriptionIdRef?.current;
-            if (!id) {
-              throw new Error("Prescription was not saved. Please try again.");
-            }
-            const { blob } = await fetchVerifiedPdf(id, { withGuides: true });
-            await printPdfObjectUrl(
-              URL.createObjectURL(pdfBlobForObjectUrl(blob)),
-              { onDialogClosed: releasePrintAdvanceHold },
-            );
-          });
-      }
-
-      if (!printJob && (isDirtyRef.current || !prescriptionIdRef?.current)) {
+      const mustSave =
+        !prescriptionIdRef?.current ||
+        isDirtyRef.current ||
+        (stillOpen && !isScreenSaved());
+      if (!ready && mustSave) {
         try {
           await persistDraftForCommit({ force: true });
         } catch (saveErr) {
@@ -1389,14 +1566,34 @@ export function useRxCommitActions({
         return;
       }
 
-      if (shouldPrint && !printJob) {
-        printJob = fetchVerifiedPdf(rxId, { withGuides: true }).then(({ blob }) =>
-          printPdfObjectUrl(URL.createObjectURL(pdfBlobForObjectUrl(blob)), {
-            onDialogClosed: releasePrintAdvanceHold,
-          }),
-        );
+      let printJob: Promise<void> | null = null;
+      if (shouldPrint) {
+        beginPrintAdvanceHold();
+        setAdvanceCancelled(true);
+        const printFresh = async () => {
+          const { blob } = await fetchVerifiedPdf(rxId, { withGuides: true });
+          await printPdfObjectUrl(
+            URL.createObjectURL(pdfBlobForObjectUrl(blob)),
+            { onDialogClosed: releasePrintAdvanceHold },
+          );
+        };
+        printJob = ready
+          ? printReadyCopy(ready, releasePrintAdvanceHold).catch(printFresh)
+          : printFresh();
       }
       printJob?.catch(() => undefined);
+
+      // The next patient replaces this visit, and its messages with it.
+      const leavesVisit = shouldFinish && cockpitState !== "ended";
+      const alertNotSent = () => {
+        if (!leavesVisit && mountedRef.current) return;
+        addRxNotSent({
+          prescriptionId: rxId,
+          appointmentId,
+          patientName: patientName?.trim() || null,
+        });
+      };
+      clearRxNotSent(appointmentId);
 
       setCommitSuccess("Sending to patient…");
       void sendPrescriptionToPatient(token, rxId)
@@ -1414,9 +1611,18 @@ export function useRxCommitActions({
                 ? "Prescription saved. Could not send (no email on file)."
                 : "Prescription saved. Send to patient failed."
             );
+            // With no email on file, trying again would not help.
+            if (sendRes.data.reason !== "no_patient_link") alertNotSent();
           }
           onSuccess?.();
           if (sent) {
+            // From now on the stored file is the slip, so print that one.
+            dropReadyCopy();
+            if (!leavesVisit && previewOpenRef.current) {
+              void makeReadyRef
+                .current({ save: false, load: true })
+                .catch(() => undefined);
+            }
             try {
               await onSent?.(rxId);
             } catch {
@@ -1428,6 +1634,7 @@ export function useRxCommitActions({
           setCommitError(
             err instanceof Error ? err.message : "Failed to save and send"
           );
+          alertNotSent();
         });
 
       // Open print on this visit, then wrap up. Do not wait for Chrome's
@@ -1481,14 +1688,17 @@ export function useRxCommitActions({
       setSaving(false);
     }
   }, [
+    appointmentId,
+    patientName,
     persistDraftForCommit,
-    buildPayload,
+    isScreenSaved,
+    usableReadyCopy,
+    waitForReadyCopy,
+    dropReadyCopy,
     setAdvanceCancelled,
     releasePrintAdvanceHold,
     prescriptionIdRef,
-    dropPdfWarm,
     fetchVerifiedPdf,
-    queryClient,
     token,
     onSuccess,
     onSent,
@@ -1496,6 +1706,7 @@ export function useRxCommitActions({
     onArmAdvance,
     onParkAdvanceForEdit,
     cockpitState,
+    stillOpen,
   ]);
 
   const handleSaveAndSend = useCallback(async () => {
@@ -1608,6 +1819,18 @@ export function useRxCommitActions({
     setCommitError(null);
     setPrintBusy(true);
     try {
+      const ready = opts.withGuides
+        ? (usableReadyCopy() ?? (await waitForReadyCopy()))
+        : null;
+      if (ready) {
+        setAdvanceCancelled(true);
+        try {
+          await printReadyCopy(ready);
+          return;
+        } catch {
+          // Make a new one below.
+        }
+      }
       try {
         await persistDraftForCommit({ force: true });
       } catch (saveErr) {
@@ -1624,7 +1847,6 @@ export function useRxCommitActions({
         return;
       }
       setAdvanceCancelled(true);
-      dropPdfWarm(true);
       const { blob } = await fetchVerifiedPdf(rxId, opts);
       await printPdfObjectUrl(URL.createObjectURL(pdfBlobForObjectUrl(blob)));
     } catch (err) {
@@ -1638,7 +1860,8 @@ export function useRxCommitActions({
     persistDraftForCommit,
     requestRevisionIfNeeded,
     setAdvanceCancelled,
-    dropPdfWarm,
+    usableReadyCopy,
+    waitForReadyCopy,
     fetchVerifiedPdf,
     prescriptionIdRef,
     shell?.prescription?.id,

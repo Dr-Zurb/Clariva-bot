@@ -7,6 +7,7 @@ import {
   folderList,
   oftenGiven,
   pathText,
+  quickMatches,
   searchEntries,
   trashEntries,
 } from "@/lib/handout-tree";
@@ -131,5 +132,27 @@ describe("handout trash", () => {
 
   it("is empty for an empty library", () => {
     expect(trashEntries(undefined)).toEqual([]);
+  });
+});
+
+describe("the search box in a visit", () => {
+  const found = (search: string, from = tree) => quickMatches(from, search).map(({ title }) => title);
+
+  it("starts with the guides given before, then the rest by name", () => {
+    expect(found("")).toEqual(["Stretching", "Salt", "Week 2", "Week 10"]);
+  });
+
+  it("puts a name that fits before a guide in a folder that fits", () => {
+    const diets = buildHandoutTree({
+      folders: [folder("d", "Diet")],
+      handouts: [
+        guide("1", "Salt", "d", { useCount: 9 }),
+        guide("2", "Diabetic diet", null, { useCount: 5 }),
+        guide("3", "Diet plan"),
+        guide("4", "Diet"),
+      ],
+    });
+    expect(found("diet", diets)).toEqual(["Diet", "Diet plan", "Diabetic diet", "Salt"]);
+    expect(found(" DIET plan ", diets)).toEqual(["Diet plan"]);
   });
 });

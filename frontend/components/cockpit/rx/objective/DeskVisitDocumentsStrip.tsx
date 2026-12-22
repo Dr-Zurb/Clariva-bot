@@ -13,8 +13,8 @@ import { useAttachmentFiles } from "@/components/cockpit/rx/media/useAttachmentF
 import { todayIsoDate } from "@/components/cockpit/rx/objective/TestResultsList";
 import { useOptionalRxForm } from "@/components/cockpit/rx/RxFormContext";
 import { usePrescriptionFormShell } from "@/components/cockpit/rx/PrescriptionFormShellContext";
+import { useEnsurePrescription } from "@/components/cockpit/rx/useEnsurePrescription";
 import {
-  createPrescription,
   getAppointmentVisitDocuments,
   getPrescriptionDownloadUrl,
   getVisitDocumentPageDownloadUrl,
@@ -72,7 +72,6 @@ export function DeskVisitDocumentsStrip({
   const rxForm = useOptionalRxForm();
   const token = rxForm?.token ?? "";
   const appointmentId = rxForm?.appointmentId ?? "";
-  const patientId = rxForm?.patientId ?? null;
   const dispatch = rxForm?.dispatch;
   const seedFields = rxForm?.seedFields;
   const shell = usePrescriptionFormShell();
@@ -170,20 +169,7 @@ export function DeskVisitDocumentsStrip({
     )
   );
 
-  const ensurePrescription = useCallback(async (): Promise<string> => {
-    if (!rxForm || !shell) throw new Error("RxForm unavailable");
-    const existingId = shell.prescriptionIdRef.current;
-    if (existingId) return existingId;
-    const res = await createPrescription(token, {
-      appointmentId,
-      patientId: patientId ?? undefined,
-      type: shell.entryMode ?? "structured",
-    });
-    const id = res.data.prescription.id;
-    shell.prescriptionIdRef.current = id;
-    shell.setPrescription(res.data.prescription);
-    return id;
-  }, [appointmentId, patientId, rxForm, shell, token]);
+  const ensurePrescription = useEnsurePrescription();
 
   const promotePage = useCallback(
     async (

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 230 64" fill="none" role="img" aria-label="Axolem">
+  <defs>
+    <linearGradient id="g" x1="8" y1="52" x2="52" y2="8" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0B2E6E" />
+      <stop offset="0.55" stop-color="#1E56E0" />
+      <stop offset="1" stop-color="#2E9BFF" />
+    </linearGradient>
+  </defs>
+  <g transform="rotate(-40 28 32)">
+    <circle cx="28" cy="32" r="15" stroke="url(#g)" stroke-width="5.5" stroke-linecap="round" stroke-dasharray="78 20" />
+  </g>
+  <circle cx="41" cy="20" r="4.2" fill="#2E9BFF" />
+  <text x="64" y="41" fill="#0F2E6E" font-family="Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="28" font-weight="700" letter-spacing="-0.6">Axolem</text>
+</svg>

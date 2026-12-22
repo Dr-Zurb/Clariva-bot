@@ -50,6 +50,10 @@ import {
   type SocialCardPublishWorkerHandle,
 } from './workers/social-card-publish-cron';
 import {
+  startNotePictureCleanupWorker,
+  type NotePictureCleanupHandle,
+} from './workers/note-picture-cleanup-worker';
+import {
   startSocialCardNudgeWorker,
   type SocialCardNudgeWorkerHandle,
 } from './workers/social-card-nudge-cron';
@@ -520,6 +524,8 @@ let socialCardNudgeWorker: SocialCardNudgeWorkerHandle | null = null;
 // Reads Instagram numbers into stored rows. Off in test. The tab does not call Instagram.
 let socialInsightsWorker: SocialInsightsWorkerHandle | null = null;
 let voiceTranscriptionWorker: VoiceTranscriptionWorkerHandle | null = null;
+// Deletes My notes pictures that are on no page any more. Production only.
+let notePictureCleanupWorker: NotePictureCleanupHandle | null = null;
 
 // Initialize database and start server
 // Database connection must succeed before server starts accepting requests
@@ -562,6 +568,7 @@ initializeDatabase()
       // Post-consult transcript. Claim-first, so this is safe next to
       // POST /cron/voice-transcription. Off when VOICE_TRANSCRIPTION_ENABLED is false.
       voiceTranscriptionWorker = startVoiceTranscriptionWorker();
+      notePictureCleanupWorker = startNotePictureCleanupWorker();
       // task-text-D6b: Realtime INSERT → Web Push fan-out (no-op when VAPID unset).
       startChatPushListener();
     });
@@ -637,6 +644,10 @@ const gracefulShutdown = (signal: string) => {
       if (voiceTranscriptionWorker) {
         voiceTranscriptionWorker.stop();
         voiceTranscriptionWorker = null;
+      }
+      if (notePictureCleanupWorker) {
+        notePictureCleanupWorker.stop();
+        notePictureCleanupWorker = null;
       }
       stopChatPushListener();
       await stopWebhookWorker();

@@ -860,6 +860,37 @@ The private prescription link lists library guides in `advice_handouts`, before 
 
 ---
 
+## My notes (migrations 307, 308)
+
+The pages a doctor writes for themselves. Signed-in doctor only, and only their own. Not part of a patient's record.
+
+A page is `{ id, day, title, lines, version }`. A daily page has a `day`, `YYYY-MM-DD`, and a null `title`. A page the doctor named has a `title`, which can be `""`, and a null `day`. The client makes the `id` of a line, of a picture, and of a page the doctor names, all UUIDs.
+
+A line is `{ id, kind, text, done }`, and these only when it has them:
+
+- `kind` is `heading`, `tick`, `list`, `number`, `plain` or `picture`. The numbers in front of `number` lines are counted on the screen, not saved.
+- `indent`, 1 to 4.
+- `marks`, a list of `{ kind, from, to }` on letters `from` up to `to` of `text`. `kind` is `bold`, `italic`, `underline`, `strike`, `highlight` or `link`. A `link` also has `href`, which starts with `http://`, `https://`, `mailto:` or `tel:`.
+- `picture`, `{ id, width, height }` in pixels, on a `picture` line and no other.
+
+All paths are under `/api/v1/doctors/me/own-notes`.
+
+- `POST /open` with `{ today }`, the doctor's own calendar day, returns `{ pages, today }`. `today` is that day's page, made if needed. `pages` is `{ id, day, title }` for each named page, last changed first, then each day with writing on it, newest first. The first call ever also makes two pages, Topics to study and Fix in clinic. They do not come back once deleted.
+- `GET /pages/:id` returns `{ page }`.
+- `POST /pages` with `{ id, title, lines }` returns `{ page }`, 201. It needs a title or a line, or it is 400, so a page nobody wrote on is never kept. The same `id` twice gives back the page already there, unchanged. 100 named pages is the most, 400.
+- `PATCH /pages/:id` with `{ version }` and `title`, `lines` or both returns `{ page }` with the next version. `lines` replaces the whole list. When the page has moved past `version` it is 409: read it again, put the two together by line id, and save that.
+- `POST /pages/:id/lines` with `{ lines }` puts them at the end and returns `{ page }`. A line id already on the page is not added again.
+- `DELETE /pages/:id` returns `{ deleted: true }`. It cannot be undone.
+
+- `PUT /pictures/:id` with the file as the whole body, `Content-Type` `image/jpeg`, `image/png` or `image/webp`, up to 4 MB. The server goes by the file's first bytes. Sending the same id again is safe. 300 pictures is the most, 400.
+- `GET /pictures/:id` returns `{ url }`, a link that works for one hour. Ask again when it runs out.
+
+A title is up to 80 characters, a line up to 5000, and a page up to 500 lines. A page or picture that is not the doctor's own is 404. There is no call to delete a picture: a job deletes one that has been on no page for a day.
+
+Text on these paths is kept as typed. The app-wide `sanitizeInput` skips them, so the client must show it as text, never as HTML.
+
+---
+
 ## Dashboard counts
 
 `GET /api/v1/dashboard/counts`

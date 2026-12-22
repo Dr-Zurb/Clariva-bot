@@ -24,7 +24,10 @@ import {
   type GuidesOnPaperProps,
 } from "@/components/cockpit/rx/GuidesOnPaper";
 import { Button } from "@/components/ui/button";
-import { parseDoseSchedulePattern } from "@/lib/chart/chart-medication";
+import {
+  medicineNameWithForm,
+  parseDoseSchedulePattern,
+} from "@/lib/chart/chart-medication";
 import {
   formatDoseLabel,
   formatDurationLegacyLabel,
@@ -82,7 +85,7 @@ function formatPreviewMedicine(
       : foodLabel
     : instructionsText;
   return {
-    name: med.medicineName ?? "",
+    name: medicineNameWithForm(med.medicineName, med.form),
     dose,
     route,
     frequency,

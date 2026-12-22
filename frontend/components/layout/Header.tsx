@@ -6,7 +6,8 @@ import { usePathname } from "next/navigation";
 import { Menu, Search, Sparkles, Video } from "lucide-react";
 import { HALO_SENSE_NAME } from "@/lib/liora/name";
 import { DashboardEventsBell } from "@/components/dashboard/DashboardEventsBell";
-import { Button } from "@/components/ui/button";
+import { MyNotesButton } from "@/components/my-notes/MyNotesButton";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   Popover,
@@ -45,7 +46,8 @@ interface HeaderProps {
  * Center: Cmd-K search trigger — opens the global command palette
  *         (`GlobalCommandPalette`, mounted in `DashboardShell`) on click
  *         or via the `Cmd+K` / `Ctrl+K` shortcut handled at the shell.
- * Right : "Start consult" primary CTA, DashboardEventsBell, profile dropdown.
+ * Right : "Start consult" primary CTA, My notes, AxoAid, DashboardEventsBell,
+ *         profile dropdown.
  *
  * All colours use semantic design tokens; no raw `bg-white` / `text-gray-*`.
  *
@@ -211,6 +213,11 @@ export function Header({
             </Link>
           </Button>
         )}
+
+        <MyNotesButton
+          className={buttonVariants({ variant: "ghost", size: "sm" })}
+          labelClassName="hidden lg:inline"
+        />
 
         {onOpenHaloSense ? (
           <Button

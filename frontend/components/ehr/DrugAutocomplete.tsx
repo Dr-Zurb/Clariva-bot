@@ -11,6 +11,8 @@
  * The first dropdown row is preselected so Enter commits it without
  * ArrowDown, except saved templates, which need an arrow key or a click.
  * Escape closes the list first if the doctor wants the typed text instead.
+ * With `onFillExtra`, the right arrow at the end of the text puts the
+ * highlighted row in the box and adds nothing.
  * The parent stores `drugMasterId = null` for free text (T2.7 / T2.9
  * acceptance).
  *
@@ -37,6 +39,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { Pencil } from "lucide-react";
 import type { DrugMasterRow } from "@/types/drug-master";
 import { useDoctorDrugUsage } from "@/hooks/useDoctorDrugUsage";
 import { sortDrugResultsByPersonalUsage } from "@/lib/drug-autocomplete-ranking";
@@ -82,6 +85,13 @@ interface DrugAutocompleteProps {
   onSelectExtra?: (id: string) => void;
   /** Clears a habit row without committing it. Enter still commits #1. */
   onClearExtra?: (id: string) => void;
+  /**
+   * Puts a habit row in the box to edit instead of committing it. Giving this
+   * turns on the right arrow for every row (and an edit button on habit rows,
+   * for screens without arrow keys). Leave it out where `onSelect` adds the
+   * drug at once: there the right arrow would add, not fill.
+   */
+  onFillExtra?: (id: string) => void;
   /** Auth token for the search request. */
   token: string;
   /** Required: input id for label association. */
@@ -142,6 +152,7 @@ export default function DrugAutocomplete({
   extraOptions = EMPTY_EXTRA_OPTIONS,
   onSelectExtra,
   onClearExtra,
+  onFillExtra,
   token,
   inputId,
   placeholder = "Medicine name",
@@ -349,6 +360,24 @@ export default function DrugAutocomplete({
     [onSelectExtra]
   );
 
+  const fillExtra = useCallback(
+    (id: string) => {
+      onFillExtra?.(id);
+      setOpen(false);
+      setActiveIdx(-1);
+      inputRef.current?.focus();
+      // A long line leaves the cursor past the edge of the box; show the end,
+      // where the days and food are.
+      requestAnimationFrame(() => {
+        const input = inputRef.current;
+        if (!input) return;
+        input.setSelectionRange(input.value.length, input.value.length);
+        input.scrollLeft = input.scrollWidth;
+      });
+    },
+    [onFillExtra]
+  );
+
   const commitActiveItem = useCallback(
     (idx: number) => {
       if (idx < 0 || idx >= itemCount) return false;
@@ -363,6 +392,18 @@ export default function DrugAutocomplete({
     },
     [itemCount, extraItems, rankedResults, commitExtra, commitSelection]
   );
+
+  /** Right arrow: the highlighted row goes in the box; nothing is added. */
+  const fillFromActiveItem = (): boolean => {
+    if (activeIdx < 0 || activeIdx >= itemCount) return false;
+    const extra = extraItems[activeIdx];
+    if (extra) {
+      if (extra.pickOnly) return false;
+      fillExtra(extra.id);
+      return true;
+    }
+    return commitActiveItem(activeIdx);
+  };
 
   const lockHoverFromKeyboard = () => {
     hoverLockedRef.current = true;
@@ -434,6 +475,28 @@ export default function DrugAutocomplete({
           e.stopPropagation();
         }
         break;
+      case "ArrowRight": {
+        const { selectionStart, selectionEnd, value: typed } = e.currentTarget;
+        const cursorAtEnd =
+          selectionStart === typed.length && selectionEnd === typed.length;
+        if (
+          !onFillExtra ||
+          !showDropdown ||
+          !cursorAtEnd ||
+          e.shiftKey ||
+          e.altKey ||
+          e.ctrlKey ||
+          e.metaKey ||
+          e.nativeEvent.isComposing
+        ) {
+          break;
+        }
+        if (fillFromActiveItem()) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        break;
+      }
       case "Escape":
         setOpen(false);
         setActiveIdx(-1);
@@ -492,7 +555,14 @@ export default function DrugAutocomplete({
                 active ? "bg-primary/10" : "hover:bg-muted/50"
               )}
             >
-              <span className="min-w-0 flex-1 truncate">
+              {/* A habit wraps on a narrow screen: Enter adds it at once, so a
+                  cut-off strength must never hide. */}
+              <span
+                className={cn(
+                  "min-w-0 flex-1",
+                  extra.pickOnly ? "truncate" : "break-words"
+                )}
+              >
                 {extra.label}
                 {extra.detail ? (
                   <span className="text-muted-foreground"> · {extra.detail}</span>
@@ -509,6 +579,22 @@ export default function DrugAutocomplete({
                 >
                   {extra.badge}
                 </span>
+              ) : null}
+              {onFillExtra && !extra.pickOnly ? (
+                <button
+                  type="button"
+                  aria-label="Edit before adding"
+                  title="Edit before adding (→)"
+                  data-testid="medicine-combo-edit"
+                  className="-my-1 shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground [@media(pointer:coarse)]:my-0 [@media(pointer:coarse)]:p-2.5"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    fillExtra(extra.id);
+                  }}
+                >
+                  <Pencil className="h-3 w-3" aria-hidden />
+                </button>
               ) : null}
               {onClearExtra && !extra.pickOnly ? (
                 <button
