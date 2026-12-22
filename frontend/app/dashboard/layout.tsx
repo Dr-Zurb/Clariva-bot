@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { DashboardShell } from "@/components/layout/DashboardShell";
+import { RxNotSentAlert } from "@/components/cockpit/rx/RxNotSentAlert";
 import { ReviewReplyAlert } from "@/components/dashboard/social/ReviewReplyAlert";
 import { getServerSession, getServerUser } from "@/lib/auth/server-user";
 
@@ -36,6 +37,7 @@ export default async function DashboardLayout({
     <DashboardShell userEmail={userEmail} token={token} isAdmin={isAdmin}>
       {children}
       <ReviewReplyAlert token={token} viewer="doctor" />
+      <RxNotSentAlert token={token} />
     </DashboardShell>
   );
 }

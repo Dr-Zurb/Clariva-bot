@@ -53,6 +53,7 @@ import {
   getFrequencyLegacyLabel,
   getRouteLegacyLabel,
 } from "@/lib/medicineCodes";
+import { medicineNameWithForm } from "@/lib/chart/chart-medication";
 import { RX_INSTRUCTION_MARKER } from "@/lib/cockpit/rx-instruction-marker";
 import type {
   DoseUnit,
@@ -83,6 +84,7 @@ export interface PatientRxMedicineVM {
   // Migration 133 — dose details. Optional so legacy VM builders compile.
   doseQty?: number | null;
   doseUnit?: DoseUnit | null;
+  form?: string | null;
   foodTiming?: FoodTiming | null;
 }
 
@@ -244,7 +246,7 @@ function projectMedicineDisplay(med: PatientRxMedicineVM): {
     : instructionsText;
 
   return {
-    name: med.medicineName ?? "",
+    name: medicineNameWithForm(med.medicineName, med.form),
     dosage,
     route,
     frequency,

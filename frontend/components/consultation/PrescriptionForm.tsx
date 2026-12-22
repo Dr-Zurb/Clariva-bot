@@ -14,7 +14,6 @@ import {
 import { usePrescriptionFormShell } from "@/components/cockpit/rx/PrescriptionFormShellContext";
 import { useRxFormProviderSetup } from "@/components/cockpit/rx/useRxFormProviderSetup";
 import {
-  createPrescription,
   getPrescriptionUploadUrl,
   registerPrescriptionAttachment,
   sendPrescriptionToPatient,
@@ -38,6 +37,7 @@ import PrescriptionPatientPreview from "./PrescriptionPatientPreview";
 import PrescriptionPreSendCheck from "./PrescriptionPreSendCheck";
 import type { PatientRxViewModel } from "@/components/ehr/PatientRxView";
 import { resolveFollowUpForOutput } from "@/lib/cockpit/follow-up-format";
+import { makeVisitDraft } from "@/lib/cockpit/visit-draft";
 import {
   referralPartsFromFields,
   resolveReferralForOutput,
@@ -706,6 +706,7 @@ function PrescriptionFormBody({
           instructions: m.instructions || null,
           doseQty: m.doseQty,
           doseUnit: m.doseUnit,
+          form: m.form,
           foodTiming: m.foodTiming,
         })),
     };
@@ -1136,14 +1137,14 @@ function PrescriptionFormBody({
     // the corresponding setState has flushed.
     const existingId = prescriptionIdRef.current;
     if (existingId) return existingId;
-    const res = await createPrescription(token, {
+    const { prescription: draft } = await makeVisitDraft(token, {
       appointmentId,
       patientId: patientId ?? undefined,
       type: entryMode,
     });
-    prescriptionIdRef.current = res.data.prescription.id;
-    setPrescription(res.data.prescription);
-    return res.data.prescription.id;
+    prescriptionIdRef.current = draft.id;
+    setPrescription(draft);
+    return draft.id;
   };
 
   useEffect(() => {

@@ -810,6 +810,53 @@ export function resolveFormInput(raw: string): string | "custom" | null {
   return "custom";
 }
 
+/** Forms with no short label. A name that starts with one already says its form. */
+const UNABBREVIATED_FORM_ALIASES: Record<string, string> = {
+  lotion: "lotion",
+  spray: "spray",
+  shampoo: "shampoo",
+  supp: "suppository",
+  suppository: "suppository",
+};
+
+/** Built from a string: the compile target rejects the `u` flag on a literal. */
+const WORD_RE = new RegExp("[\\p{L}\\p{M}]+", "gu");
+
+function wordsOf(text: string): string[] {
+  return text.toLowerCase().match(WORD_RE) ?? [];
+}
+
+/**
+ * Name as the prescription shows it: "Telmisartan" + "tablet" →
+ * "Tab Telmisartan". The name stays as typed when no form was recorded or when
+ * it already says one ("Tablet telmisartan", "Calamine lotion").
+ *
+ * Mirrored for the printed PDF in backend/src/utils/medicine-display.ts —
+ * change both together.
+ */
+export function medicineNameWithForm(
+  name: string | null | undefined,
+  form: string | null | undefined
+): string {
+  const base = (name ?? "").trim();
+  const typedForm = wordsOf(form ?? "").join(" ");
+  if (!base || !typedForm) return base;
+
+  const formOf = (word: string | undefined): string | undefined =>
+    word === undefined
+      ? undefined
+      : (FORM_INPUT_ALIASES[word] ?? UNABBREVIATED_FORM_ALIASES[word]);
+  const canonical = formOf(typedForm) ?? typedForm;
+  const nameWords = wordsOf(base);
+  const alreadySaysForm =
+    formOf(nameWords[0]) !== undefined ||
+    nameWords.some((word) => formOf(word) === canonical) ||
+    ` ${nameWords.join(" ")} `.includes(` ${typedForm} `);
+  if (alreadySaysForm) return base;
+
+  return `${formatChartMedFormLabel(canonical)} ${base}`;
+}
+
 /** True when `form` matches the known catalog (not a free-text custom form). */
 export function isKnownChartMedForm(form: string | null | undefined): boolean {
   if (!form?.trim()) return false;

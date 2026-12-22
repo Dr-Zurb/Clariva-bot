@@ -96,7 +96,8 @@ describe('MedicineTable', () => {
     expect(i('Dose')).toBeLessThan(i('Route'));
     expect(i('Route')).toBeLessThan(i('Frequency'));
     expect(i('Frequency')).toBeLessThan(i('Duration'));
-    expect(i('Metformin 500 mg')).toBeLessThan(i('>'));
+    expect(texts).toContain('Tab Metformin 500 mg');
+    expect(i('Tab Metformin 500 mg')).toBeLessThan(i('>'));
     expect(i('>')).toBeLessThan(i('1 tab (500 mg)'));
     expect(i('1 tab (500 mg)')).toBeLessThan(i('Oral'));
     expect(i('Oral')).toBeLessThan(i('Twice daily'));
@@ -130,9 +131,9 @@ describe('MedicineTable', () => {
     });
     const texts = collectText(tree);
     expect(texts).toContain('Gel antacid');
-    expect(texts).toContain('Calcium carbonate');
-    expect(texts).toContain('Dicyclomine');
-    expect(texts).toContain('Diclofenac');
+    expect(texts).toContain('Tab Calcium carbonate');
+    expect(texts).toContain('Tab Dicyclomine');
+    expect(texts).toContain('Tab Diclofenac');
 
     const propsOf = (node: React.ReactNode): Record<string, unknown> | null => {
       if (!React.isValidElement(node)) return null;

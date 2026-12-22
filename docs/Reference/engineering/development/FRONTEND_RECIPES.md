@@ -51,6 +51,7 @@
 | F7   | AxoAid page handoff       | A page offers a summary or a draft field |
 | F8   | Section placement             | Show a SOAP tab's sections outside the tab |
 | F9   | Section templates             | Offer and add saved templates in a section |
+| F10  | First save of a visit         | Get the prescription's id without making a second draft |
 
 ---
 
@@ -272,5 +273,18 @@ The backend skill recipe is RECIPES §21.
 
 ---
 
-**Last Updated:** 2026-12-13  
+## F10 – First save of a visit
+
+**When:** Something on the visit needs the prescription's id and may be the first thing saved: autosave, a handout, a file, a promoted document.
+
+**Rules:**
+
+- In a component, call `useEnsurePrescription()` (`components/cockpit/rx/useEnsurePrescription.ts`). It gives the id and makes the draft when there is none.
+- Outside it, call `makeVisitDraft` (`lib/cockpit/visit-draft.ts`). Never call `createPrescription` from anywhere else: two first saves at the same moment then make two drafts, and the visit is split between them.
+- When `isMine` is false, another caller made the draft. What this caller wanted to save still has to be written on it.
+- Test: `components/cockpit/rx/__tests__/oneDraftPerVisit.test.tsx`.
+
+---
+
+**Last Updated:** 2026-12-21  
 **Version:** 1.4.0

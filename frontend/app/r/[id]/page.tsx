@@ -82,6 +82,7 @@ function buildViewModel(
       instructions: m.instructions,
       doseQty: m.dose_qty != null ? Number(m.dose_qty) : null,
       doseUnit: m.dose_unit,
+      form: m.form,
       foodTiming: m.food_timing,
     }))
     // Defensive sort — backend already orders by sort_order ASC, but

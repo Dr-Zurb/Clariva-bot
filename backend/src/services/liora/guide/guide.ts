@@ -8,7 +8,7 @@
 import { LIORA_PAGES } from '../pages';
 
 /** Must hold the whole guide: past it, the list of all pages loses its end. */
-export const GUIDE_SLICE_LIMIT = 9000;
+export const GUIDE_SLICE_LIMIT = 9500;
 
 export interface GuideSetting {
   label: string;
@@ -47,6 +47,7 @@ const GLOSSARY = [
   'In Examination, one box takes it all in the doctor\'s own words, like "pallor+, chest clear, rest normal". Enter puts each finding on its card, and Undo takes it back. The rest goes to Additional notes.',
   'The Exam cards icon shows, hides and moves the cards for every visit; This visit adds one for one patient. The speciality sets the starting cards. A filled card always shows. "Rest normal" marks only the cards kept there. Each joint has a row for each side. Thyroid swelling is on General.',
   'In Reports, click an uploaded scan to see it in a popup over the visit. The popup can zoom, fit, rotate, go to a page, find a word in a PDF, download, print, and fill the window. A locked PDF asks for its password there. Arrows move between files, and Open original opens the file in a new tab.',
+  'My notes, on the top bar of every page and visit, holds the doctor\'s own notes: a page for each day, and pages they name, such as Topics to study. Lines can be headings, ticks, bullets, numbers, links and pictures, with bold and the like, and save by themselves. Move to puts the selected lines on another page. Press the page name at the top for the list of pages; the dots beside a page rename or delete it. Ctrl J (Cmd J on a Mac) opens it, and Open full gives more room. Only the doctor sees them; AxoAid cannot.',
   'Saved templates show up in the search boxes of a visit: type two letters of the template\'s name, then click it. Enter alone always adds the typed words, except in Investigations / orders, where it can take a template. A template only adds. What is already written stays as it is, a complaint comes without its duration and severity, a test without its value and date, and a surgery without how long ago it was. A whole-visit or Objective template leaves vitals out; the Vitals section has its own. The line under the box says what was added, with Undo. The Templates button at the top of a section adds the same way. A whole-tab or whole-visit template has one Undo beside its button, which takes all of it off. Undo goes once the doctor changes what was added. Allergies has no template search.',
   'In Investigations / orders, the search box offers the tests the doctor orders most, from finished visits, and their saved templates. The × clears a suggested test. A template goes on the list as one package under its name, with its tests showing. Untick a test to take it off, or use the × to take off the whole package. A panel inside it, such as CBC, opens with its arrow to pick its tests. Changing it for one patient does not change the template. Save as template, at the top of the section, keeps the current list as a set.',
 ].join(' ');
@@ -147,7 +148,7 @@ const extras: Record<
     offered: true,
   },
   '/dashboard/settings/practice-setup/handouts': {
-    about: 'My handouts is the doctor\'s library of patient guides. It holds PDFs, photos, videos, and links, in folders. Double-click a file to see it. A guide is given at a visit from the Handouts button next to Layouts, or from Advice, Add handout. The prescription then prints a QR code that opens the guides. Tick a guide in the print window to print it too.',
+    about: 'My handouts is the doctor\'s library of patient guides. It holds PDFs, photos, videos, and links, in folders. Double-click a file to see it. A guide is given at a visit from the Handouts button next to Layouts, or from the search box in Advice. The prescription then prints a QR code that opens the guides. Tick a guide in the print window to print it too.',
     reach: 'Settings, Practice setup, My handouts.',
     settings: [
       { label: 'New', changes: 'Makes a folder, uploads files or a whole folder from the computer, or adds a link.' },
@@ -321,7 +322,7 @@ const extras: Record<
   },
   '/dashboard/appointments/:id': {
     about:
-      'A visit is one appointment. AxoAid does not open on a single visit. The visit is written on the Rx pad or in the SOAP tabs; both save the same prescription.',
+      'A visit is one appointment. AxoAid does not open on a single visit. The visit is written on the Rx pad or in the SOAP tabs; both save the same prescription. If a prescription could not be sent after Send & finish, a Not sent alert stays at the top right of every page, with Try again and Open visit. A patient with no email gets no alert.',
     reach: 'Open one row from Appointments or Today.',
     settings: [
       { label: 'Rx pad | SOAP', changes: 'How the visit is written: one page, or four SOAP tabs. Saved to the account, on every device.' },

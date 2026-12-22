@@ -6,6 +6,7 @@ import { useOptionalRxForm } from "@/components/cockpit/rx/RxFormContext";
 import { usePrescriptionFormShell } from "@/components/cockpit/rx/PrescriptionFormShellContext";
 import { RX_FIELD_LABEL_CLASS } from "@/components/cockpit/rx/sections/field-styles";
 import { useEnsurePrescription } from "@/components/cockpit/rx/useEnsurePrescription";
+import { useDropTarget } from "@/components/handouts/file-input";
 import { AttachmentViewerDialog } from "@/components/cockpit/rx/media/AttachmentViewerDialog";
 import { useAttachmentFiles } from "@/components/cockpit/rx/media/useAttachmentFiles";
 import { createClient } from "@/lib/supabase/client";
@@ -17,6 +18,7 @@ import {
 } from "@/lib/api";
 import type { PrescriptionAttachment } from "@/types/prescription";
 import { attachmentFilename, isImageAttachment } from "@/lib/cockpit/objective-media";
+import { cn } from "@/lib/utils";
 
 const BUCKET = "prescription-attachments";
 
@@ -56,8 +58,14 @@ export interface PrescriptionMediaStripProps {
   noShellMessage?: string;
   /** When false, hide the add control (e.g. "Other photos" orphan fallback is view + remove only). */
   allowAdd?: boolean;
+  /** Files can also be dropped anywhere on the strip. */
+  allowDrop?: boolean;
+  /** Shown for a file of another kind, in place of the general message. */
+  wrongTypeMessage?: string;
   /** Extra controls next to the add button (e.g. Extract all). */
   headerActions?: ReactNode;
+  /** Shown between the heading and the files. The empty message stays. */
+  belowHeader?: ReactNode;
   /** Shown above the files. The empty message is left out when this is set. */
   topItems?: ReactNode;
   /** Optional footer under each thumbnail (e.g. per-file Extract). */
@@ -125,7 +133,10 @@ export function PrescriptionMediaStrip({
   helpText,
   noShellMessage,
   allowAdd = true,
+  allowDrop = false,
+  wrongTypeMessage,
   headerActions,
+  belowHeader,
   topItems,
   renderItemFooter,
 }: PrescriptionMediaStripProps) {
@@ -136,7 +147,6 @@ export function PrescriptionMediaStrip({
   const [pendings, setPendings] = useState<PendingUpload[]>([]);
   const [thumbById, setThumbById] = useState<Record<string, string>>({});
   const [openId, setOpenId] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pendingsRef = useRef<PendingUpload[]>([]);
 
   const isCompact = variant === "compact";
@@ -266,21 +276,27 @@ export function PrescriptionMediaStrip({
     [category, complaintId, dropPending, patchPending, shell, store, token],
   );
 
-  const handleFileSelect = useCallback(
-    async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const files = e.target.files;
-      if (!files?.length || disabled || !shell) return;
+  const addFiles = useCallback(
+    async (files: readonly File[]) => {
+      if (files.length === 0 || disabled || !shell) return;
       setError(null);
       const remainingSlots = maxFiles - mediaItems.length - pendings.length;
       const accepted: PendingUpload[] = [];
-      for (let i = 0; i < files.length && accepted.length < remainingSlots; i++) {
-        const file = files[i]!;
+      let leftOut = 0;
+      for (const file of files) {
         if (!allowedMime.includes(file.type)) {
-          setError(`Invalid file type: ${file.type}. Allowed: JPEG, PNG, WebP, PDF.`);
+          setError(
+            wrongTypeMessage ??
+              `Invalid file type: ${file.type}. Allowed: JPEG, PNG, WebP, PDF.`,
+          );
           continue;
         }
         if (file.size > maxFileSizeMb * 1024 * 1024) {
           setError(`File too large. Max ${maxFileSizeMb}MB each.`);
+          continue;
+        }
+        if (accepted.length >= remainingSlots) {
+          leftOut += 1;
           continue;
         }
         const isImage = file.type.startsWith("image/");
@@ -293,7 +309,11 @@ export function PrescriptionMediaStrip({
           status: "queued",
         });
       }
-      if (fileInputRef.current) fileInputRef.current.value = "";
+      if (leftOut > 0) {
+        setError(
+          `Only ${maxFiles} ${maxFiles === 1 ? "file fits" : "files fit"} here. ${leftOut} not added.`,
+        );
+      }
       if (accepted.length === 0) return;
       setPendings((prev) => [...prev, ...accepted]);
       try {
@@ -322,7 +342,19 @@ export function PrescriptionMediaStrip({
       pendings.length,
       shell,
       uploadOne,
+      wrongTypeMessage,
     ],
+  );
+
+  const drop = useDropTarget(
+    (event) =>
+      allowDrop &&
+      allowAdd &&
+      !disabled &&
+      event.dataTransfer.types.includes("Files") &&
+      // A popup opened from here is not part of the strip, but its drops arrive too.
+      event.currentTarget.contains(event.target as Node),
+    (event) => void addFiles(Array.from(event.dataTransfer.files)),
   );
 
   const viewerFiles = useMemo(
@@ -389,7 +421,14 @@ export function PrescriptionMediaStrip({
   const showEmpty = !showList && !isCompact && !topItems;
 
   return (
-    <div className={isCompact ? "space-y-1" : "space-y-2"} data-testid={stripTestId}>
+    <div
+      className={cn(
+        isCompact ? "space-y-1" : "space-y-2",
+        drop.isOver && "rounded-md bg-primary/5 ring-2 ring-primary ring-offset-4 ring-offset-card",
+      )}
+      data-testid={stripTestId}
+      {...drop.dropProps}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className={isCompact ? "text-xs font-medium text-foreground/80" : RX_FIELD_LABEL_CLASS}>
           {sectionLabel}
@@ -410,13 +449,17 @@ export function PrescriptionMediaStrip({
               )}
               {uploading ? "Uploading…" : addLabel}
               <input
-                ref={fileInputRef}
                 type="file"
                 accept={allowedMime.join(",")}
                 multiple={!isCompact}
                 className="sr-only"
                 disabled={uploading || atCapacity}
-                onChange={(e) => void handleFileSelect(e)}
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? []);
+                  // Emptied first, so the same file can be chosen again.
+                  e.target.value = "";
+                  void addFiles(files);
+                }}
                 aria-label={addAriaLabel}
               />
             </label>
@@ -427,6 +470,8 @@ export function PrescriptionMediaStrip({
       {!disabled && helpText && !isCompact ? (
         <p className="text-xs text-muted-foreground">{helpText}</p>
       ) : null}
+
+      {belowHeader}
 
       {topItems}
 

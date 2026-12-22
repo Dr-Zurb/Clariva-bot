@@ -92,6 +92,7 @@ const VISIT_MEDICINES: PrescriptionMedicine[] = [
   medicine({
     medicine_name: 'diclo para',
     sort_order: 3,
+    form: 'tablet',
     route_code: 'oral',
     frequency_code: 'PRN',
   }),
@@ -260,6 +261,9 @@ async function checkVisit(): Promise<void> {
   assert.ok(!flat(text).includes(flat(PRIVATE_NOTE)), 'private note was printed');
   assert.ok(!flat(text).includes('sexual'), 'sexual history was printed');
   assert.ok(!flat(text).includes('no medicines prescribed'), 'visit with medicines printed as empty');
+
+  mustContain(text, 'Tab diclo para');
+  assert.ok(!flat(text).includes('tab tablet'), 'form printed twice');
 
   let cursor = -1;
   const printed = flat(text);

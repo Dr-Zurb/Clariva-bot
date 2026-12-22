@@ -1,4 +1,7 @@
-import { projectMedicineForDisplay } from '../../../src/utils/medicine-display';
+import {
+  medicineNameWithForm,
+  projectMedicineForDisplay,
+} from '../../../src/utils/medicine-display';
 import type { PrescriptionMedicine } from '../../../src/types/prescription';
 
 function med(overrides: Partial<PrescriptionMedicine> = {}): PrescriptionMedicine {
@@ -27,6 +30,10 @@ function med(overrides: Partial<PrescriptionMedicine> = {}): PrescriptionMedicin
 }
 
 describe('projectMedicineForDisplay', () => {
+  it('puts the form in front of the medicine name', () => {
+    expect(projectMedicineForDisplay(med()).name).toBe('Tab Pantoprazole');
+  });
+
   it('keeps a stored 1-0-1 schedule instead of the BID prose label', () => {
     expect(projectMedicineForDisplay(med({ frequency: '1-0-1' })).frequency).toBe('1-0-1');
   });
@@ -35,5 +42,35 @@ describe('projectMedicineForDisplay', () => {
     expect(projectMedicineForDisplay(med({ frequency: 'Twice daily' })).frequency).toBe(
       'Twice daily'
     );
+  });
+});
+
+describe('medicineNameWithForm', () => {
+  it.each([
+    ['Telmisartan', 'tablet', 'Tab Telmisartan'],
+    ['Omeprazole', 'capsule', 'Cap Omeprazole'],
+    ['Ceftriaxone', 'injection', 'Inj Ceftriaxone'],
+    ['Lactulose', 'syrup', 'Syp Lactulose'],
+    ['Mupirocin', 'ointment', 'Oint Mupirocin'],
+    ['Ciprofloxacin (eye)', 'drops', 'Drops Ciprofloxacin (eye)'],
+    ['Calamine', 'lotion', 'Lotion Calamine'],
+    ['Telmisartan', 'Tab.', 'Tab Telmisartan'],
+    ['Nicotine', 'lozenge', 'Lozenge Nicotine'],
+    ['Capecitabine', 'tablet', 'Tab Capecitabine'],
+  ])('%s + %s → %s', (name, form, expected) => {
+    expect(medicineNameWithForm(name, form)).toBe(expected);
+  });
+
+  it.each([
+    ['Tablet telmisartan', 'tablet'],
+    ['Inj. Ceftriaxone', 'injection'],
+    ['Cream Betamethasone', 'ointment'],
+    ['Calamine lotion', 'lotion'],
+    ['Protein Powder', 'powder'],
+    ['Nicotine lozenge', 'lozenge'],
+    ['Telmisartan', null],
+    ['Telmisartan', '  '],
+  ])('leaves "%s" as typed when the form is %s', (name, form) => {
+    expect(medicineNameWithForm(name, form)).toBe(name);
   });
 });

@@ -3,7 +3,7 @@
 import { useCallback } from "react";
 import { usePrescriptionFormShell } from "@/components/cockpit/rx/PrescriptionFormShellContext";
 import { useOptionalRxForm } from "@/components/cockpit/rx/RxFormContext";
-import { createPrescription } from "@/lib/api";
+import { makeVisitDraft } from "@/lib/cockpit/visit-draft";
 
 /** The id of the visit's prescription. Makes the draft first when there is none yet. */
 export function useEnsurePrescription(): () => Promise<string> {
@@ -17,16 +17,15 @@ export function useEnsurePrescription(): () => Promise<string> {
     if (!rxForm) throw new Error("RxForm unavailable");
     const existingId = shell?.prescriptionIdRef.current;
     if (existingId) return existingId;
-    const res = await createPrescription(token, {
+    const { prescription } = await makeVisitDraft(token, {
       appointmentId,
       patientId: patientId ?? undefined,
       type: shell?.entryMode ?? "structured",
     });
-    const id = res.data.prescription.id;
     if (shell) {
-      shell.prescriptionIdRef.current = id;
-      shell.setPrescription(res.data.prescription);
+      shell.prescriptionIdRef.current = prescription.id;
+      shell.setPrescription(prescription);
     }
-    return id;
+    return prescription.id;
   }, [appointmentId, patientId, rxForm, shell, token]);
 }

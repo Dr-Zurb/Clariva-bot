@@ -47,7 +47,8 @@ import React, {
   useState,
   type MutableRefObject,
 } from "react";
-import { createPrescription, updatePrescription } from "@/lib/api";
+import { updatePrescription } from "@/lib/api";
+import { makeVisitDraft } from "@/lib/cockpit/visit-draft";
 import { useAutoSave, type UseAutoSaveResult } from "@/hooks/useAutoSave";
 import type { MedicineRowValue } from "@/components/consultation/MedicineRow";
 import {
@@ -2779,6 +2780,12 @@ export function rxFormReducer(
 // Context
 // ---------------------------------------------------------------------------
 
+/** Exactly what the last finished save stored, as {@link buildRxPayload} JSON. */
+export interface RxSavedCopy {
+  prescriptionId: string;
+  content: string;
+}
+
 export interface RxFormContextValue {
   appointmentId: string;
   patientId: string | null;
@@ -2803,6 +2810,12 @@ export interface RxFormContextValue {
   submitDisabled: boolean;
   buildPayload: () => UpdatePrescriptionPayload;
   autoSave: UseAutoSaveResult;
+  /**
+   * Null until this session has saved, and while a save is running. Each save
+   * that writes puts a new object here, so a PDF made from one copy can tell
+   * that a later save has happened. Set it to null to make the next save write.
+   */
+  savedCopyRef: MutableRefObject<RxSavedCopy | null>;
 }
 
 const RxFormContext = createContext<RxFormContextValue | null>(null);
@@ -2925,34 +2938,50 @@ export function RxFormProvider({
     [state.fields, entryMode]
   );
 
+  const savedCopyRef = useRef<RxSavedCopy | null>(null);
+
   const persistSnapshot = useCallback(async (
     _snapshot: string,
     ctx?: { signal?: AbortSignal },
   ) => {
     const seqAtStart = editSeqRef.current;
+    const payload = buildRxPayload(fieldsRef.current, {
+      consultationType: consultationTypeRef.current,
+    });
+    const content = JSON.stringify(payload);
+    const existingId = prescriptionIdRef.current;
+    const saved = savedCopyRef.current;
+    if (existingId && saved?.prescriptionId === existingId && saved.content === content) {
+      // Saves queue behind each other (autosave, Done, Send). The one before
+      // this already stored the same words, so there is nothing to write.
+      dispatch({
+        type: "SAVE_SUCCESS",
+        lastSavedAt: new Date().toISOString(),
+        keepDirty: false,
+      });
+      return;
+    }
+    savedCopyRef.current = null;
     dispatch({ type: "SAVE_START" });
     try {
-      const payload = buildRxPayload(fieldsRef.current, {
-        consultationType: consultationTypeRef.current,
-      });
       const signal = ctx?.signal;
-      const existingId = prescriptionIdRef.current;
       if (existingId) {
         await updatePrescription(token, existingId, payload, { signal });
       } else {
-        const res = await createPrescription(
-          token,
-          {
-            appointmentId,
-            patientId: patientId ?? undefined,
-            type: entryMode,
-            ...payload,
-          },
-          { signal },
-        );
-        prescriptionIdRef.current = res.data.prescription.id;
-        onPrescriptionCreated(res.data.prescription);
+        const { prescription, isMine } = await makeVisitDraft(token, {
+          appointmentId,
+          patientId: patientId ?? undefined,
+          type: entryMode,
+          ...payload,
+        });
+        prescriptionIdRef.current = prescription.id;
+        onPrescriptionCreated(prescription);
+        // A handout or a file made this draft, empty. What was typed goes on it now.
+        if (!isMine) await updatePrescription(token, prescription.id, payload);
       }
+      savedCopyRef.current = prescriptionIdRef.current
+        ? { prescriptionId: prescriptionIdRef.current, content }
+        : null;
       dispatch({
         type: "SAVE_SUCCESS",
         lastSavedAt: new Date().toISOString(),
@@ -3007,6 +3036,7 @@ export function RxFormProvider({
       submitDisabled,
       buildPayload,
       autoSave,
+      savedCopyRef,
     }),
     [
       appointmentId,

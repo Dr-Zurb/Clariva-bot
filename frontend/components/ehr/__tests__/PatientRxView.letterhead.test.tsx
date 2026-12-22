@@ -26,3 +26,32 @@ describe("PatientRxView letterhead", () => {
     expect(screen.queryByText("Dr. Asha Sharma")).not.toBeInTheDocument();
   });
 });
+
+describe("PatientRxView medicines", () => {
+  it("puts the form in front of the medicine name", () => {
+    render(
+      <PatientRxView
+        viewModel={{
+          ...viewModel,
+          medicines: [
+            {
+              medicineName: "Telmisartan",
+              form: "tablet",
+              dosage: "40 mg",
+              route: null,
+              routeCode: "oral",
+              frequency: null,
+              frequencyCode: "OD",
+              duration: null,
+              durationValue: 30,
+              durationUnit: "days",
+              instructions: null,
+            },
+          ],
+        }}
+      />,
+    );
+    // The table and the narrow-screen card are both in the document.
+    expect(screen.getAllByText("Tab Telmisartan").length).toBeGreaterThan(0);
+  });
+});

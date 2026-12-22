@@ -35,6 +35,7 @@ import {
   resolveDoseUnitInput,
   resolveFrequencyMoreInput,
   isKnownChartMedForm,
+  medicineNameWithForm,
   resolveFormInput,
   resolveStrengthUnitInput,
   chartMedPatchToApiPayload,
@@ -1004,5 +1005,35 @@ describe("catalog short-form resolution", () => {
       expect(merged.strength).toBe("10 mg");
       expect(merged.drugName).toBe("Amlodipine");
     });
+  });
+});
+
+describe("medicineNameWithForm", () => {
+  it.each([
+    ["Telmisartan", "tablet", "Tab Telmisartan"],
+    ["Omeprazole", "capsule", "Cap Omeprazole"],
+    ["Ceftriaxone", "injection", "Inj Ceftriaxone"],
+    ["Lactulose", "syrup", "Syp Lactulose"],
+    ["Mupirocin", "ointment", "Oint Mupirocin"],
+    ["Ciprofloxacin (eye)", "drops", "Drops Ciprofloxacin (eye)"],
+    ["Calamine", "lotion", "Lotion Calamine"],
+    ["Telmisartan", "Tab.", "Tab Telmisartan"],
+    ["Nicotine", "lozenge", "Lozenge Nicotine"],
+    ["Capecitabine", "tablet", "Tab Capecitabine"],
+  ])("%s + %s → %s", (name, form, expected) => {
+    expect(medicineNameWithForm(name, form)).toBe(expected);
+  });
+
+  it.each([
+    ["Tablet telmisartan", "tablet"],
+    ["Inj. Ceftriaxone", "injection"],
+    ["Cream Betamethasone", "ointment"],
+    ["Calamine lotion", "lotion"],
+    ["Protein Powder", "powder"],
+    ["Nicotine lozenge", "lozenge"],
+    ["Telmisartan", null],
+    ["Telmisartan", "  "],
+  ])("leaves %s as typed when the form is %s", (name, form) => {
+    expect(medicineNameWithForm(name, form)).toBe(name);
   });
 });

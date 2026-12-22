@@ -9,6 +9,9 @@ import type {
 
 export const HANDOUT_ROOT_NAME = "Handouts";
 
+/** How many guides given before come first in the visit's search box. */
+const OFTEN_FIRST = 6;
+
 export type HandoutSort = "name" | "date" | "given";
 
 /** One line in the browser. */
@@ -157,6 +160,31 @@ export function oftenGiven(tree: HandoutTree, limit: number): DoctorHandout[] {
   const most = sortHandouts(used, "given");
   const half = Math.ceil(limit / 2);
   return Array.from(new Set([...recent.slice(0, half), ...most, ...recent])).slice(0, limit);
+}
+
+/**
+ * Guides for the search box in a visit. A name that fits comes before a folder that
+ * fits, so typing "diet" gives "Diet" and not "Diabetic diet". Without text it is
+ * the ones given before, then the rest by name.
+ */
+export function quickMatches(tree: HandoutTree, search: string): DoctorHandout[] {
+  const typed = search.trim().toLowerCase();
+  if (!typed) {
+    const often = oftenGiven(tree, OFTEN_FIRST);
+    return [
+      ...often,
+      ...sortHandouts(tree.handouts, "name").filter((handout) => !often.includes(handout)),
+    ];
+  }
+  const rank = ({ title }: DoctorHandout): number => {
+    const name = title.toLowerCase();
+    if (name === typed) return 0;
+    if (name.startsWith(typed)) return 1;
+    return typed.split(/\s+/).every((word) => name.includes(word)) ? 2 : 3;
+  };
+  return searchEntries(tree, search, "given")
+    .flatMap((entry) => (entry.type === "handout" ? [entry.handout] : []))
+    .sort((a, b) => rank(a) - rank(b));
 }
 
 export function toSelection(entries: readonly HandoutEntry[]): HandoutSelection {

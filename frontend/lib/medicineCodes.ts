@@ -656,9 +656,9 @@ function doseScheduleForSig(parts: MedicineSigParts): string {
 
 /**
  * Compact one-line sig from structured fields, falling back to the
- * legacy free-text mirrors. Used by the collapsed medicine card and
- * by anything else that needs a human recap ("2 tabs · BID · 5 days ·
- * After food · avoid driving").
+ * legacy free-text mirrors ("2 tabs · BID · 5 days · After food · avoid
+ * driving"). It leaves the strength out once there is a dose; a line the doctor
+ * reads uses `formatMedicineSigWithStrength`.
  */
 export function formatMedicineSigLine(parts: MedicineSigParts): string {
   const segments: string[] = [];
@@ -691,4 +691,15 @@ export function formatMedicineSigLine(parts: MedicineSigParts): string {
   if (parts.instructions?.trim()) segments.push(parts.instructions.trim());
 
   return segments.join(" \u00b7 ");
+}
+
+/**
+ * The sig line with the strength always in front. `formatMedicineSigLine` drops
+ * the strength once there is a dose ("1 tab"), so 500 mg and 650 mg read the
+ * same. Use this wherever the doctor reads a medicine as one line.
+ */
+export function formatMedicineSigWithStrength(parts: MedicineSigParts): string {
+  const strength = parts.dosage?.trim() ?? "";
+  const sig = formatMedicineSigLine({ ...parts, dosage: "" });
+  return [strength, sig].filter(Boolean).join(" · ");
 }

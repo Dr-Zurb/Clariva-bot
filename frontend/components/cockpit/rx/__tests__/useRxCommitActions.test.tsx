@@ -6,6 +6,7 @@ import {
   printSignedPdf,
   useRxCommitActions,
 } from "@/components/cockpit/rx/useRxCommitActions";
+import { addRxNotSent, clearRxNotSent, readRxNotSent } from "@/lib/cockpit/rx-not-sent";
 import {
   isPrintAdvanceHeld,
   resetPrintAdvanceHoldForTests,
@@ -16,12 +17,15 @@ import {
   createEmptyComplaint,
   createEmptyRxFormFields,
   deriveHopiFromComplaints,
+  rxFormFieldsFromPrescription,
   useRxForm,
+  type RxFormFields,
 } from "@/components/cockpit/rx/RxFormContext";
 import { RxFormActionsBridgeProvider } from "@/components/cockpit/rx/RxFormActionsContext";
 import { RxSafetyProvider } from "@/components/cockpit/rx/RxSafetyContext";
 import { PrescriptionFormShellProvider } from "@/components/cockpit/rx/PrescriptionFormShellContext";
 import type { RxFormProviderSetup } from "@/components/cockpit/rx/useRxFormProviderSetup";
+import type { PrescriptionWithRelations } from "@/types/prescription";
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
@@ -1342,6 +1346,329 @@ describe("useRxCommitActions", () => {
     });
     expect(sessionStorage.getItem("pf11_cancelled_appt-1")).toBe("1");
     printStub.restore();
+  });
+});
+
+describe("the print copy made ahead of time", () => {
+  let printStub: ReturnType<typeof installPrintIframe>;
+  let print: ReturnType<typeof vi.fn>;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+    resetPrintAdvanceHoldForTests();
+    const api = await import("@/lib/api");
+    vi.mocked(api.fetchPrescriptionPdf).mockResolvedValue({
+      blob: new Blob(["pdf"], { type: "application/pdf" }),
+      filename: "prescription.pdf",
+    });
+    vi.mocked(api.updatePrescription).mockResolvedValue(undefined as never);
+    vi.mocked(api.sendPrescriptionToPatient).mockResolvedValue({
+      data: { sent: true, channels: { email: true } },
+    } as never);
+    print = vi.fn();
+    printStub = installPrintIframe(print);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    printStub.restore();
+    printIframes().forEach((el) => el.remove());
+    localStorage.clear();
+    clearRxNotSent("appt-1");
+  });
+
+  function open(options: { autosave?: boolean; cockpitState?: "live" | "ended" } = {}) {
+    const fields = createEmptyRxFormFields();
+    fields.provisionalDiagnosis = "Hypertension";
+    fields.advice = "Rest";
+    fields.medicines[0] = {
+      ...fields.medicines[0]!,
+      medicineName: "Aspirin",
+      dosage: "75 mg",
+    };
+    const shell = makeShell(fields);
+    shell.providerProps.autosaveEnabled = options.autosave ?? false;
+    return renderHook(
+      () => ({
+        form: useRxForm(),
+        commit: useRxCommitActions({
+          appointmentId: "appt-1",
+          patientId: "pat-1",
+          patientName: "Test Patient",
+          token: "token",
+          cockpitState: options.cockpitState ?? "live",
+          onFinish: vi.fn(),
+          registerActions: false,
+        }),
+      }),
+      { wrapper: wrapper(shell) },
+    );
+  }
+
+  const lastOrder = (fn: unknown) =>
+    Math.max(...(fn as ReturnType<typeof vi.fn>).mock.invocationCallOrder);
+
+  it("saves once and makes one PDF when Done is hovered, focused and clicked", async () => {
+    const { fetchPrescriptionPdf, updatePrescription } = await import("@/lib/api");
+    const { result } = open();
+    act(() => result.current.form.setField("advice", "Rest and fluids"));
+    await act(async () => {
+      result.current.commit.prewarmOnIntent();
+      result.current.commit.prewarmOnIntent();
+      result.current.commit.openPreview();
+    });
+    await waitFor(() => expect(fetchPrescriptionPdf).toHaveBeenCalled());
+    expect(updatePrescription).toHaveBeenCalledTimes(1);
+    expect(fetchPrescriptionPdf).toHaveBeenCalledTimes(1);
+  });
+
+  it("prints from the preview without another save or PDF, also the second time", async () => {
+    const { fetchPrescriptionPdf, updatePrescription } = await import("@/lib/api");
+    const { result } = open();
+    await act(async () => {
+      result.current.commit.openPreview();
+    });
+    await waitFor(() => expect(fetchPrescriptionPdf).toHaveBeenCalledTimes(1));
+    vi.mocked(updatePrescription).mockClear();
+
+    await act(async () => {
+      await result.current.commit.printPrescription();
+    });
+    await act(async () => {
+      await result.current.commit.printPrescription();
+    });
+    expect(print).toHaveBeenCalledTimes(2);
+    expect(updatePrescription).not.toHaveBeenCalled();
+    expect(fetchPrescriptionPdf).toHaveBeenCalledTimes(1);
+  });
+
+  it("never prints the older dose when it is changed while the first save is running", async () => {
+    const { fetchPrescriptionPdf, updatePrescription } = await import("@/lib/api");
+    let finishFirstSave!: () => void;
+    vi.mocked(updatePrescription).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishFirstSave = () => resolve(undefined as never);
+        }),
+    );
+    const { result } = open();
+    // The pointer passes over Done, and the doctor goes on typing.
+    act(() => result.current.form.setField("advice", "Rest and fluids"));
+    await act(async () => {
+      result.current.commit.prewarmOnIntent();
+    });
+    act(() =>
+      result.current.form.setField(
+        "medicines",
+        result.current.form.state.fields.medicines.map((medicine) => ({
+          ...medicine,
+          dosage: "150 mg",
+        })),
+      ),
+    );
+    await act(async () => finishFirstSave());
+    // The new dose is stored by autosave, so nothing is unsaved any more.
+    await act(async () => {
+      await result.current.form.autoSave.flush({ force: true });
+    });
+    expect(result.current.form.isDirty).toBe(false);
+
+    await act(async () => {
+      result.current.commit.openPreview();
+    });
+    await act(async () => {
+      result.current.commit.sendFinishAndPrint();
+    });
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
+    const stored = vi.mocked(updatePrescription).mock.lastCall![2];
+    expect(stored.medicines?.[0]?.dosage).toBe("150 mg");
+    expect(lastOrder(fetchPrescriptionPdf)).toBeGreaterThan(lastOrder(updatePrescription));
+  });
+
+  it("stores what the desk filled in before it is printed or sent", async () => {
+    const { updatePrescription } = await import("@/lib/api");
+    const { result } = open();
+    act(() => result.current.form.seedFields({ cc: "Headache" }));
+    expect(result.current.form.isDirty).toBe(false);
+    await act(async () => {
+      result.current.commit.sendAndFinish();
+    });
+    expect(vi.mocked(updatePrescription).mock.lastCall![2].cc).toBe("Headache");
+  });
+
+  it("does not write an ended visit just because it is looked at", async () => {
+    const { updatePrescription } = await import("@/lib/api");
+    const { result } = open({ cockpitState: "ended" });
+    await act(async () => {
+      result.current.commit.prewarmOnIntent();
+      result.current.commit.openPreview();
+    });
+    expect(updatePrescription).not.toHaveBeenCalled();
+  });
+
+  describe("on an ended visit", () => {
+    const stored = {
+      id: "rx-1",
+      appointment_id: "appt-1",
+      patient_id: "pat-1",
+      doctor_id: "doc-1",
+      type: "structured",
+      provisional_diagnosis: "Hypertension",
+      patient_education: "Rest",
+      prescription_medicines: [],
+      prescription_attachments: [],
+    } as unknown as PrescriptionWithRelations;
+
+    function openEnded(extra: Partial<RxFormFields> = {}) {
+      const shell = makeShell({ ...rxFormFieldsFromPrescription(stored), ...extra });
+      shell.prescription = stored;
+      shell.providerProps.autosaveEnabled = false;
+      return renderHook(
+        () =>
+          useRxCommitActions({
+            appointmentId: "appt-1",
+            patientId: "pat-1",
+            token: "token",
+            cockpitState: "ended",
+            registerActions: false,
+          }),
+        { wrapper: wrapper(shell) },
+      );
+    }
+
+    it("reprints from the ready copy and writes nothing", async () => {
+      const { fetchPrescriptionPdf, updatePrescription } = await import("@/lib/api");
+      const { result } = openEnded();
+      await act(async () => {
+        result.current.openPreview();
+      });
+      await waitFor(() => expect(fetchPrescriptionPdf).toHaveBeenCalledTimes(1));
+      await act(async () => {
+        await result.current.printPrescription();
+      });
+      expect(print).toHaveBeenCalledTimes(1);
+      expect(fetchPrescriptionPdf).toHaveBeenCalledTimes(1);
+      expect(updatePrescription).not.toHaveBeenCalled();
+    });
+
+    it("saves first when the screen shows more than the stored slip", async () => {
+      const { fetchPrescriptionPdf, updatePrescription } = await import("@/lib/api");
+      const { result } = openEnded({ cc: "Headache" });
+      await act(async () => {
+        result.current.openPreview();
+      });
+      expect(fetchPrescriptionPdf).not.toHaveBeenCalled();
+      await act(async () => {
+        await result.current.printPrescription();
+      });
+      expect(vi.mocked(updatePrescription).mock.lastCall![2].cc).toBe("Headache");
+      expect(print).toHaveBeenCalledTimes(1);
+      expect(lastOrder(fetchPrescriptionPdf)).toBeGreaterThan(lastOrder(updatePrescription));
+    });
+  });
+
+  it("makes the file again when an allergy is added", async () => {
+    const { fetchPrescriptionPdf, listPatientAllergies } = await import("@/lib/api");
+    const { patientAllergiesQueryOptions } = await import("@/lib/query/options");
+    const fields = createEmptyRxFormFields();
+    const Outer = wrapper(makeShell(fields));
+    const { useQueryClient } = await import("@tanstack/react-query");
+    const { result } = renderHook(
+      () => ({
+        client: useQueryClient(),
+        commit: useRxCommitActions({
+          appointmentId: "appt-1",
+          patientId: "pat-1",
+          token: "token",
+          cockpitState: "live",
+          registerActions: false,
+        }),
+      }),
+      { wrapper: Outer },
+    );
+    await act(async () => {
+      result.current.commit.openPreview();
+    });
+    await waitFor(() => expect(fetchPrescriptionPdf).toHaveBeenCalledTimes(1));
+    expect(listPatientAllergies).toHaveBeenCalled();
+    act(() => {
+      result.current.client.setQueryData(
+        patientAllergiesQueryOptions("token", "pat-1").queryKey,
+        { allergies: [], sectionNotes: null, noKnownAllergies: true },
+      );
+    });
+    await act(async () => {
+      await result.current.commit.printPrescription();
+    });
+    expect(print).toHaveBeenCalledTimes(1);
+    expect(fetchPrescriptionPdf).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["1", 1],
+    ["0", 0],
+  ])("after a pause in typing, with Also print %s, makes %i", async (alsoPrint, made) => {
+    localStorage.setItem("rx/also-print", alsoPrint);
+    const { fetchPrescriptionPdf, updatePrescription } = await import("@/lib/api");
+    vi.useFakeTimers();
+    const { result } = open({ autosave: true });
+    act(() => result.current.form.setField("advice", "Rest and fluids"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_600);
+    });
+    expect(updatePrescription).toHaveBeenCalledTimes(1);
+    expect(fetchPrescriptionPdf).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(updatePrescription).toHaveBeenCalledTimes(1);
+    expect(fetchPrescriptionPdf).toHaveBeenCalledTimes(made);
+    // Nothing is loaded that could take the focus while the doctor types.
+    expect(printIframes()).toHaveLength(0);
+  });
+
+  it("raises the Not sent alert when the visit was left and sending fails", async () => {
+    const { sendPrescriptionToPatient } = await import("@/lib/api");
+    vi.mocked(sendPrescriptionToPatient).mockRejectedValue(new Error("offline"));
+    const { result } = open();
+    await act(async () => {
+      result.current.commit.sendAndFinish();
+    });
+    await waitFor(() =>
+      expect(readRxNotSent()).toEqual([
+        { appointmentId: "appt-1", prescriptionId: "rx-1", patientName: "Test Patient" },
+      ]),
+    );
+  });
+
+  it("raises no alert for a patient without an email, or while the visit is open", async () => {
+    const { sendPrescriptionToPatient } = await import("@/lib/api");
+    vi.mocked(sendPrescriptionToPatient).mockResolvedValueOnce({
+      data: { sent: false, reason: "no_patient_link" },
+    } as never);
+    const { result } = open();
+    await act(async () => {
+      result.current.commit.sendAndFinish();
+    });
+    expect(readRxNotSent()).toEqual([]);
+
+    vi.mocked(sendPrescriptionToPatient).mockRejectedValueOnce(new Error("offline"));
+    await act(async () => {
+      result.current.commit.sendRx();
+    });
+    await waitFor(() => expect(result.current.commit.commitError).toBe("offline"));
+    expect(readRxNotSent()).toEqual([]);
+  });
+
+  it("clears the alert when the visit is sent again from its own page", async () => {
+    addRxNotSent({ appointmentId: "appt-1", prescriptionId: "rx-1", patientName: null });
+    const { result } = open();
+    await act(async () => {
+      result.current.commit.sendRx();
+    });
+    expect(readRxNotSent()).toEqual([]);
   });
 });
 

@@ -43,6 +43,7 @@ import doctorMedicineComboRoutes from './doctor-medicine-combo';
 import doctorMedicinePackSuggestionRoutes from './doctor-medicine-pack-suggestion';
 import doctorComplaintComboRoutes from './doctor-complaint-combo';
 import doctorHandoutRoutes from './doctor-handouts';
+import ownNoteRoutes from './own-notes';
 import doctorInvestigationHabitRoutes from './doctor-investigation-habit';
 import complaintMasterRoutes from './complaint-master';
 import medicinesRoutes from './medicines';
@@ -224,6 +225,8 @@ router.use('/doctors/me/medicine-pack-suggestions', doctorMedicinePackSuggestion
 router.use('/doctors/me/complaint-combos', doctorComplaintComboRoutes);
 // Handout library: the doctor's own patient guides (migration 302)
 router.use('/doctors/me/handouts', doctorHandoutRoutes);
+// My notes: a doctor's private notes to themselves (migration 307)
+router.use('/doctors/me/own-notes', ownNoteRoutes);
 // Per-doctor attested single-test habits for the Investigations search box
 router.use('/doctors/me/investigation-habits', doctorInvestigationHabitRoutes);
 

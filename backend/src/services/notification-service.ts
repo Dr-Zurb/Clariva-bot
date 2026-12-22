@@ -61,6 +61,7 @@ import { incrementDoctorDrugUsageOnSend } from './doctor-drug-usage-service';
 import { serializeCustomSubsections } from '../utils/custom-subsections';
 import { resolveAdviceForOutput } from '../utils/advice-format';
 import { resolveFollowUpForOutput } from '../utils/follow-up-format';
+import { medicineNameWithForm } from '../utils/medicine-display';
 import type { CustomSubsection, FollowUpUnit } from '../types/prescription';
 import type { PrevisitNotifyStage } from '../utils/previsit-notify-stages';
 
@@ -467,6 +468,7 @@ export function buildPrescriptionTextSummary(rx: {
   plan_custom_sections?: CustomSubsection[] | null;
   prescription_medicines?: Array<{
     medicine_name: string;
+    form?: string | null;
     dosage?: string | null;
     route?: string | null;
     frequency?: string | null;
@@ -482,7 +484,7 @@ export function buildPrescriptionTextSummary(rx: {
   if (meds.length > 0) {
     lines.push('\n**Medications:**');
     for (const m of meds) {
-      const parts = [m.medicine_name];
+      const parts = [medicineNameWithForm(m.medicine_name, m.form)];
       if (m.dosage) parts.push(m.dosage);
       if (m.route) parts.push(m.route);
       if (m.frequency) parts.push(m.frequency);
@@ -578,6 +580,7 @@ export async function sendPrescriptionToPatient(
   const medicines = (medResult.data ?? []) as Array<{
     medicine_name: string;
     drug_master_id?: string | null;
+    form?: string | null;
     dosage?: string | null;
     route?: string | null;
     frequency?: string | null;
