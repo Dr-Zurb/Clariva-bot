@@ -13,7 +13,11 @@ import {
   rxMedicineFromCombo,
   rxMedicineFromParsed,
 } from "@/lib/cockpit/rx-medicine-from-capture";
-import { formatMedicineSigLine } from "@/lib/medicineCodes";
+import {
+  doseScheduleForDisplay,
+  formatMedicineSigLine,
+  strengthBesideDose,
+} from "@/lib/medicineCodes";
 import type {
   DoseUnit,
   DurationUnit,
@@ -49,7 +53,7 @@ export function formatMedicineComboLine(combo: DoctorMedicineCombo): string {
   return [
     nameSaysForm ? "" : formatChartMedFormLabel(combo.form),
     combo.medicineName,
-    combo.dosage,
+    strengthBesideDose(combo.dosage, combo.doseQty, combo.doseUnit),
     sig,
     route,
   ]
@@ -97,8 +101,22 @@ export function rxMedicineFromComboLine(
   const filledLine = formatMedicineComboLine(combo);
   if (line.trim() === filledLine) return habit;
 
-  const editedLine = parseMedicineLine(line);
-  const originalLine = parseMedicineLine(filledLine);
+  // The box shows "½-0-½" for half a tablet. Read it back as the stored
+  // "1-0-1", so changing only the dose is not undone by the old schedule.
+  const shown = doseScheduleForDisplay(
+    combo.frequency,
+    combo.doseQty,
+    combo.doseUnit
+  );
+  const withStoredSchedule = (text: string) =>
+    DOSE_SCHEDULE_RE.test(combo.frequency.trim())
+      ? text
+          .split(/\s+/)
+          .map((word) => (word === shown ? combo.frequency.trim() : word))
+          .join(" ")
+      : text;
+  const editedLine = parseMedicineLine(withStoredSchedule(line));
+  const originalLine = parseMedicineLine(withStoredSchedule(filledLine));
   if (!editedLine || !originalLine) return null;
   if (compact(editedLine.medicineName) !== compact(originalLine.medicineName)) {
     return null;

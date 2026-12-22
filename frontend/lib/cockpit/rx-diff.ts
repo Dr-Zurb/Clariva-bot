@@ -1,5 +1,6 @@
 import type { MedicineRowValue } from "@/components/consultation/MedicineRow";
 import { hydrateDoseScheduleFromStored } from "@/lib/chart/chart-medication";
+import { strengthBesideDose } from "@/lib/medicineCodes";
 import type { PrescriptionMedicine } from "@/types/prescription";
 
 export interface MedicineDiffRow {
@@ -15,7 +16,7 @@ export interface MedicineDiffRow {
 export function medicineToRowValue(m: PrescriptionMedicine): MedicineRowValue {
   return {
     medicineName: m.medicine_name ?? "",
-    dosage: m.dosage ?? "",
+    dosage: strengthBesideDose(m.dosage, m.dose_qty, m.dose_unit),
     route: m.route ?? "",
     frequency: m.frequency ?? "",
     duration: m.duration ?? "",

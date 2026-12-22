@@ -563,7 +563,7 @@ function tokenize(line: string): Token[] {
 
 function parseNumeric(key: string): number | null {
   if (key === "half" || key === "1/2" || key === "\u00bd") return 0.5;
-  if (key === "1\u00bd") return 1.5;
+  if (/^\d*[\u00bc\u00bd\u00be]$/.test(key)) return parseDoseSlot(key);
   if (/^\d+(\.\d+)?$/.test(key)) return Number(key);
   return null;
 }
@@ -587,11 +587,28 @@ function parseGluedDoseFrequency(
   return { qty, code };
 }
 
-/** "1-0-1" → { slots: 2, qty: 1 } (non-zero slot count + per-dose qty). */
+const FRACTION_VALUES: Record<string, number> = {
+  "\u00bc": 0.25,
+  "\u00bd": 0.5,
+  "\u00be": 0.75,
+  "1/4": 0.25,
+  "1/2": 0.5,
+  "3/4": 0.75,
+};
+const FRACTION_SLOT_RE = /^(\d*)([\u00bc\u00bd\u00be])$|^(1\/4|1\/2|3\/4)$/;
+
+/** One time of day in a schedule: "1", "0.5", "½", "1½" or "1/2". */
+function parseDoseSlot(slot: string): number {
+  const m = slot.match(FRACTION_SLOT_RE);
+  if (m) return Number(m[1] || 0) + FRACTION_VALUES[m[2] ?? m[3]];
+  return /^[\d.]+$/.test(slot) ? Number(slot) : NaN;
+}
+
+/** "1-0-1" → { code: "BID", qty: 1 }; "½-0-½" → { code: "BID", qty: 0.5 }. */
 export function parseDosePattern(key: string): { code: FrequencyCode; qty: number | null } | null {
-  const m = key.match(/^([\d.]+(?:[-–][\d.]+){1,3})$/);
-  if (!m) return null;
-  const parts = m[1].split(/[-–]/).map(Number);
+  const slots = key.split(/[-–]/);
+  if (slots.length < 2 || slots.length > 4) return null;
+  const parts = slots.map(parseDoseSlot);
   if (parts.some((n) => Number.isNaN(n))) return null;
   const nonZero = parts.filter((n) => n > 0);
   if (nonZero.length === 0) return null;
@@ -603,6 +620,9 @@ export function parseDosePattern(key: string): { code: FrequencyCode; qty: numbe
     : null;
   if (!code) return null;
   const allEqual = nonZero.every((n) => n === nonZero[0]);
+  // Uneven fractions ("1-0-½") cannot be saved as a schedule. Leave the text on
+  // the line, where the doctor sees it, instead of reducing it to "BID".
+  if (!allEqual && slots.some((slot) => FRACTION_SLOT_RE.test(slot))) return null;
   return { code, qty: allEqual ? nonZero[0] : null };
 }
 
@@ -700,6 +720,7 @@ export function parseMedicineLine(line: string): ParsedMedicineLine | null {
   let routeCode: RouteCode | null = null;
   let dosage = "";
   let doseSchedule: string | null = null;
+  let scheduleQty: number | null = null;
   let source: PatientMedicationSource | null = null;
   let intakePattern: PatientMedicationIntakePattern | null = null;
   let startedAgoValue: number | null = null;
@@ -772,7 +793,10 @@ export function parseMedicineLine(line: string): ParsedMedicineLine | null {
       if (pattern) {
         frequencyCode = pattern.code;
         doseSchedule = t.raw.replace(/[–]/g, "-");
-        if (pattern.qty != null) doseQty = pattern.qty;
+        if (pattern.qty != null) {
+          doseQty = pattern.qty;
+          scheduleQty = pattern.qty;
+        }
         frequencyAnchorIdx = i;
         t.consumed = true;
         break;
@@ -1228,6 +1252,19 @@ export function parseMedicineLine(line: string): ParsedMedicineLine | null {
 
   const medicineName = nameTokens.join(" ").trim();
   if (!medicineName) return null;
+
+  // "½-0-½" says the amount and the times together. Keep the amount as the dose
+  // and only the times in the schedule. A part amount in the schedule wins over
+  // a different dose on the same line, because a schedule cannot store it.
+  if (doseSchedule && scheduleQty != null) {
+    if (!Number.isInteger(scheduleQty)) doseQty = scheduleQty;
+    if (doseQty === scheduleQty) {
+      doseSchedule = doseSchedule
+        .split("-")
+        .map((slot) => (parseDoseSlot(slot) > 0 ? "1" : "0"))
+        .join("-");
+    }
+  }
 
   // Default the dose unit from the form when a qty was found without one.
   // Bare qty shorthand ("… 1 od") defaults to tab / tablet when form unknown.

@@ -34,6 +34,23 @@ describe('projectMedicineForDisplay', () => {
     expect(projectMedicineForDisplay(med()).name).toBe('Tab Pantoprazole');
   });
 
+  it('prints one dose when the saved strength is itself a dose', () => {
+    const shown = (o: Partial<PrescriptionMedicine>) => projectMedicineForDisplay(med(o)).dosage;
+    expect(shown({ dosage: '1tab', dose_qty: 0.5 })).toBe('½ tab');
+    expect(shown({ dosage: '1tab', dose_qty: null })).toBe('1tab');
+    expect(shown({ dosage: '40 mg', dose_qty: 1.5 })).toBe('1½ tabs (40 mg)');
+    expect(shown({ dosage: '', dose_qty: 0.5, dose_unit: 'ml' })).toBe('0.5 ml');
+  });
+
+  it('prints the dose inside the schedule', () => {
+    const shown = (o: Partial<PrescriptionMedicine>) =>
+      projectMedicineForDisplay(med({ frequency: '1-0-1', ...o })).frequency;
+    expect(shown({ dose_qty: 0.5 })).toBe('½-0-½');
+    expect(shown({ dose_qty: 1.5 })).toBe('1½-0-1½');
+    expect(shown({ dose_qty: 5, dose_unit: 'ml' })).toBe('1-0-1');
+    expect(shown({ dose_qty: 0.5, frequency: '2-0-1' })).toBe('2-0-1');
+  });
+
   it('keeps a stored 1-0-1 schedule instead of the BID prose label', () => {
     expect(projectMedicineForDisplay(med({ frequency: '1-0-1' })).frequency).toBe('1-0-1');
   });

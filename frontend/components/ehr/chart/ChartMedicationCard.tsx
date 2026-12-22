@@ -45,6 +45,7 @@ import {
   doseQtyFromSchedule,
   doseScheduleForFrequencyChange,
   doseScheduleOptionsForFrequency,
+  doseScheduleTimes,
   formatChartMedicationSig,
   formatChartMedFormLabel,
   formatStoppedAgoSummary,
@@ -82,7 +83,12 @@ import {
 import { shouldRequestAiMedParse } from "@/lib/cockpit/should-request-ai-med-parse";
 import { shouldAutoAcceptSingleAiMed } from "@/lib/cockpit/ai-med-autogate";
 import { parseMedicineWithAI, type AiParsedMedicine } from "@/lib/api/medicine-parse";
-import { DOSE_UNIT_OPTIONS, defaultDoseUnitForForm } from "@/lib/medicineCodes";
+import {
+  DOSE_UNIT_OPTIONS,
+  defaultDoseUnitForForm,
+  doseFromStrengthText,
+  doseScheduleForDisplay,
+} from "@/lib/medicineCodes";
 import { cn } from "@/lib/utils";
 import type {
   CreatePatientMedicationPayload,
@@ -510,9 +516,11 @@ export function ChartMedicationCard({
       );
       return;
     }
-    const strengthFields = resolveStrengthFields(drug.strength);
+    const countAsDose = doseFromStrengthText(drug.strength);
+    const strengthFields = resolveStrengthFields(countAsDose ? null : drug.strength);
     const form = drug.form ?? null;
-    const doseUnit = form ? defaultDoseUnitForForm(form) : null;
+    const doseUnit =
+      countAsDose?.doseUnit ?? (form ? defaultDoseUnitForForm(form) : null);
     setDoseUnitEditMode(false);
     applyPatch({
       drugName: drug.generic_name,
@@ -523,6 +531,7 @@ export function ChartMedicationCard({
       strengthComponents: strengthFields.strengthComponents,
       drugMasterId: drug.id,
       form,
+      ...(countAsDose && row.dose_qty == null ? { doseQty: countAsDose.doseQty } : {}),
       ...(doseUnit ? { doseUnit } : {}),
     });
   };
@@ -636,7 +645,7 @@ export function ChartMedicationCard({
       frequency: next ? getChartFrequencyLabel(next) : null,
       intakePattern,
       doseSchedule,
-      ...(qty != null ? { doseQty: qty } : {}),
+      ...(qty != null && row.dose_qty == null ? { doseQty: qty } : {}),
     });
   };
 
@@ -683,7 +692,7 @@ export function ChartMedicationCard({
       frequency: resolved.frequency,
       intakePattern,
       doseSchedule,
-      ...(qty != null ? { doseQty: qty } : {}),
+      ...(qty != null && row.dose_qty == null ? { doseQty: qty } : {}),
     });
     if (resolved.code !== "CUSTOM") {
       setFreqUiMode(frequencyUiModeFromCode(resolved.code));
@@ -815,11 +824,11 @@ export function ChartMedicationCard({
   };
 
   const handleSchedule = (pattern: string) => {
-    const next = row.dose_schedule === pattern ? null : pattern;
+    const next = doseScheduleTimes(row.dose_schedule) === pattern ? null : pattern;
     const qty = next ? doseQtyFromSchedule(next) : null;
     applyPatch({
       doseSchedule: next,
-      ...(qty != null ? { doseQty: qty } : {}),
+      ...(qty != null && row.dose_qty == null ? { doseQty: qty } : {}),
     });
   };
 
@@ -1107,7 +1116,12 @@ export function ChartMedicationCard({
                   return;
                 }
                 const n = Number(raw);
-                if (!Number.isNaN(n) && n > 0) applyPatch({ doseQty: n });
+                if (Number.isNaN(n) || n <= 0) return;
+                const times = doseScheduleTimes(row.dose_schedule);
+                applyPatch({
+                  doseQty: n,
+                  ...(times && times !== row.dose_schedule ? { doseSchedule: times } : {}),
+                });
               }}
             />
             {doseLocked ? (
@@ -1232,11 +1246,11 @@ export function ChartMedicationCard({
                 key={pattern}
                 type="button"
                 disabled={readonly || busy}
-                aria-pressed={row.dose_schedule === pattern}
-                className={chartOptionChipClass(row.dose_schedule === pattern)}
+                aria-pressed={doseScheduleTimes(row.dose_schedule) === pattern}
+                className={chartOptionChipClass(doseScheduleTimes(row.dose_schedule) === pattern)}
                 onClick={() => handleSchedule(pattern)}
               >
-                {pattern}
+                {doseScheduleForDisplay(pattern, row.dose_qty, row.dose_unit)}
               </button>
             ))}
           </div>

@@ -11,7 +11,10 @@ import { saysAlready, titleWithSide } from "@/lib/cockpit/complaint-capture";
 import { applyMode } from "@/lib/cockpit/rx-diff";
 import type { LastVisitMedicine } from "@/lib/api/last-visit-summary";
 import { formatDateShort } from "@/lib/format-date";
-import { formatMedicineSigWithStrength } from "@/lib/medicineCodes";
+import {
+  formatMedicineSigWithStrength,
+  strengthBesideDose,
+} from "@/lib/medicineCodes";
 import { hydrateDoseScheduleFromStored } from "@/lib/chart/chart-medication";
 import {
   displayLabelForInvestigationSegment,
@@ -168,7 +171,11 @@ export function rxMedicineFromLastVisit(
   return {
     ...EMPTY_RX_MEDICINE,
     medicineName: medicine.medicineName,
-    dosage: medicine.dosage,
+    dosage: strengthBesideDose(
+      medicine.dosage,
+      medicine.doseQty,
+      medicine.doseUnit
+    ),
     route: medicine.route,
     frequency: medicine.frequency,
     duration: medicine.duration,

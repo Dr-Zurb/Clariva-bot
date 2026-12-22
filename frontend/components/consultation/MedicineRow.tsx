@@ -44,6 +44,7 @@ import {
   customStrengthUnitFromLegacy,
   doseScheduleForFrequencyChange,
   doseScheduleOptionsForFrequency,
+  doseScheduleTimes,
   formatChartMedFormLabel,
   formatStrengthComponents,
   formatStrengthLabel,
@@ -71,6 +72,7 @@ import {
   durationUnitTakesValue,
   extractRouteSite,
   formatDurationLegacyLabel,
+  doseScheduleForDisplay,
   formatMedicineSigWithStrength,
   getRouteSiteCatalog,
   resolveDurationUnitInput,
@@ -595,7 +597,13 @@ export default function MedicineRow({
     }
     const n = Number(raw);
     if (Number.isNaN(n) || n <= 0) return;
-    onPatch(index, { doseQty: n });
+    const times = doseScheduleTimes(value.doseSchedule);
+    onPatch(index, {
+      doseQty: n,
+      ...(times && times !== value.doseSchedule
+        ? { doseSchedule: times, frequency: times }
+        : {}),
+    });
   };
 
   const handleDoseUnitSelect = (unit: DoseUnit | null) => {
@@ -676,7 +684,7 @@ export default function MedicineRow({
   };
 
   const handleSchedule = (pattern: string) => {
-    const next = value.doseSchedule === pattern ? null : pattern;
+    const next = doseScheduleTimes(value.doseSchedule) === pattern ? null : pattern;
     onPatch(index, {
       doseSchedule: next,
       frequency:
@@ -1137,13 +1145,17 @@ export default function MedicineRow({
                     key={pattern}
                     type="button"
                     disabled={rowDisabled}
-                    aria-pressed={value.doseSchedule === pattern}
+                    aria-pressed={doseScheduleTimes(value.doseSchedule) === pattern}
                     className={chartOptionChipClass(
-                      value.doseSchedule === pattern
+                      doseScheduleTimes(value.doseSchedule) === pattern
                     )}
                     onClick={() => handleSchedule(pattern)}
                   >
-                    {pattern}
+                    {doseScheduleForDisplay(
+                      pattern,
+                      value.doseQty,
+                      value.doseUnit
+                    )}
                   </button>
                 )
               )}

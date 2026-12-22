@@ -52,6 +52,7 @@ import {
   getFoodTimingLabel,
   getFrequencyLegacyLabel,
   getRouteLegacyLabel,
+  strengthBesideDose,
 } from "@/lib/medicineCodes";
 import { medicineNameWithForm } from "@/lib/chart/chart-medication";
 import { RX_INSTRUCTION_MARKER } from "@/lib/cockpit/rx-instruction-marker";
@@ -230,7 +231,7 @@ function projectMedicineDisplay(med: PatientRxMedicineVM): {
 
   // Migration 133 — "2 tabs (5 mg)" when both dose + strength are present.
   const doseLabel = formatDoseLabel(med.doseQty, med.doseUnit);
-  const strength = med.dosage?.trim() ?? "";
+  const strength = strengthBesideDose(med.dosage, med.doseQty, med.doseUnit);
   const dosage = doseLabel
     ? strength
       ? `${doseLabel} (${strength})`

@@ -355,6 +355,52 @@ describe("MedicineRow default behavior", () => {
 });
 
 describe("MedicineRow dose schedule", () => {
+  it("shows the half dose in the schedule chips and still saves the times", () => {
+    const { onPatch } = renderRow(
+      {
+        frequencyCode: "OD",
+        frequency: "1-0-0",
+        doseSchedule: "1-0-0",
+        doseQty: 0.5,
+        doseUnit: "tab",
+      },
+      { isEditing: true }
+    );
+
+    expect(screen.queryByRole("button", { name: "1-0-0" })).toBeNull();
+    expect(screen.getByRole("button", { name: "½-0-0" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    fireEvent.click(screen.getByRole("button", { name: "0-0-½" }));
+    expect(onPatch).toHaveBeenCalledWith(
+      2,
+      expect.objectContaining({ doseSchedule: "0-0-1", frequency: "0-0-1" })
+    );
+  });
+
+  it("drops an old amount from the schedule when the dose changes", () => {
+    const { onPatch } = renderRow(
+      {
+        frequencyCode: "BID",
+        frequency: "2-0-2",
+        doseSchedule: "2-0-2",
+        doseQty: 2,
+        doseUnit: "tab",
+      },
+      { isEditing: true }
+    );
+
+    fireEvent.change(screen.getByLabelText("Dose quantity"), {
+      target: { value: "0.5" },
+    });
+    expect(onPatch).toHaveBeenCalledWith(2, {
+      doseQty: 0.5,
+      doseSchedule: "1-0-1",
+      frequency: "1-0-1",
+    });
+  });
+
   it("shows 1-0-0 / 0-1-0 / 0-0-1 chips when frequency is OD", () => {
     renderRow(
       { frequencyCode: "OD", frequency: "Once daily" },

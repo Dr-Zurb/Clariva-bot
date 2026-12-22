@@ -1442,9 +1442,15 @@ export function useRxCommitActions({
 
   const previewMedicineKey = fields.medicines
     .map((m) =>
-      [m.medicineName, m.dosage, m.frequency, m.duration, m.instructions].join(
-        "\u0002",
-      ),
+      [
+        m.medicineName,
+        m.dosage,
+        m.doseQty,
+        m.doseUnit,
+        m.frequency,
+        m.duration,
+        m.instructions,
+      ].join("\u0002"),
     )
     .join("\u0001");
 

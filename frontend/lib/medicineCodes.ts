@@ -554,7 +554,7 @@ const DOSE_UNIT_INDEX: Record<DoseUnit, DoseUnitOption> =
     {} as Record<DoseUnit, DoseUnitOption>
   );
 
-/** "2 tabs", "1 spoon", "10 ml" — empty string when either piece missing. */
+/** "2 tabs", "½ tab", "10 ml" — empty string when either piece missing. */
 export function formatDoseLabel(
   qty: number | null | undefined,
   unit: DoseUnit | string | null | undefined
@@ -563,7 +563,10 @@ export function formatDoseLabel(
   if (unit === "application") return "";
   const meta = DOSE_UNIT_INDEX[unit as DoseUnit];
   if (!meta) return `${qty} ${unit}`;
-  return `${qty} ${qty === 1 ? meta.label : meta.plural}`;
+  const amount = SCHEDULE_DOSE_UNITS.includes(unit)
+    ? formatScheduleQty(qty)
+    : String(qty);
+  return `${amount} ${qty <= 1 ? meta.label : meta.plural}`;
 }
 
 /** Topical forms where dose is "apply", not a countable unit. */
@@ -624,6 +627,69 @@ export function getFoodTimingLabel(
   return FOOD_TIMING_INDEX[code]?.label ?? "";
 }
 
+/** Doses taken in whole pieces, where "½-0-½" reads as an amount per time. */
+const SCHEDULE_DOSE_UNITS: readonly string[] = ["tab", "cap", "sachet", "spoon"];
+/** With no unit, a bigger number is more likely ml or drops than tablets. */
+const SCHEDULE_UNITLESS_QTY_MAX = 4;
+const FRACTION_GLYPHS: Record<string, string> = {
+  "0.25": "¼",
+  "0.5": "½",
+  "0.75": "¾",
+};
+
+function formatScheduleQty(qty: number): string {
+  const whole = Math.floor(qty);
+  const glyph = FRACTION_GLYPHS[String(qty - whole)];
+  if (!glyph) return String(qty);
+  return whole > 0 ? `${whole}${glyph}` : glyph;
+}
+
+/**
+ * The schedule as people read it: "1-0-1" with half a tablet is "½-0-½".
+ * The stored pattern only marks which times of day; the amount is the dose.
+ * A pattern that already carries amounts ("2-0-1"), any other frequency text,
+ * and doses that are measured (ml, drops, puffs) come back unchanged.
+ */
+export function doseScheduleForDisplay(
+  schedule: string | null | undefined,
+  doseQty: number | string | null | undefined,
+  doseUnit: string | null | undefined
+): string {
+  const pattern = schedule?.trim() ?? "";
+  const qty = doseQty == null ? 0 : Number(doseQty);
+  if (!/^[01](-[01])+$/.test(pattern) || !(qty > 0)) return pattern;
+  const counted = doseUnit
+    ? SCHEDULE_DOSE_UNITS.includes(doseUnit)
+    : qty <= SCHEDULE_UNITLESS_QTY_MAX;
+  return counted ? pattern.replace(/1/g, formatScheduleQty(qty)) : pattern;
+}
+
+const STRENGTH_THAT_IS_A_DOSE = /^(\d+(?:\.\d+)?)\s*(tab|cap)(?:let|sule)?s?$/i;
+
+/**
+ * The strength to show next to a dose. Some entries carry a count as their
+ * strength ("Multivitamin 1tab"); beside the real dose it reads as a second,
+ * conflicting one, so it is dropped once a dose is set.
+ */
+export function strengthBesideDose(
+  strength: string | null | undefined,
+  doseQty: number | string | null | undefined,
+  doseUnit: string | null | undefined
+): string {
+  const text = strength?.trim() ?? "";
+  const hasDose = Number(doseQty ?? 0) > 0 && Boolean(doseUnit);
+  return hasDose && STRENGTH_THAT_IS_A_DOSE.test(text) ? "" : text;
+}
+
+/** "1tab" in a catalogue entry's strength → a dose of 1 tab. */
+export function doseFromStrengthText(
+  strength: string | null | undefined
+): { doseQty: number; doseUnit: DoseUnit } | null {
+  const m = strength?.trim().match(STRENGTH_THAT_IS_A_DOSE);
+  if (!m) return null;
+  return { doseQty: Number(m[1]), doseUnit: m[2].toLowerCase() as DoseUnit };
+}
+
 // ---------------------------------------------------------------------------
 // Sig line — "2 tabs · OD · 30 days · After food"
 // ---------------------------------------------------------------------------
@@ -658,9 +724,13 @@ function doseScheduleForSig(parts: MedicineSigParts): string {
  * Compact one-line sig from structured fields, falling back to the
  * legacy free-text mirrors ("2 tabs · BID · 5 days · After food · avoid
  * driving"). It leaves the strength out once there is a dose; a line the doctor
- * reads uses `formatMedicineSigWithStrength`.
+ * reads uses `formatMedicineSigWithStrength`. `storedSchedule` keeps "1-0-1" as
+ * saved, for readers that expect that pattern (the AI medicine parser).
  */
-export function formatMedicineSigLine(parts: MedicineSigParts): string {
+export function formatMedicineSigLine(
+  parts: MedicineSigParts,
+  { storedSchedule = false }: { storedSchedule?: boolean } = {}
+): string {
   const segments: string[] = [];
 
   const dose = formatDoseLabel(parts.doseQty, parts.doseUnit);
@@ -673,7 +743,13 @@ export function formatMedicineSigLine(parts: MedicineSigParts): string {
   } else if (parts.frequency?.trim() && parts.frequency.trim() !== schedule) {
     segments.push(parts.frequency.trim());
   }
-  if (schedule) segments.push(schedule);
+  if (schedule) {
+    segments.push(
+      storedSchedule
+        ? schedule
+        : doseScheduleForDisplay(schedule, parts.doseQty, parts.doseUnit)
+    );
+  }
 
   const duration =
     parts.durationUnit != null
@@ -699,7 +775,11 @@ export function formatMedicineSigLine(parts: MedicineSigParts): string {
  * same. Use this wherever the doctor reads a medicine as one line.
  */
 export function formatMedicineSigWithStrength(parts: MedicineSigParts): string {
-  const strength = parts.dosage?.trim() ?? "";
+  const strength = strengthBesideDose(
+    parts.dosage,
+    parts.doseQty,
+    parts.doseUnit
+  );
   const sig = formatMedicineSigLine({ ...parts, dosage: "" });
   return [strength, sig].filter(Boolean).join(" · ");
 }

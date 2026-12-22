@@ -10,6 +10,7 @@
 
 import { useMemo } from "react";
 import { usePatientAllergiesQuery } from "@/hooks/queries/usePatientAllergiesQuery";
+import { doseScheduleForDisplay, strengthBesideDose } from "@/lib/medicineCodes";
 import { usePatientConditionsQuery } from "@/hooks/queries/usePatientConditionsQuery";
 import { usePatientMedicalBackgroundQuery } from "@/hooks/queries/usePatientMedicalBackgroundQuery";
 import type {
@@ -88,10 +89,14 @@ function isActiveChartMed(row: PatientMedication): boolean {
 
 function formatMedDetail(row: PatientMedication): string | null {
   const parts: string[] = [];
-  const strength = row.strength?.trim() || row.dose?.trim();
+  const strength = strengthBesideDose(
+    row.strength?.trim() || row.dose,
+    row.dose_qty,
+    row.dose_unit
+  );
   if (strength) parts.push(strength);
-  if (row.frequency?.trim()) parts.push(row.frequency.trim());
-  else if (row.dose_schedule?.trim()) parts.push(row.dose_schedule.trim());
+  if (row.frequency?.trim()) parts.push(doseScheduleForDisplay(row.frequency, row.dose_qty, row.dose_unit));
+  else if (row.dose_schedule?.trim()) parts.push(doseScheduleForDisplay(row.dose_schedule, row.dose_qty, row.dose_unit));
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 

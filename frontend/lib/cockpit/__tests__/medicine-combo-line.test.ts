@@ -66,6 +66,22 @@ describe("formatMedicineComboLine", () => {
 });
 
 describe("rxMedicineFromComboLine", () => {
+  it("shows a half dose in the timing and follows a changed dose", () => {
+    const half = with_({ doseQty: 0.5, frequencyCode: "BID", frequency: "1-0-1" });
+    const halfLine = formatMedicineComboLine(half);
+    expect(halfLine).toContain("½ tab ½-0-½");
+    expect(rxMedicineFromComboLine(half, `${halfLine} at 9`)).toMatchObject({
+      doseQty: 0.5,
+      doseSchedule: "1-0-1",
+    });
+    expect(
+      rxMedicineFromComboLine(half, halfLine.replace("½ tab", "1 tab"))
+    ).toMatchObject({ doseQty: 1, doseSchedule: "1-0-1", frequency: "1-0-1" });
+    expect(
+      rxMedicineFromComboLine(half, halfLine.replace("½-0-½", "0-0-½"))
+    ).toMatchObject({ doseQty: 0.5, frequencyCode: "OD", doseSchedule: "0-0-1" });
+  });
+
   const line = formatMedicineComboLine(PARACETAMOL);
   const habit = rxMedicineFromCombo(PARACETAMOL);
 

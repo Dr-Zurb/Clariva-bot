@@ -18,7 +18,7 @@ import { formatMedicineSigLine } from "@/lib/medicineCodes";
 
 function refineSourceText(med: RxMedicine): string {
   const name = med.medicineName.trim();
-  const sig = formatMedicineSigLine(med).trim();
+  const sig = formatMedicineSigLine(med, { storedSchedule: true }).trim();
   if (sig && !name.toLowerCase().includes(sig.toLowerCase())) {
     return `${name} ${sig}`.trim();
   }

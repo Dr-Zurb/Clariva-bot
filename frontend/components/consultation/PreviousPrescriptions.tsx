@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { listPrescriptionsByPatient, getPrescriptionDownloadUrl } from "@/lib/api";
 import type { PrescriptionWithRelations } from "@/types/prescription";
+import { doseScheduleForDisplay, strengthBesideDose } from "@/lib/medicineCodes";
 import { resolveFollowUpForOutput } from "@/lib/cockpit/follow-up-format";
 import PrescriptionPastActionsKebab from "./PrescriptionPastActionsKebab";
 import { formatDate as formatDatePinned } from "@/lib/format-date";
@@ -208,8 +209,9 @@ export default function PreviousPrescriptions({
                         {rx.prescription_medicines!.map((m, i) => (
                           <li key={i}>
                             {m.medicine_name}
-                            {m.dosage && ` ${m.dosage}`}
-                            {m.frequency && ` ${m.frequency}`}
+                            {strengthBesideDose(m.dosage, m.dose_qty, m.dose_unit) &&
+                              ` ${strengthBesideDose(m.dosage, m.dose_qty, m.dose_unit)}`}
+                            {m.frequency && ` ${doseScheduleForDisplay(m.frequency, m.dose_qty, m.dose_unit)}`}
                             {m.duration && ` × ${m.duration}`}
                           </li>
                         ))}

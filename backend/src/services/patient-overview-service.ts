@@ -87,6 +87,7 @@ import type {
   PrescriptionWithRelations,
 } from '../types/prescription';
 import type { Appointment, AppointmentStatus, Patient } from '../types';
+import { doseScheduleForDisplay, strengthBesideDose } from '../utils/medicine-display';
 
 // ============================================================================
 // Response shapes (mirror frontend/types/patient.ts exactly — pr-01 / DL-5)
@@ -759,8 +760,10 @@ export function buildCurrentMedications(
     for (const med of rx.prescription_medicines ?? []) {
       all.push({
         drug_name: med.medicine_name,
-        dose: med.dosage ?? null,
-        frequency: med.frequency ?? null,
+        dose: strengthBesideDose(med.dosage, med.dose_qty, med.dose_unit) || null,
+        frequency: med.frequency
+          ? doseScheduleForDisplay(med.frequency, med.dose_qty, med.dose_unit)
+          : null,
         prescribed_at: String(rx.created_at),
         prescriber_doctor_id: rx.doctor_id,
         // still_taking is Phase 2 — no med-recon prompt yet.

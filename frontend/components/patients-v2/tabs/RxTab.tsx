@@ -10,6 +10,7 @@ import {
 import { usePatientPrescriptionsQuery } from "@/hooks/queries/usePatientPrescriptionsQuery";
 import { formatDate } from "@/lib/format-date";
 import { Button } from "@/components/ui/button";
+import { doseScheduleForDisplay, strengthBesideDose } from "@/lib/medicineCodes";
 import type { PrescriptionWithRelations } from "@/types/prescription";
 import { buildRxSummaryText, groupPrescriptionsByYear } from "./history-tabs-utils";
 import { useTabOpenedTelemetry } from "./use-tab-opened-telemetry";
@@ -126,7 +127,7 @@ export function RxTab({ patientId, token }: RxTabProps) {
                       {rx.prescription_medicines!.map((m) => (
                         <li key={m.id}>
                           <span className="text-foreground">{m.medicine_name}</span>
-                          {[m.dosage, m.frequency, m.duration]
+                          {[strengthBesideDose(m.dosage, m.dose_qty, m.dose_unit), doseScheduleForDisplay(m.frequency, m.dose_qty, m.dose_unit), m.duration]
                             .filter(Boolean)
                             .map((part, i) => (
                               <span key={i}> · {part}</span>

@@ -61,7 +61,7 @@ import { incrementDoctorDrugUsageOnSend } from './doctor-drug-usage-service';
 import { serializeCustomSubsections } from '../utils/custom-subsections';
 import { resolveAdviceForOutput } from '../utils/advice-format';
 import { resolveFollowUpForOutput } from '../utils/follow-up-format';
-import { medicineNameWithForm } from '../utils/medicine-display';
+import { doseScheduleForDisplay, medicineNameWithForm, strengthBesideDose } from '../utils/medicine-display';
 import type { CustomSubsection, FollowUpUnit } from '../types/prescription';
 import type { PrevisitNotifyStage } from '../utils/previsit-notify-stages';
 
@@ -472,6 +472,8 @@ export function buildPrescriptionTextSummary(rx: {
     dosage?: string | null;
     route?: string | null;
     frequency?: string | null;
+    dose_qty?: number | null;
+    dose_unit?: string | null;
     duration?: string | null;
     instructions?: string | null;
   }>;
@@ -485,9 +487,10 @@ export function buildPrescriptionTextSummary(rx: {
     lines.push('\n**Medications:**');
     for (const m of meds) {
       const parts = [medicineNameWithForm(m.medicine_name, m.form)];
-      if (m.dosage) parts.push(m.dosage);
+      const strength = strengthBesideDose(m.dosage, m.dose_qty, m.dose_unit);
+      if (strength) parts.push(strength);
       if (m.route) parts.push(m.route);
-      if (m.frequency) parts.push(m.frequency);
+      if (m.frequency) parts.push(doseScheduleForDisplay(m.frequency, m.dose_qty, m.dose_unit));
       if (m.duration) parts.push(m.duration);
       if (m.instructions) parts.push(` (${m.instructions})`);
       lines.push(parts.join(' '));

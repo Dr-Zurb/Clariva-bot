@@ -1,5 +1,6 @@
 import type { Appointment, AppointmentStatus, ConsultationModality } from "@/types/appointment";
 import type { PrescriptionWithRelations } from "@/types/prescription";
+import { doseScheduleForDisplay, strengthBesideDose } from "@/lib/medicineCodes";
 import { resolveFollowUpForOutput } from "@/lib/cockpit/follow-up-format";
 
 export type VisitModalityFilter = "all" | ConsultationModality;
@@ -169,7 +170,7 @@ export function buildRxSummaryText(rx: PrescriptionWithRelations): string {
   if (meds.length > 0) {
     lines.push("Medicines:");
     for (const m of meds) {
-      const parts = [m.medicine_name, m.dosage, m.frequency, m.duration].filter(Boolean);
+      const parts = [m.medicine_name, strengthBesideDose(m.dosage, m.dose_qty, m.dose_unit), doseScheduleForDisplay(m.frequency, m.dose_qty, m.dose_unit), m.duration].filter(Boolean);
       lines.push(`- ${parts.join(" ")}`);
     }
   }

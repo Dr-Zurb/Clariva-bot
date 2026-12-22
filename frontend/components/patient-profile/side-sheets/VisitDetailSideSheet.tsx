@@ -25,6 +25,7 @@ import type {
 import { RxSupersededNotice } from "@/components/cockpit/rx/RxReviseStrip";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { doseScheduleForDisplay, strengthBesideDose } from "@/lib/medicineCodes";
 import { cn } from "@/lib/utils";
 import {
   historyNoteClockIso,
@@ -167,7 +168,7 @@ function MedicinesList({ medicines }: { medicines: PrescriptionMedicine[] }) {
         >
           <p className="font-medium text-foreground">{med.medicine_name}</p>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            {[med.dosage, med.frequency, med.duration].filter(Boolean).join(" · ") ||
+            {[strengthBesideDose(med.dosage, med.dose_qty, med.dose_unit), doseScheduleForDisplay(med.frequency, med.dose_qty, med.dose_unit), med.duration].filter(Boolean).join(" · ") ||
               "—"}
           </p>
           {med.instructions?.trim() ? (
