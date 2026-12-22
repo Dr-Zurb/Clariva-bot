@@ -155,7 +155,11 @@ import {
   hydrateDoseScheduleFromStored,
   parseDoseSchedulePattern,
 } from "@/lib/chart/chart-medication";
-import { DOSE_UNIT_OPTIONS, toRxFrequencyCode } from "@/lib/medicineCodes";
+import {
+  DOSE_UNIT_OPTIONS,
+  strengthBesideDose,
+  toRxFrequencyCode,
+} from "@/lib/medicineCodes";
 import {
   hydrateMeasurementContextFromPrescription,
   hydrateVitalProvenanceFromPrescription,
@@ -809,7 +813,7 @@ export function medicinesFromPrescription(
   if (meds.length === 0) return [{ ...EMPTY_RX_MEDICINE }];
   return meds.map((m) => ({
     medicineName: m.medicine_name,
-    dosage: m.dosage ?? "",
+    dosage: strengthBesideDose(m.dosage, m.dose_qty, m.dose_unit),
     route: m.route ?? "",
     frequency: m.frequency ?? "",
     duration: m.duration ?? "",

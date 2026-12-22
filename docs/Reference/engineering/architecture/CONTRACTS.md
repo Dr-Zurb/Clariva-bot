@@ -329,7 +329,7 @@ Response: X-Correlation-ID: 550e8400-e29b-41d4-a716-446655440000
 **Platform-Specific IDs:**
 - **Facebook/Meta:** `req.body.entry?.[0]?.id` (message events) OR `req.body.entry?.[0]?.messaging?.[0]?.message?.mid` (messaging)
 - **Instagram:** `req.body.entry?.[0]?.id` (media events)
-- **WhatsApp:** `req.body.entry?.[0]?.changes?.[0]?.value?.messages?.[0]?.id` (message ID)
+- **WhatsApp:** `req.body.entry?.[0]?.changes?.[0]?.value?.messages?.[0]?.id` (message ID). `/webhooks/whatsapp` stores and logs a SHA-256 of it, never the raw ID, because the raw ID contains the patient's phone number
 
 **Fallback (if platform doesn't provide stable ID):**
 - Hash normalized payload + timestamp bucket (5-minute window)

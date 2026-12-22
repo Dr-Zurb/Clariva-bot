@@ -25,11 +25,13 @@ import {
   coerceRouteCode,
   composeRouteWithSite,
   defaultDoseUnitForForm,
+  doseFromStrengthText,
   formatDurationLegacyLabel,
   getFrequencyLegacyLabel,
   getRouteLegacyLabel,
   resolveRouteSiteInput,
   routeCodeSupportsSite,
+  strengthBesideDose,
 } from "@/lib/medicineCodes";
 import type { DrugMasterRow } from "@/types/drug-master";
 import type {
@@ -43,13 +45,15 @@ import type {
 export { nameWorthCatalogLookup, pickUnambiguousCatalogDrug };
 
 export function rxMedicineFromDrugMaster(drug: DrugMasterRow): RxMedicine {
+  const countAsDose = doseFromStrengthText(drug.strength);
   return {
     ...EMPTY_RX_MEDICINE,
     medicineName: drug.generic_name,
     drugMasterId: drug.id,
-    dosage: drug.strength ?? "",
+    dosage: countAsDose ? "" : (drug.strength ?? ""),
     form: drug.form ?? null,
-    doseUnit: defaultDoseUnitForForm(drug.form),
+    doseQty: countAsDose?.doseQty ?? null,
+    doseUnit: countAsDose?.doseUnit ?? defaultDoseUnitForForm(drug.form),
     route: drug.route_default ?? "",
     routeCode: drug.route_default ? coerceRouteCode(drug.route_default) : null,
   };
@@ -77,7 +81,7 @@ export function rxMedicineFromCombo(combo: DoctorMedicineCombo): RxMedicine {
   return {
     ...EMPTY_RX_MEDICINE,
     medicineName: combo.medicineName,
-    dosage: combo.dosage,
+    dosage: strengthBesideDose(combo.dosage, combo.doseQty, combo.doseUnit),
     route: combo.route,
     frequency,
     duration,
@@ -256,6 +260,12 @@ export function mergeCatalogDrugIntoRxMedicine(
     drugMasterId: drug.id,
     dosage: hasDosage ? base.dosage : fromCatalog.dosage,
     form: base.form?.trim() ? base.form : fromCatalog.form,
+    // A count of tablets says nothing about a syrup of the same name.
+    doseQty:
+      base.doseQty ??
+      (!base.form?.trim() || base.form === fromCatalog.form
+        ? fromCatalog.doseQty
+        : null),
     doseUnit: base.doseUnit ?? fromCatalog.doseUnit,
     route: base.route.trim() ? base.route : fromCatalog.route,
     routeCode: base.routeCode ?? fromCatalog.routeCode,

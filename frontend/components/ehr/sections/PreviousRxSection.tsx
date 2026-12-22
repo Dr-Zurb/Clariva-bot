@@ -34,6 +34,7 @@ import {
   getPrescription,
   listRecentPrescriptionsByPatient,
 } from "@/lib/api";
+import { doseScheduleForDisplay, strengthBesideDose } from "@/lib/medicineCodes";
 import type {
   PrescriptionRecentSummary,
   PrescriptionWithRelations,
@@ -251,8 +252,10 @@ function PrescriptionDetailBody({ rx }: { rx: PrescriptionWithRelations }) {
           {meds.map((med) => (
             <li key={med.id}>
               <span className="font-medium text-gray-900">{med.medicine_name}</span>
-              {med.dosage ? ` · ${med.dosage}` : ""}
-              {med.frequency ? ` · ${med.frequency}` : ""}
+              {strengthBesideDose(med.dosage, med.dose_qty, med.dose_unit)
+                ? ` · ${strengthBesideDose(med.dosage, med.dose_qty, med.dose_unit)}`
+                : ""}
+              {med.frequency ? ` · ${doseScheduleForDisplay(med.frequency, med.dose_qty, med.dose_unit)}` : ""}
               {med.duration ? ` · ${med.duration}` : ""}
             </li>
           ))}

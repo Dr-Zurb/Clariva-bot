@@ -10,7 +10,10 @@ import type { AiParsedMedicine } from "@/lib/api/medicine-parse";
 import type { ParsedMedicineLine } from "@/lib/cockpit/medicine-line-parse";
 import { parseDosePattern } from "@/lib/cockpit/medicine-line-parse";
 import {
+  doseFromStrengthText,
+  doseScheduleForDisplay,
   formatDoseLabel,
+  strengthBesideDose,
   getFrequencyLegacyLabel,
   getFoodTimingLabel,
   FOOD_TIMING_OPTIONS,
@@ -467,6 +470,22 @@ export function getChartFrequencyLabel(
   );
   if (interval) return interval.label;
   return CHART_FREQUENCY_LABELS[code] ?? getFrequencyLegacyLabel(code) ?? code;
+}
+
+/**
+ * "2-0-2" → "1-0-1": the times of day alone, so the dose can change without
+ * leaving the old amount behind. Uneven patterns ("2-0-1") stay as they are.
+ */
+export function doseScheduleTimes(
+  pattern: string | null | undefined
+): string | null {
+  if (!pattern) return null;
+  return doseQtyFromSchedule(pattern) == null
+    ? pattern
+    : pattern
+        .split("-")
+        .map((slot) => (Number(slot) > 0 ? "1" : "0"))
+        .join("-");
 }
 
 /** Per-dose qty inferred from a schedule pattern when all non-zero slots match. */
@@ -1137,7 +1156,12 @@ export function formatChartMedicationSig(med: PatientMedication): string {
     doseLabel = `${med.dose_qty} ${med.dose.trim()}`;
   }
   const topicalApply = chartMedUsesApplyDose(med);
-  if (strength) segments.push(strength);
+  const shownStrength = strengthBesideDose(
+    strength,
+    med.dose_qty,
+    med.dose_unit
+  );
+  if (shownStrength) segments.push(shownStrength);
   if (topicalApply) {
     segments.push("Apply");
   } else if (doseLabel) {
@@ -1151,7 +1175,9 @@ export function formatChartMedicationSig(med: PatientMedication): string {
   }
 
   if (med.dose_schedule?.trim()) {
-    segments.push(med.dose_schedule.trim());
+    segments.push(
+      doseScheduleForDisplay(med.dose_schedule, med.dose_qty, med.dose_unit)
+    );
   }
 
   const food = getFoodTimingLabel(med.food_timing);
@@ -1544,9 +1570,13 @@ export function chartMedPayloadFromDrugMaster(
   drug: DrugMasterRow,
   conditionIds?: string[]
 ): CreatePatientMedicationPayload {
-  const strengthFields = resolveStrengthFields(drug.strength);
+  const countAsDose = doseFromStrengthText(drug.strength);
+  const strengthFields = resolveStrengthFields(
+    countAsDose ? null : drug.strength
+  );
   const form = drug.form ?? null;
-  const doseUnit = form ? defaultDoseUnitForForm(form) : null;
+  const doseUnit =
+    countAsDose?.doseUnit ?? (form ? defaultDoseUnitForForm(form) : null);
   return {
     drugName: drug.generic_name,
     strength: strengthFields.strength,
@@ -1556,6 +1586,7 @@ export function chartMedPayloadFromDrugMaster(
     strengthComponents: strengthFields.strengthComponents,
     drugMasterId: drug.id,
     form,
+    ...(countAsDose ? { doseQty: countAsDose.doseQty } : {}),
     ...(doseUnit ? { doseUnit } : {}),
     status: "active",
     conditionIds,
@@ -1638,6 +1669,12 @@ export function mergeCatalogDrugIntoPayload(
       ? base.strengthComponents
       : fromCatalog.strengthComponents,
     form: isBlank(base.form) ? fromCatalog.form : base.form,
+    // A count of tablets says nothing about a syrup of the same name.
+    doseQty:
+      base.doseQty ??
+      (isBlank(base.form) || base.form === fromCatalog.form
+        ? fromCatalog.doseQty
+        : undefined),
     doseUnit: base.doseUnit ?? fromCatalog.doseUnit,
   };
 }

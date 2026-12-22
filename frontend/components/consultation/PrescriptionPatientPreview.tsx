@@ -29,11 +29,13 @@ import {
   parseDoseSchedulePattern,
 } from "@/lib/chart/chart-medication";
 import {
+  doseScheduleForDisplay,
   formatDoseLabel,
   formatDurationLegacyLabel,
   getFoodTimingLabel,
   getFrequencyLegacyLabel,
   getRouteLegacyLabel,
+  strengthBesideDose,
 } from "@/lib/medicineCodes";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -53,7 +55,7 @@ function formatPreviewMedicine(
   let frequency = "";
   const storedSchedule = parseDoseSchedulePattern(med.frequency);
   if (storedSchedule) {
-    frequency = storedSchedule;
+    frequency = doseScheduleForDisplay(storedSchedule, med.doseQty, med.doseUnit);
   } else if (med.frequencyCode && med.frequencyCode !== "CUSTOM") {
     frequency = getFrequencyLegacyLabel(med.frequencyCode);
   } else if (med.frequency) {
@@ -71,7 +73,7 @@ function formatPreviewMedicine(
     route = med.route;
   }
   const doseLabel = formatDoseLabel(med.doseQty, med.doseUnit);
-  const strength = med.dosage?.trim() ?? "";
+  const strength = strengthBesideDose(med.dosage, med.doseQty, med.doseUnit);
   const dose = doseLabel
     ? strength
       ? `${doseLabel} (${strength})`

@@ -7,6 +7,7 @@ import { NextFunction, Request, Response } from 'express';
 import { asyncHandler } from '../utils/async-handler';
 import { env } from '../config/env';
 import { UnauthorizedError } from '../utils/errors';
+import { whatsappChangeEventId } from '../utils/webhook-event-id';
 import { verifyWhatsAppSignature } from '../utils/webhook-verification';
 import {
   isWebhookProcessed,
@@ -54,15 +55,7 @@ export const handleWhatsappWebhook = asyncHandler(async (req: Request, res: Resp
   const changes = (body.entry ?? []).flatMap((entry) => entry.changes ?? []);
   for (const change of changes) {
     const value = (change.value ?? {}) as Record<string, unknown>;
-    const statuses = Array.isArray(value.statuses) ? value.statuses : [];
-    const messages = Array.isArray(value.messages) ? value.messages : [];
-    const firstStatus = statuses[0] as { id?: string; status?: string } | undefined;
-    const firstMessage = messages[0] as { id?: string } | undefined;
-    const eventId = firstStatus?.id
-      ? `whatsapp:${firstStatus.id}:${firstStatus.status ?? 'status'}`
-      : firstMessage?.id
-        ? `whatsapp:${firstMessage.id}`
-        : `whatsapp:${correlationId}`;
+    const eventId = whatsappChangeEventId(value, correlationId);
     const seen = await isWebhookProcessed(eventId, 'whatsapp').catch(() => null);
     if (seen) continue;
     await markWebhookProcessing(eventId, 'whatsapp', correlationId).catch(() => undefined);

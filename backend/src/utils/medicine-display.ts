@@ -139,7 +139,7 @@ const DOSE_UNIT_LABELS: Record<DoseUnit, { singular: string; plural: string }> =
   application: { singular: 'application', plural: 'applications' },
 };
 
-/** "2 tabs", "1 spoon" — empty string when either piece is missing. */
+/** "2 tabs", "½ tab" — empty string when either piece is missing. */
 export function formatDoseLabel(
   qty: number | null | undefined,
   unit: DoseUnit | null | undefined
@@ -147,7 +147,62 @@ export function formatDoseLabel(
   if (qty == null || qty <= 0 || !unit) return '';
   const meta = DOSE_UNIT_LABELS[unit];
   if (!meta) return '';
-  return `${qty} ${qty === 1 ? meta.singular : meta.plural}`;
+  const amount = SCHEDULE_DOSE_UNITS.includes(unit) ? formatScheduleQty(qty) : String(qty);
+  return `${amount} ${qty <= 1 ? meta.singular : meta.plural}`;
+}
+
+/** Doses taken in whole pieces, where "½-0-½" reads as an amount per time. */
+const SCHEDULE_DOSE_UNITS: readonly string[] = ['tab', 'cap', 'sachet', 'spoon'];
+/** With no unit, a bigger number is more likely ml or drops than tablets. */
+const SCHEDULE_UNITLESS_QTY_MAX = 4;
+const FRACTION_GLYPHS: Record<string, string> = {
+  '0.25': '¼',
+  '0.5': '½',
+  '0.75': '¾',
+};
+
+function formatScheduleQty(qty: number): string {
+  const whole = Math.floor(qty);
+  const glyph = FRACTION_GLYPHS[String(qty - whole)];
+  if (!glyph) return String(qty);
+  return whole > 0 ? `${whole}${glyph}` : glyph;
+}
+
+/**
+ * The schedule as people read it: "1-0-1" with half a tablet is "½-0-½".
+ * The stored pattern only marks which times of day; the amount is the dose.
+ * A pattern that already carries amounts ("2-0-1"), any other frequency text,
+ * and doses that are measured (ml, drops, puffs) come back unchanged.
+ */
+export function doseScheduleForDisplay(
+  schedule: string | null | undefined,
+  doseQty: number | string | null | undefined,
+  doseUnit: string | null | undefined
+): string {
+  const pattern = schedule?.trim() ?? '';
+  const qty = doseQty == null ? 0 : Number(doseQty);
+  if (!/^[01](-[01])+$/.test(pattern) || !(qty > 0)) return pattern;
+  const counted = doseUnit
+    ? SCHEDULE_DOSE_UNITS.includes(doseUnit)
+    : qty <= SCHEDULE_UNITLESS_QTY_MAX;
+  return counted ? pattern.replace(/1/g, formatScheduleQty(qty)) : pattern;
+}
+
+const STRENGTH_THAT_IS_A_DOSE = /^(\d+(?:\.\d+)?)\s*(tab|cap)(?:let|sule)?s?$/i;
+
+/**
+ * The strength to show next to a dose. Some entries carry a count as their
+ * strength ("Multivitamin 1tab"); beside the real dose it reads as a second,
+ * conflicting one, so it is dropped once a dose is set.
+ */
+export function strengthBesideDose(
+  strength: string | null | undefined,
+  doseQty: number | string | null | undefined,
+  doseUnit: string | null | undefined
+): string {
+  const text = strength?.trim() ?? '';
+  const hasDose = Number(doseQty ?? 0) > 0 && Boolean(doseUnit);
+  return hasDose && STRENGTH_THAT_IS_A_DOSE.test(text) ? '' : text;
 }
 
 const FOOD_TIMING_LABELS: Record<FoodTiming, string> = {
@@ -283,7 +338,7 @@ export function projectMedicineForDisplay(med: PrescriptionMedicine): MedicineDi
   let frequency = '';
   const storedSchedule = med.frequency?.trim() ?? '';
   if (DOSE_SCHEDULE_RE.test(storedSchedule)) {
-    frequency = storedSchedule;
+    frequency = doseScheduleForDisplay(storedSchedule, med.dose_qty, med.dose_unit);
   } else if (med.frequency_code && med.frequency_code !== 'CUSTOM') {
     frequency = getFrequencyLegacyLabel(med.frequency_code);
   } else if (med.frequency) {
@@ -314,7 +369,7 @@ export function projectMedicineForDisplay(med: PrescriptionMedicine): MedicineDi
     med.dose_qty != null ? Number(med.dose_qty) : null,
     med.dose_unit
   );
-  const strength = (med.dosage ?? '').trim();
+  const strength = strengthBesideDose(med.dosage, med.dose_qty, med.dose_unit);
   const dosage = doseLabel ? (strength ? `${doseLabel} (${strength})` : doseLabel) : strength;
 
   // Instructions: structured food timing leads; free-text notes follow.

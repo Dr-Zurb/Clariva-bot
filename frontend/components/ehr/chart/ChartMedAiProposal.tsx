@@ -18,7 +18,7 @@ import {
   formatStartedAgoSummary,
   getChartFrequencyLabel,
 } from "@/lib/chart/chart-medication";
-import { getFoodTimingLabel } from "@/lib/medicineCodes";
+import { doseScheduleForDisplay, getFoodTimingLabel } from "@/lib/medicineCodes";
 import { cn } from "@/lib/utils";
 import type { FrequencyCode, FoodTiming, StrengthUnit } from "@/types/prescription";
 
@@ -72,7 +72,7 @@ function summarize(med: AiParsedMedicine): string {
   if (med.frequencyCode) {
     parts.push(getChartFrequencyLabel(med.frequencyCode as FrequencyCode));
   }
-  if (med.doseSchedule) parts.push(med.doseSchedule);
+  if (med.doseSchedule) parts.push(doseScheduleForDisplay(med.doseSchedule, med.doseQty, med.doseUnit));
   if (med.form) parts.push(formatChartMedFormLabel(med.form));
   const food = getFoodTimingLabel(med.foodTiming as FoodTiming | null);
   if (food) parts.push(food);

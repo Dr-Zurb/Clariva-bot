@@ -132,7 +132,11 @@ import type { MatchableMedicine } from "@/lib/ehr/match-allergens";
 import type { PatientAllergy } from "@/types/patient-chart";
 import type { DrugMasterRow } from "@/types/drug-master";
 import type { InteractionRow } from "@/lib/api/drug-interactions";
-import { coerceRouteCode, defaultDoseUnitForForm } from "@/lib/medicineCodes";
+import {
+  coerceRouteCode,
+  defaultDoseUnitForForm,
+  doseFromStrengthText,
+} from "@/lib/medicineCodes";
 import {
   buildPlanClearAllActions,
   rxFormHasClearablePlanContent,
@@ -1007,9 +1011,14 @@ export function PlanSection({
 
   const handleMedicineSelect = (index: number, drug: DrugMasterRow) => {
     const prevRow = medicines[index];
+    const countAsDose = doseFromStrengthText(drug.strength);
+    // A count of tablets says nothing about a syrup of the same name.
+    const sameForm = !prevRow.form?.trim() || prevRow.form === drug.form;
     const dosagePrefill = prevRow.dosage.trim()
       ? prevRow.dosage
-      : (drug.strength ?? "");
+      : countAsDose
+        ? ""
+        : (drug.strength ?? "");
     const routeText = prevRow.route.trim()
       ? prevRow.route
       : (drug.route_default ?? "");
@@ -1027,7 +1036,13 @@ export function PlanSection({
         route: routeText,
         routeCode: seedRouteCode,
         form: prevRow.form ?? drug.form ?? null,
-        doseUnit: prevRow.doseUnit ?? defaultDoseUnitForForm(drug.form),
+        doseQty:
+          prevRow.doseQty ??
+          (sameForm ? (countAsDose?.doseQty ?? null) : null),
+        doseUnit:
+          prevRow.doseUnit ??
+          countAsDose?.doseUnit ??
+          defaultDoseUnitForForm(drug.form),
       },
     });
     setDrugMasterIndex((prev) => {
