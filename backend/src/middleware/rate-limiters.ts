@@ -421,6 +421,46 @@ export const lioraAskLimiter = rateLimit({
   skipSuccessfulRequests: false,
 });
 
+/** One limiter for each person. What they sent is not read and not logged. */
+const perPerson = (
+  name: string,
+  max: number,
+  windowMinutes: number,
+  message: string
+): ReturnType<typeof rateLimit> =>
+  rateLimit({
+    windowMs: windowMinutes * 60 * 1000,
+    max,
+    keyGenerator: (req: Request) =>
+      `${name}:${req.user?.id ?? ipKeyGenerator(req.ip || req.socket.remoteAddress || 'unknown', false)}`,
+    handler: (req: Request, res: Response) => {
+      void logSecurityEvent(
+        req.correlationId || 'unknown',
+        req.user?.id,
+        'rate_limit_exceeded',
+        'low',
+        req.ip,
+        `${name} rate limit exceeded`
+      );
+      return res
+        .status(429)
+        .json(errorResponse({ code: 'TooManyRequestsError', message, statusCode: 429 }, req));
+    },
+    standardHeaders: true,
+    legacyHeaders: false,
+  });
+
+/** Help requests, what is added to them, and their photos. */
+export const supportSendLimiter = perPerson(
+  'support-send',
+  40,
+  15,
+  'You have sent a lot in a short time. Wait a few minutes and try again.'
+);
+
+/** The app filing its own crashes. A screen that keeps failing must not fill the table. */
+export const appCrashLimiter = perPerson('app-crash', 10, 1, 'Too many crash reports.');
+
 /**
  * browser-recording bvr-09 — consult voice capture (doctor side).
  * A piece every 5 seconds is a permission call and a confirm call: about

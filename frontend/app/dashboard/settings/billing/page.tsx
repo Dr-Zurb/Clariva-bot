@@ -1,8 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { PlanMoveButton } from "@/components/plan/PlanMoveButton";
+import { Button } from "@/components/ui/button";
+import { useMyPlanQuery, usePlanMove } from "@/hooks/queries/useMyPlanQuery";
 import { getMyBilling } from "@/lib/api";
-import { formatCurrencyINR, formatDate, formatDateTime } from "@/lib/format-date";
+import type { DoctorPlan } from "@/lib/api/plan";
+import { formatCurrencyINR, formatDateTime } from "@/lib/format-date";
+import { getHaloSenseStatus } from "@/lib/liora/api";
+import { HALO_SENSE_NAME } from "@/lib/liora/name";
+import { creatorAdds, monthName } from "@/lib/plan/words";
+import { queryKeys } from "@/lib/query/keys";
 import { SettingsPageShell } from "@/components/settings/SettingsPageShell";
 import { useSessionAccessToken } from "@/hooks/useSessionAccessToken";
 import type { DoctorBillingSnapshot } from "@/types/billing";
@@ -11,24 +20,117 @@ function rupeesFromMinor(minor: number): string {
   return formatCurrencyINR(minor / 100);
 }
 
-function monthTitle(period: string): string {
-  const [year, month] = period.split("-").map(Number);
-  if (!year || !month) return period;
-  return formatDate(new Date(Date.UTC(year, month - 1, 1)), {
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
+const PLAN_NAMES: Record<string, string> = {
+  clinic: "Clinic plan",
+  creator: "Creator plan",
+  custom: "Custom plan",
+};
+
+/** What the count means on this plan. The count never stops a consult. */
+function countNote(data: DoctorBillingSnapshot): string {
+  const { planKind, includedConsults } = data.subscription;
+  if (planKind === "creator") {
+    return `There is no count on Creator. Fair use is about ${includedConsults} a month.`;
+  }
+  if (data.billableCount > includedConsults) {
+    return `You are above the ${includedConsults} in your plan. Nothing stops, and there is no extra charge. After two months in a row above ${includedConsults}, you move to Creator. We tell you first.`;
+  }
+  return `Your plan has ${includedConsults} a month.`;
+}
+
+const FOUNDER_MAIL = (
+  <a
+    href="mailto:founder@axolem.com?subject=My%20Axolem%20plan"
+    className="font-medium text-primary underline-offset-4 hover:underline"
+  >
+    founder@axolem.com
+  </a>
+);
+
+/** The free start's AxoAid questions. Not shown to a paying doctor, or while AxoAid is off. */
+function FreeQuestions({ token }: { token: string }) {
+  const { data } = useQuery({
+    queryKey: queryKeys.dashboard.axoAidQuestions(),
+    queryFn: async () => (await getHaloSenseStatus(token)).data,
   });
+  if (!data?.enabled || data.freeLeft === null) return null;
+  return (
+    <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
+      <h2 className="text-base font-medium text-foreground">{HALO_SENSE_NAME}</h2>
+      <p className="mt-3 text-3xl font-semibold text-foreground">
+        {data.freeLeft}
+        <span className="ml-2 text-sm font-normal text-muted-foreground">
+          of {data.freeLimit} free questions left
+        </span>
+      </p>
+      <p className="mt-1 text-sm text-muted-foreground">
+        You can use up to {data.asksLimit} a day. When they run out, only{" "}
+        {HALO_SENSE_NAME} stops. The rest of the app works as before. To keep
+        using {HALO_SENSE_NAME}, write to {FOUNDER_MAIL}.
+      </p>
+    </section>
+  );
+}
+
+/** Up or down, or taking back a move down that has not started. */
+function PlanChange({ token, plan }: { token: string; plan: DoctorPlan }) {
+  const move = usePlanMove(token);
+  if (!plan.canChange) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Your price was agreed with us. To change your plan, write to{" "}
+        {FOUNDER_MAIL}.
+      </p>
+    );
+  }
+  if (plan.next) {
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-foreground">
+          You move to Clinic on 1 {monthName(plan.next.from)}. Until then,
+          nothing changes.
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={move.isPending}
+          onClick={() => move.mutate("creator")}
+        >
+          {move.isPending ? "Saving…" : "Stay on Creator"}
+        </Button>
+        {move.isError ? (
+          <p role="alert" className="text-sm text-destructive">
+            {move.error.message}
+          </p>
+        ) : null}
+      </div>
+    );
+  }
+  if (plan.plan === "creator") {
+    return (
+      <PlanMoveButton token={token} plan={plan} to="clinic" variant="outline" />
+    );
+  }
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">
+        Creator adds Social: plan your posts, work with your editor, and see which posts bring patients. It is{" "}
+        {creatorAdds(plan)} more a month.
+      </p>
+      <PlanMoveButton token={token} plan={plan} to="creator" />
+    </div>
+  );
 }
 
 /**
- * Settings → Billing (P2a). Meter the doctor can audit before the invoice.
- * Never shows commission, their consult fee, or patient names.
+ * Settings → Billing. The plan, the teleconsults counted this month, and the
+ * invoices. Never shows commission, their consult fee, or patient names.
  */
 export default function BillingSettingsPage() {
   const { token, isLoading } = useSessionAccessToken();
   const [data, setData] = useState<DoctorBillingSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { data: plan, isPending: planPending } = useMyPlanQuery(token ?? "");
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -41,15 +143,17 @@ export default function BillingSettingsPage() {
     }
   }, [token]);
 
+  // Reads again when the plan changes, so the price here matches it.
+  const planKind = plan?.plan;
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!planPending) void load();
+  }, [load, planPending, planKind]);
 
   if (isLoading || !token || (!data && !error)) {
     return (
       <SettingsPageShell
         title="Billing"
-        description="Your Axolem subscription and this month’s completed consults."
+        description="Your Axolem plan, this month’s teleconsults, and your invoices."
         isLoading
       />
     );
@@ -59,98 +163,83 @@ export default function BillingSettingsPage() {
     return (
       <SettingsPageShell
         title="Billing"
-        description="Your Axolem subscription and this month’s completed consults."
+        description="Your Axolem plan, this month’s teleconsults, and your invoices."
         loadError={error ?? "Could not load billing"}
         onRetry={() => void load()}
       />
     );
   }
 
-  const billed = data.consults.filter((row) => row.status === "billable");
-  const notBilled = data.consults.filter((row) => row.status !== "billable");
+  const { subscription } = data;
+  const isMetered = subscription.perConsultMinor > 0;
+  const counted = data.consults.filter((row) => row.status === "billable");
 
   return (
     <SettingsPageShell
       title="Billing"
-      description="Axolem bills you on a monthly invoice. This is the count we will use — check it against your own records."
+      description="Your Axolem plan, this month’s teleconsults, and your invoices."
     >
       <div className="mt-6 space-y-6">
-        {data.capReachedCopy ? (
-          <p
-            className="rounded-lg border border-border bg-card px-4 py-3 text-sm font-medium text-foreground"
-            role="status"
-          >
-            {data.capReachedCopy}
-          </p>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            {data.consultsUntilCap} more completed consult
-            {data.consultsUntilCap === 1 ? "" : "s"} before the monthly maximum
-            of {formatCurrencyINR(data.bill.inclusiveRupees.cap)} (incl. GST).
-          </p>
-        )}
-
         <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
           <h2 className="text-base font-medium text-foreground">
-            This month · {monthTitle(data.billingPeriod)}
+            {PLAN_NAMES[subscription.planKind] ?? "Your plan"}
           </h2>
           <p className="mt-3 text-3xl font-semibold text-foreground">
-            {formatCurrencyINR(data.bill.inclusiveRupees.total)}
+            {rupeesFromMinor(subscription.monthlyMinor)}
             <span className="ml-2 text-sm font-normal text-muted-foreground">
-              incl. GST
+              a month, before GST
             </span>
           </p>
-          <dl className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
-            <div>
-              <dt className="text-muted-foreground">Completed consults</dt>
-              <dd className="font-medium text-foreground">{data.billableCount}</dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Subscription</dt>
-              <dd className="font-medium text-foreground">
-                {data.subscription.baseWaivedThisPeriod
-                  ? "Waived this month"
-                  : `${formatCurrencyINR(data.bill.inclusiveRupees.base)} incl. GST`}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">Usage after the included 20</dt>
-              <dd className="font-medium text-foreground">
-                {rupeesFromMinor(data.bill.meteredMinor)} ex-GST
-                {" · "}
-                {formatCurrencyINR(data.bill.inclusiveRupees.perConsult)} incl. GST
-                each
-              </dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground">GST (18%)</dt>
-              <dd className="font-medium text-foreground">
-                {rupeesFromMinor(data.bill.gstMinor)}
-              </dd>
-            </div>
-          </dl>
-          <p className="mt-4 text-xs text-muted-foreground">
-            This is a platform subscription and usage charge. It is not taken
-            from a patient payment, and it does not depend on your consultation
-            price.
+          {subscription.baseWaivedThisPeriod && subscription.baseWaivedUntil ? (
+            <p className="mt-3 text-sm font-medium text-foreground">
+              Free until the end of {monthName(subscription.baseWaivedUntil)}.
+            </p>
+          ) : null}
+          {subscription.levelsLockedUntil ? (
+            <p className="mt-1 text-sm text-muted-foreground">
+              Your price stays the same until{" "}
+              {monthName(subscription.levelsLockedUntil)}.
+            </p>
+          ) : null}
+          {isMetered ? (
+            <p className="mt-3 text-sm text-muted-foreground">
+              Covers {subscription.includedConsults} teleconsults a month, then{" "}
+              {rupeesFromMinor(subscription.perConsultMinor)} each. This month so
+              far: {rupeesFromMinor(data.bill.cappedMinor)}.{" "}
+              {data.capReachedCopy ?? ""}
+            </p>
+          ) : null}
+          <p className="mt-4 text-sm text-muted-foreground">
+            In-clinic visits are unlimited. We never take a share of what your
+            patients pay you. To pay for a year, write to {FOUNDER_MAIL}.
           </p>
+          {plan ? (
+            <div className="mt-5 border-t border-border pt-5">
+              <PlanChange token={token} plan={plan} />
+            </div>
+          ) : null}
         </section>
+
+        {plan?.paying === false ? <FreeQuestions token={token} /> : null}
 
         <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
           <h2 className="text-base font-medium text-foreground">
-            Completed consults
+            Teleconsults this month
           </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {billed.length} billed this month. Times are when the consult was
-            recorded.
+          <p className="mt-3 text-3xl font-semibold text-foreground">
+            {data.billableCount}
+            <span className="ml-2 text-sm font-normal text-muted-foreground">
+              in {monthName(data.billingPeriod)}
+            </span>
           </p>
-          {billed.length === 0 ? (
-            <p className="mt-3 text-sm text-muted-foreground">
-              No completed consults yet this month.
+          {isMetered ? null : (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {countNote(data)}
             </p>
-          ) : (
-            <ul className="mt-3 divide-y divide-border">
-              {billed.map((row) => (
+          )}
+          {counted.length > 0 ? (
+            <ul className="mt-4 divide-y divide-border border-t border-border">
+              {counted.map((row) => (
                 <li
                   key={row.id}
                   className="flex flex-wrap items-baseline justify-between gap-2 py-2 text-sm"
@@ -164,36 +253,13 @@ export default function BillingSettingsPage() {
                 </li>
               ))}
             </ul>
-          )}
-        </section>
-
-        <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
-          <h2 className="text-base font-medium text-foreground">Not billed</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            No-shows and cancelled visits never appear on this meter. Same-day
-            reconnects under two minutes are recorded here and not charged.
-          </p>
-          {notBilled.length === 0 ? (
+          ) : null}
+          {data.notBilledCount > 0 ? (
             <p className="mt-3 text-sm text-muted-foreground">
-              Nothing held back this month.
+              Not counted: {data.notBilledCount}, such as a second try after a
+              call that dropped.
             </p>
-          ) : (
-            <ul className="mt-3 divide-y divide-border">
-              {notBilled.map((row) => (
-                <li
-                  key={row.id}
-                  className="flex flex-wrap items-baseline justify-between gap-2 py-2 text-sm"
-                >
-                  <span className="font-medium text-foreground">
-                    {row.notBilledLabel ?? "Not billed"}
-                  </span>
-                  <span className="text-muted-foreground">
-                    {formatDateTime(row.occurredAt)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
+          ) : null}
         </section>
 
         <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
@@ -214,8 +280,8 @@ export default function BillingSettingsPage() {
                     {inv.invoiceNumber}
                   </span>
                   <span className="text-muted-foreground">
-                    {monthTitle(inv.billingPeriod)} · {inv.billableCount}{" "}
-                    consults · {rupeesFromMinor(inv.totalMinor)} · {inv.status}
+                    {monthName(inv.billingPeriod)} ·{" "}
+                    {rupeesFromMinor(inv.totalMinor)} · {inv.status}
                   </span>
                 </li>
               ))}

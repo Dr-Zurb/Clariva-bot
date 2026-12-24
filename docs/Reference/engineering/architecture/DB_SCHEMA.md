@@ -695,6 +695,36 @@ One row for each picture in My notes: `id`, `doctor_id`, `unused_since`, `create
 
 ---
 
+### `doctor_agreements`, `doctor_agreement_later` (migration 311)
+
+What each doctor agreed to: the Terms of Service and the Privacy Policy.
+
+`doctor_agreements` is one row for each `doctor_id`, `document` (`terms`, `privacy`) and `version` (the date on the page), with `agreed_at`. A row is added and never changed, so an earlier agreement stays on record after a new version.
+
+`doctor_agreement_later` keeps `first_at`, when a doctor first chose "Later" for one `document_set` (the versions in force together). "Later" works for 14 days from then. A new version starts new days.
+
+Both go when the doctor's login is deleted. The versions in force are in `backend/src/constants/legal-documents.ts`.
+
+**RLS:** on, with no policy. Only the server.
+
+---
+
+### `support_requests`, `support_messages`, `support_bugs` (migration 309)
+
+Help: what a clinic sends to the Axolem team, the answers, and the bugs behind them.
+
+`support_requests` is one row for each request. `id` is made by the screen, so sending twice keeps one. `doctor_id` is the clinic and `sent_by` the person; `from_desk` says it was the front desk. `kind` is `problem`, `question`, `idea`, `complaint`, `person` or `account`. `urgency` is `normal`, `stuck`, `wrong_record` or `other_clinic`. `body` is the words, up to 4000. `asked_at` moves when the clinic writes again, which also empties `owner_told_at`, `seen_at` and `done_at`, so the request comes back as new. `clinic_read_at` is when the person last read the answers. `has_photo` says there is a file with the same id in the private bucket `support-photos`, up to 4 MB.
+
+`support_messages` is what was written after that, by the team (`from_team`) or the clinic. It goes with its request.
+
+`support_bugs` has a `title` and `details` in the team's words. One bug can have many requests. With `source` `crash` the app filed it by itself: `crash_key` (screen, kind and file, without what a new build changes) is unique, and `record_app_crash()` counts `times` up and keeps the newest `place`. A fixed crash opens again only when a different `app_version` reports it, so a page left open on the old version does not reopen it.
+
+A job on the server runs every 10 minutes. It emails the team about what `owner_told_at` says is untold: urgent ones, complaints, people who want a person, and account matters at once, the rest once a day after 9:00 in India. It also deletes requests done over 12 months ago, and those whose `doctor_id` a deleted login emptied, photo first.
+
+**RLS:** on, with no policy. Only the server. **Do not log** `body`.
+
+---
+
 ### `visit_documents` (migrations 233, 236)
 
 **Purpose:** Appointment-scoped clinical documents captured at the front desk (lab reports, old prescriptions, imaging). Parent row holds the label; pages are separate files.
@@ -836,6 +866,22 @@ created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
 **Retention:** 7 years (compliance requirement)
 
 **See:** [COMPLIANCE.md](../compliance/COMPLIANCE.md) "Audit Logging" section
+
+---
+
+### `doctor_subscriptions` (migration 202, plans 310)
+
+**Purpose:** What one doctor pays Axolem. One row per doctor, made the first time billing is read. The price is copied onto the row, so a later price change does not reprice a doctor. Service role writes; a doctor can read their own row.
+
+**`plan_kind`:** `clinic` and `creator` are the flat plans (`per_consult_minor` 0, `cap_minor` equal to `base_minor`). `standard` is the older metered plan. `custom` is a price agreed with one doctor. Default levels: `backend/src/config/billing-levels.ts`.
+
+**`included_consults`:** teleconsults in the plan on Clinic, fair use on Creator. It never blocks a consult. In-clinic visits sit in `billable_consults` as `in_person` and are left out of every count.
+
+**`next_plan_kind`, `next_plan_from`:** a plan that starts on the first of a later month (Creator to Clinic). The server reads both columns and works out the plan for a month. Nothing rewrites the row on the day.
+
+**`paying`:** false on the free start, where AxoAid has a total number of questions (`LIORA_FREE_QUESTIONS`). A new row starts false. The owner sets it on the Doctors page; the doctor cannot. Migration 310 set it to true for everyone already in the app.
+
+**First row:** Clinic, on the free start, for every new doctor. Sign-up does not ask for a plan. It still saves `plan_choice: clinic` in the auth user's metadata, so running migration 310 again leaves that doctor alone. Migration 310 put doctors who were already in the app on Creator.
 
 ---
 
@@ -1038,11 +1084,11 @@ One row per doctor. `doctor_id` references `auth.users` and is removed with the 
 
 ### `liora_daily_usage`
 
-One row per doctor per practice day. The primary key is `(doctor_id, day)`, so today's count is one lookup. `asks`, `tokens_sent`, and `tokens_received` are numbers. The day comes from the practice timezone. Do not scan `audit_logs` for this count. `liora_count_ask` adds one ask in a single statement so two asks at the same moment both count. The function is granted to `service_role` only. This table is Today's AxoAid only.
+One row per doctor per practice day. The primary key is `(doctor_id, day)`, so today's count is one lookup. `asks`, `tokens_sent`, and `tokens_received` are numbers. The day comes from the practice timezone. Do not scan `audit_logs` for this count. `liora_count_ask` adds one ask in a single statement so two asks at the same moment both count. The function is granted to `service_role` only. This table holds every page except visits. The daily limit adds it to `clinical_ai_daily_usage`. The free start's total adds every day of both tables.
 
 ### `clinical_ai_daily_usage` (migration 292)
 
-One row per doctor per practice day for visit asks. Same columns as `liora_daily_usage`: `asks`, `tokens_sent`, `tokens_received`. No question, answer, page name, or patient id. `doctor_id` references `auth.users` and is removed with the account. `clinical_ai_count_ask` adds one visit ask in a single statement and is granted to `service_role` only. Migration 292 was applied on 28 Nov 2026.
+One row per doctor per practice day for visit asks. Kept apart so visit use can be measured; the daily limit is one limit over both tables. Same columns as `liora_daily_usage`: `asks`, `tokens_sent`, `tokens_received`. No question, answer, page name, or patient id. `doctor_id` references `auth.users` and is removed with the account. `clinical_ai_count_ask` adds one visit ask in a single statement and is granted to `service_role` only. Migration 292 was applied on 28 Nov 2026.
 
 ### `liora_profiles`
 

@@ -53,6 +53,7 @@ import {
   startNotePictureCleanupWorker,
   type NotePictureCleanupHandle,
 } from './workers/note-picture-cleanup-worker';
+import { startSupportDeskWorker, type SupportDeskWorkerHandle } from './workers/support-desk-worker';
 import {
   startSocialCardNudgeWorker,
   type SocialCardNudgeWorkerHandle,
@@ -526,6 +527,8 @@ let socialInsightsWorker: SocialInsightsWorkerHandle | null = null;
 let voiceTranscriptionWorker: VoiceTranscriptionWorkerHandle | null = null;
 // Deletes My notes pictures that are on no page any more. Production only.
 let notePictureCleanupWorker: NotePictureCleanupHandle | null = null;
+// Emails the team about waiting help requests, and deletes old ones. Production only.
+let supportDeskWorker: SupportDeskWorkerHandle | null = null;
 
 // Initialize database and start server
 // Database connection must succeed before server starts accepting requests
@@ -569,6 +572,7 @@ initializeDatabase()
       // POST /cron/voice-transcription. Off when VOICE_TRANSCRIPTION_ENABLED is false.
       voiceTranscriptionWorker = startVoiceTranscriptionWorker();
       notePictureCleanupWorker = startNotePictureCleanupWorker();
+      supportDeskWorker = startSupportDeskWorker();
       // task-text-D6b: Realtime INSERT → Web Push fan-out (no-op when VAPID unset).
       startChatPushListener();
     });
@@ -648,6 +652,10 @@ const gracefulShutdown = (signal: string) => {
       if (notePictureCleanupWorker) {
         notePictureCleanupWorker.stop();
         notePictureCleanupWorker = null;
+      }
+      if (supportDeskWorker) {
+        supportDeskWorker.stop();
+        supportDeskWorker = null;
       }
       stopChatPushListener();
       await stopWebhookWorker();

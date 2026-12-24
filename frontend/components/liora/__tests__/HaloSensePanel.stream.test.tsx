@@ -89,7 +89,7 @@ describe("AxoAid streams", () => {
     release();
     expect(await screen.findByText("First words. More.", { exact: true })).toBeInTheDocument();
     expect(screen.getByTestId("halo-sense-spoken")).toHaveAttribute("aria-label", "First words. More.");
-    expect(screen.getByText("2 asks left today.")).toBeInTheDocument();
+    expect(screen.getByText("2 questions left today.")).toBeInTheDocument();
     expect(api.askHaloSense).not.toHaveBeenCalled();
   });
 

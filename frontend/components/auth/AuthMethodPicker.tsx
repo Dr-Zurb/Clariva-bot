@@ -1,11 +1,10 @@
 "use client";
 
 import { BotCheck, type BotCheckHandle } from "@/components/auth/BotCheck";
-import { DoctorNameField } from "@/components/auth/DoctorNameField";
+import { PRICING_HREF } from "@/components/marketing/constants";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { completeEmailSignupProfile } from "@/lib/auth/complete-signup-profile";
 import { checkEmailStatus } from "@/lib/auth/email-status";
 import {
   MIN_PASSWORD_LENGTH,
@@ -57,24 +56,37 @@ function GoogleGlyph({ className }: { className?: string }) {
   );
 }
 
+function OrDivider({ children }: { children: string }) {
+  return (
+    <div className="relative">
+      <div className="absolute inset-0 flex items-center" aria-hidden>
+        <span className="w-full border-t border-border" />
+      </div>
+      <div className="relative flex justify-center text-xs">
+        <span className="bg-white px-2 text-muted-foreground">{children}</span>
+      </div>
+    </div>
+  );
+}
+
 /**
- * Auth method picker (auth-v2 · av2-03 + auth-password · ap-02 / ap-05 / AP-D11–D14).
- * Email form first; Google below (AP-D11).
- * Signup: Dr. name + practice/specialty, OTP-verify, stamp profile, skip complete-profile.
- * Sign-in: password + "use a code" with shouldCreateUser:false (AP-D10).
+ * Auth method picker (auth-v2 · av2-03 + auth-password · ap-02 / ap-05).
+ * Signup: Google first, then email + password, OTP-verify. The name, clinic and
+ * "I agree" tick are on `/complete-profile`, the second screen for both ways in.
+ * Sign-in: email form first; Google below (AP-D11). Password + "use a code"
+ * with shouldCreateUser:false (AP-D10).
  */
 export function AuthMethodPicker({ mode }: AuthMethodPickerProps) {
   const router = useRouter();
   const otpRef = useRef<HTMLInputElement>(null);
   const botCheckRef = useRef<BotCheckHandle>(null);
+  const confirmRef = useRef<HTMLInputElement>(null);
 
   const [step, setStep] = useState<Step>("methods");
-  const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [practiceName, setPracticeName] = useState("");
-  const [specialty, setSpecialty] = useState("");
+  const [confirmLeft, setConfirmLeft] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [otp, setOtp] = useState("");
@@ -108,10 +120,18 @@ export function AuthMethodPicker({ mode }: AuthMethodPickerProps) {
     mode === "signup" ? "Create your Axolem account" : "Sign in";
   const subtitle =
     mode === "signup"
-      ? "Create an account with email, or continue with Google."
+      ? "Step 1 of 2"
       : "Sign in with email and password, or continue with Google.";
 
   const createIfMissing = mode === "signup";
+
+  // Said as soon as a typed letter is wrong. A half-typed match waits until
+  // the doctor leaves the field.
+  const passwordsDiffer =
+    mode === "signup" &&
+    confirmPassword !== "" &&
+    password !== confirmPassword &&
+    (confirmLeft || !password.startsWith(confirmPassword));
 
   async function handleGoogle() {
     setError(null);
@@ -132,11 +152,6 @@ export function AuthMethodPicker({ mode }: AuthMethodPickerProps) {
   async function handlePasswordSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-
-    if (mode === "signup" && !fullName.trim()) {
-      setError("Please enter your full name.");
-      return;
-    }
 
     const trimmed = email.trim();
     if (!trimmed) {
@@ -162,7 +177,8 @@ export function AuthMethodPicker({ mode }: AuthMethodPickerProps) {
       return;
     }
     if (mode === "signup" && password !== confirmPassword) {
-      setError("Passwords do not match.");
+      setConfirmLeft(true);
+      confirmRef.current?.focus();
       return;
     }
 
@@ -182,7 +198,7 @@ export function AuthMethodPicker({ mode }: AuthMethodPickerProps) {
           return;
         }
 
-        // AP-D9: send OTP; name/password/practice stay in state across the step.
+        // AP-D9: send OTP; the password stays in state across the step.
         const captchaToken = await botCheckRef.current?.getToken();
         const result = await sendEmailOtp(trimmed, {
           createIfMissing: true,
@@ -260,32 +276,15 @@ export function AuthMethodPicker({ mode }: AuthMethodPickerProps) {
     setError(null);
     setLoading(true);
     try {
-      if (mode === "signup") {
-        const verified = await verifyOtpThenSetPassword(email, otp, password);
-        if (!verified.ok) {
-          setError(verified.message);
-          return;
-        }
-        // AP-D14: stamp profile so email path skips /complete-profile.
-        const stamped = await completeEmailSignupProfile({
-          fullName,
-          practiceName,
-          specialty,
-        });
-        if (!stamped.ok) {
-          setError(stamped.message);
-          return;
-        }
-        router.push("/dashboard/getting-started");
-        router.refresh();
-        return;
-      }
-
-      const result = await verifyEmailOtp(email, otp);
+      const result =
+        mode === "signup"
+          ? await verifyOtpThenSetPassword(email, otp, password)
+          : await verifyEmailOtp(email, otp);
       if (!result.ok) {
         setError(result.message);
         return;
       }
+      // A new doctor has no profile yet, so this opens screen 2.
       routeAfterAuth(router, result.user ?? { user_metadata: {} }, nextPath);
     } finally {
       setLoading(false);
@@ -395,12 +394,25 @@ export function AuthMethodPicker({ mode }: AuthMethodPickerProps) {
             }}
             disabled={loading}
           >
-            {mode === "signup" ? "Back to create account" : "Back to sign-in"}
+            {mode === "signup" ? "Back to step 1" : "Back to sign-in"}
           </button>
         </div>
       </div>
     );
   }
+
+  const googleButton = (
+    <Button
+      type="button"
+      variant="outline"
+      className="h-12 w-full justify-start gap-3 px-4 text-sm font-medium"
+      onClick={() => void handleGoogle()}
+      disabled={loading}
+    >
+      <GoogleGlyph />
+      Continue with Google
+    </Button>
+  );
 
   return (
     <div className="space-y-6">
@@ -411,17 +423,14 @@ export function AuthMethodPicker({ mode }: AuthMethodPickerProps) {
         <p className="text-sm text-muted-foreground">{subtitle}</p>
       </div>
 
-      <form onSubmit={handlePasswordSubmit} className="space-y-4">
-        {mode === "signup" ? (
-          <DoctorNameField
-            id="auth-full-name"
-            value={fullName}
-            onChange={setFullName}
-            disabled={loading}
-            aria-describedby={error ? "auth-error" : undefined}
-          />
-        ) : null}
+      {mode === "signup" ? (
+        <>
+          {googleButton}
+          <OrDivider>or use your email</OrDivider>
+        </>
+      ) : null}
 
+      <form onSubmit={handlePasswordSubmit} className="space-y-4">
         <div className="space-y-2">
           <Label htmlFor="auth-email">Email</Label>
           <Input
@@ -472,72 +481,56 @@ export function AuthMethodPicker({ mode }: AuthMethodPickerProps) {
         </div>
 
         {mode === "signup" ? (
-          <>
-            <div className="space-y-2">
-              <Label htmlFor="auth-confirm-password">Confirm password</Label>
-              <div className="relative">
-                <Input
-                  id="auth-confirm-password"
-                  type={showConfirmPassword ? "text" : "password"}
-                  autoComplete="new-password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  disabled={loading}
-                  aria-describedby={error ? "auth-error" : undefined}
-                  className="pr-10"
-                />
-                <button
-                  type="button"
-                  className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
-                  onClick={() => setShowConfirmPassword((v) => !v)}
-                  aria-label={
-                    showConfirmPassword
-                      ? "Hide confirm password"
-                      : "Show confirm password"
-                  }
-                  disabled={loading}
-                >
-                  {showConfirmPassword ? (
-                    <EyeOff className="size-4" aria-hidden />
-                  ) : (
-                    <Eye className="size-4" aria-hidden />
-                  )}
-                </button>
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="auth-practice">
-                Practice name{" "}
-                <span className="font-normal text-muted-foreground">
-                  (optional)
-                </span>
-              </Label>
+          <div className="space-y-2">
+            <Label htmlFor="auth-confirm-password">Confirm password</Label>
+            <div className="relative">
               <Input
-                id="auth-practice"
-                type="text"
-                autoComplete="organization"
-                value={practiceName}
-                onChange={(e) => setPracticeName(e.target.value)}
+                ref={confirmRef}
+                id="auth-confirm-password"
+                type={showConfirmPassword ? "text" : "password"}
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                onBlur={() => setConfirmLeft(true)}
                 disabled={loading}
+                aria-invalid={passwordsDiffer || undefined}
+                aria-describedby={
+                  passwordsDiffer
+                    ? "auth-confirm-error"
+                    : error
+                      ? "auth-error"
+                      : undefined
+                }
+                className="pr-10"
               />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="auth-specialty">
-                Specialty{" "}
-                <span className="font-normal text-muted-foreground">
-                  (optional)
-                </span>
-              </Label>
-              <Input
-                id="auth-specialty"
-                type="text"
-                value={specialty}
-                onChange={(e) => setSpecialty(e.target.value)}
+              <button
+                type="button"
+                className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
+                onClick={() => setShowConfirmPassword((v) => !v)}
+                aria-label={
+                  showConfirmPassword
+                    ? "Hide confirm password"
+                    : "Show confirm password"
+                }
                 disabled={loading}
-                placeholder="e.g. Dermatology"
-              />
+              >
+                {showConfirmPassword ? (
+                  <EyeOff className="size-4" aria-hidden />
+                ) : (
+                  <Eye className="size-4" aria-hidden />
+                )}
+              </button>
             </div>
-          </>
+            {passwordsDiffer ? (
+              <p
+                id="auth-confirm-error"
+                role="alert"
+                className="text-sm text-destructive"
+              >
+                Passwords don’t match.
+              </p>
+            ) : null}
+          </div>
         ) : null}
 
         {error && (
@@ -559,9 +552,23 @@ export function AuthMethodPicker({ mode }: AuthMethodPickerProps) {
               ? "Sending code…"
               : "Signing in…"
             : mode === "signup"
-              ? "Create account"
+              ? "Continue"
               : "Sign in"}
         </Button>
+
+        {mode === "signup" ? (
+          <p className="text-center text-sm text-muted-foreground">
+            No card needed.{" "}
+            <a
+              href={PRICING_HREF}
+              target="_blank"
+              rel="noopener"
+              className="font-medium text-primary underline-offset-4 hover:underline"
+            >
+              See pricing
+            </a>
+          </p>
+        ) : null}
       </form>
 
       {mode === "signin" ? (
@@ -575,25 +582,12 @@ export function AuthMethodPicker({ mode }: AuthMethodPickerProps) {
         </button>
       ) : null}
 
-      <div className="relative">
-        <div className="absolute inset-0 flex items-center" aria-hidden>
-          <span className="w-full border-t border-border" />
-        </div>
-        <div className="relative flex justify-center text-xs uppercase">
-          <span className="bg-white px-2 text-muted-foreground">or</span>
-        </div>
-      </div>
-
-      <Button
-        type="button"
-        variant="outline"
-        className="h-12 w-full justify-start gap-3 px-4 text-sm font-medium"
-        onClick={() => void handleGoogle()}
-        disabled={loading}
-      >
-        <GoogleGlyph />
-        Continue with Google
-      </Button>
+      {mode === "signup" ? null : (
+        <>
+          <OrDivider>or</OrDivider>
+          {googleButton}
+        </>
+      )}
     </div>
   );
 }

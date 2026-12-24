@@ -2,11 +2,12 @@
 
 import { AuthShell } from "@/components/auth/AuthShell";
 import { DoctorNameField } from "@/components/auth/DoctorNameField";
+import { AgreementTick, TICK_NEEDED } from "@/components/legal/AgreementTick";
+import { SpecialtyCombobox } from "@/components/practice-setup/SpecialtyCombobox";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { patchDoctorSettings } from "@/lib/api";
+import { completeSignupProfile } from "@/lib/auth/complete-signup-profile";
 import {
   formatDoctorDisplayName,
   stripDoctorPrefix,
@@ -16,7 +17,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 /**
- * Post-auth profile step (auth-v2 · av2-04).
+ * The second sign-up screen (auth-v2 · av2-04), for email and Google alike.
+ * Clinic name and specialty are asked for here because the booking link and
+ * the starting exam cards are made from them.
  *
  * Outside `(auth)` on purpose — that layout redirects authed users to
  * `/dashboard`. Stamps `user_metadata.profile_completed` (routing-only).
@@ -24,12 +27,11 @@ import { useEffect, useState } from "react";
 export default function CompleteProfilePage() {
   const router = useRouter();
   const [ready, setReady] = useState(false);
+  const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
   const [practiceName, setPracticeName] = useState("");
   const [specialty, setSpecialty] = useState("");
-  const [socialEnquiries, setSocialEnquiries] = useState<"yes" | "not_yet">(
-    "yes",
-  );
+  const [agreed, setAgreed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -57,6 +59,7 @@ export default function CompleteProfilePage() {
               ? user.user_metadata.name
               : "";
         setFullName(stripDoctorPrefix(metaName));
+        setEmail(user.email ?? "");
         setReady(true);
       } catch {
         if (active) router.replace("/login");
@@ -67,55 +70,44 @@ export default function CompleteProfilePage() {
     };
   }, [router]);
 
+  function missing(): string | null {
+    if (!fullName.trim()) return "Please enter your full name.";
+    if (!specialty.trim()) return "Please choose your specialty.";
+    if (!practiceName.trim()) return "Please enter your clinic name.";
+    if (!agreed) return TICK_NEEDED;
+    return null;
+  }
+
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setError(null);
-    const name = formatDoctorDisplayName(fullName);
-    if (!name) {
-      setError("Please enter your full name.");
-      return;
-    }
+    const problem = missing();
+    setError(problem);
+    if (problem) return;
+
     setLoading(true);
-    try {
-      const supabase = createClient();
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) {
-        setError("Your session expired. Please sign in again.");
-        router.replace("/login");
-        return;
-      }
-
-      const { error: updateErr } = await supabase.auth.updateUser({
-        data: {
-          full_name: name,
-          profile_completed: true,
-        },
-      });
-      if (updateErr) {
-        setError("Could not save your profile. Please try again.");
-        return;
-      }
-
-      const practice = practiceName.trim();
-      const specialtyTrimmed = specialty.trim();
-      try {
-        await patchDoctorSettings(token, {
-          ...(practice ? { practice_name: practice } : {}),
-          ...(specialtyTrimmed ? { specialty: specialtyTrimmed } : {}),
-          social_enquiries: socialEnquiries,
-        });
-      } catch {
-        // Account + flag already saved; settings can be filled in practice setup.
-      }
-
+    const saved = await completeSignupProfile({
+      fullName,
+      specialty,
+      practiceName,
+    });
+    if (saved.ok) {
       router.push("/dashboard/getting-started");
       router.refresh();
+      return;
+    }
+    setError(saved.message);
+    setLoading(false);
+    if (saved.signedOut) router.replace("/login");
+  }
+
+  async function handleOtherAccount() {
+    setLoading(true);
+    try {
+      await createClient().auth.signOut();
+      router.replace("/signup");
+      router.refresh();
     } catch {
-      setError("Something went wrong. Please try again.");
-    } finally {
+      setError("Could not sign out. Please try again.");
       setLoading(false);
     }
   }
@@ -136,16 +128,32 @@ export default function CompleteProfilePage() {
   }
 
   return (
-    <AuthShell>
+    <AuthShell
+      footer={
+        <p>
+          {email ? (
+            <>
+              Signed in as{" "}
+              <span className="break-all text-foreground">{email}</span>.{" "}
+            </>
+          ) : null}
+          <button
+            type="button"
+            className="font-medium text-primary underline-offset-4 hover:underline disabled:opacity-50"
+            onClick={() => void handleOtherAccount()}
+            disabled={loading}
+          >
+            Use another account
+          </button>
+        </p>
+      }
+    >
       <div className="space-y-6">
         <div className="space-y-1.5">
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-            Complete your profile
+            Set up your practice
           </h1>
-          <p className="text-sm text-muted-foreground">
-            A few basics so we can set up your practice. License verification
-            comes next.
-          </p>
+          <p className="text-sm text-muted-foreground">Step 2 of 2</p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -157,63 +165,56 @@ export default function CompleteProfilePage() {
             aria-describedby={error ? "profile-error" : undefined}
           />
           <div className="space-y-2">
-            <Label htmlFor="profile-practice">
-              Practice name{" "}
-              <span className="font-normal text-muted-foreground">(optional)</span>
-            </Label>
+            <Label htmlFor="profile-specialty">Specialty</Label>
+            <SpecialtyCombobox
+              id="profile-specialty"
+              value={specialty}
+              onChange={setSpecialty}
+              disabled={loading}
+              stacked
+            />
+            <p className="text-xs text-muted-foreground">
+              Sets the exam cards you start with. You can change them later.
+            </p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="profile-practice">Clinic name</Label>
             <Input
               id="profile-practice"
               type="text"
               autoComplete="organization"
+              maxLength={200}
               value={practiceName}
               onChange={(e) => setPracticeName(e.target.value)}
               disabled={loading}
+              aria-describedby="profile-practice-hint"
             />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="profile-specialty">
-              Specialty{" "}
-              <span className="font-normal text-muted-foreground">(optional)</span>
-            </Label>
-            <Input
-              id="profile-specialty"
-              type="text"
-              value={specialty}
-              onChange={(e) => setSpecialty(e.target.value)}
-              disabled={loading}
-              placeholder="e.g. Dermatology"
-            />
-          </div>
-          <fieldset className="space-y-2">
-            <legend className="text-sm font-medium leading-none">
-              Do you post on Instagram?
-            </legend>
-            <RadioGroup
-              value={socialEnquiries}
-              onValueChange={(value) => {
-                if (value === "yes" || value === "not_yet") {
-                  setSocialEnquiries(value);
-                }
-              }}
-              disabled={loading}
-              className="gap-3 pt-1"
+            <p
+              id="profile-practice-hint"
+              className="text-xs text-muted-foreground"
             >
-              <label
-                htmlFor="social-enquiries-yes"
-                className="flex cursor-pointer items-start gap-2 text-sm"
+              Shown on your prescriptions and used in your booking link.
+            </p>
+            {fullName.trim() && !practiceName.trim() ? (
+              <button
+                type="button"
+                className="text-xs font-medium text-primary underline-offset-4 hover:underline disabled:opacity-50"
+                onClick={() =>
+                  setPracticeName(formatDoctorDisplayName(fullName))
+                }
+                disabled={loading}
               >
-                <RadioGroupItem value="yes" id="social-enquiries-yes" />
-                <span>Yes</span>
-              </label>
-              <label
-                htmlFor="social-enquiries-not-yet"
-                className="flex cursor-pointer items-start gap-2 text-sm"
-              >
-                <RadioGroupItem value="not_yet" id="social-enquiries-not-yet" />
-                <span>Not yet</span>
-              </label>
-            </RadioGroup>
-          </fieldset>
+                No clinic name? Use my name
+              </button>
+            ) : null}
+          </div>
+          <AgreementTick
+            id="profile-agree"
+            checked={agreed}
+            onChange={setAgreed}
+            disabled={loading}
+            aria-describedby={error ? "profile-error" : undefined}
+          />
           {error && (
             <p
               id="profile-error"
@@ -225,7 +226,7 @@ export default function CompleteProfilePage() {
             </p>
           )}
           <Button type="submit" className="w-full" disabled={loading}>
-            {loading ? "Saving…" : "Continue"}
+            {loading ? "Saving…" : "Finish"}
           </Button>
         </form>
       </div>

@@ -3,19 +3,15 @@
  *
  * Phase 8 (P8-D3 / ST-D2): reordering the Subjective tab is a UI-only concern.
  * The doctor's `doctor_settings.subjective_section_order` must NEVER reach the
- * patient — the PDF body + SMS summary are built from prescription columns only.
+ * patient — the PDF body is built from prescription columns only.
  *
  * This gate proves the claim two ways:
  *   1. Behavioural: for every `subjective_section_order` permutation, the PDF body
- *      and SMS summary come out byte-identical (the builders ignore cockpit order).
+ *      comes out byte-identical (the builder ignores cockpit order).
  *   2. Structural: the builder source files never reference `subjective_section_order`.
- *
- * The SMS builder lives in `notification-service`, which imports the PDF service
- * (`@react-pdf/renderer` ESM). We stub the heavy modules — same pattern as the
- * subj-22 summary test — so the pure text builder is testable in isolation.
  */
 
-import { describe, it, expect, jest } from '@jest/globals';
+import { describe, it, expect } from '@jest/globals';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { mapPrescriptionToPdfBody } from '../../../src/services/prescription-pdf-composer';
@@ -24,16 +20,6 @@ import {
   type SubjectiveSectionId,
 } from '../../../src/types/subjective-section-order';
 import type { CustomSubsection, PrescriptionMedicine } from '../../../src/types/prescription';
-
-jest.mock('../../../src/services/prescription-pdf-service', () => ({
-  generatePrescriptionPdf: jest.fn(),
-}));
-jest.mock('../../../src/config/database', () => ({
-  getSupabaseAdminClient: jest.fn(),
-}));
-
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-import { buildPrescriptionTextSummary } from '../../../src/services/notification-service';
 
 const CUSTOM_SUBSECTIONS: CustomSubsection[] = [
   {
@@ -99,19 +85,6 @@ describe('subj-27 close-gate · patient output invariant to cockpit section orde
     }
   });
 
-  it('SMS summary is byte-identical across every subjective_section_order permutation', () => {
-    const baseline = buildPrescriptionTextSummary(
-      summaryRow(),
-      'Test Clinic',
-    );
-
-    for (const order of SECTION_ORDER_PERMUTATIONS) {
-      void order; // order never feeds the summary builder
-      const summary = buildPrescriptionTextSummary(summaryRow(), 'Test Clinic');
-      expect(summary).toBe(baseline);
-    }
-  });
-
   it('PDF body preserves canonical clinical field order regardless of cockpit order', () => {
     const body = mapPrescriptionToPdfBody(buildSourceRow(), MEDICINES);
     // Field presence + values come from the row, not the cockpit arrangement.
@@ -150,23 +123,4 @@ describe('subj-27 close-gate · patient output invariant to cockpit section orde
  */
 function buildRowForCockpitOrder(_order: SubjectiveSectionId[]) {
   return buildSourceRow();
-}
-
-function summaryRow() {
-  return {
-    provisional_diagnosis: 'Tension headache',
-    investigations_orders: 'CBC',
-    follow_up: '1 week',
-    custom_subsections: CUSTOM_SUBSECTIONS,
-    prescription_medicines: [
-      {
-        medicine_name: 'Paracetamol',
-        dosage: '500mg',
-        route: 'oral',
-        frequency: 'TID',
-        duration: '5 days',
-        instructions: 'after food',
-      },
-    ],
-  };
 }

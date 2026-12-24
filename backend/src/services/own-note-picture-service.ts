@@ -10,6 +10,7 @@ import { logger } from '../config/logger';
 import { logDataAccess, logDataModification } from '../utils/audit-logger';
 import { handleSupabaseError } from '../utils/db-helpers';
 import { InternalError, NotFoundError, ValidationError } from '../utils/errors';
+import { pictureType } from '../utils/picture-type';
 
 export const NOTE_PICTURES_MAX = 300;
 
@@ -24,15 +25,6 @@ function admin(): NonNullable<ReturnType<typeof getSupabaseAdminClient>> {
   const client = getSupabaseAdminClient();
   if (!client) throw new InternalError('Service role client not available');
   return client;
-}
-
-/** What the file really is, from its first bytes and not from what the sender says. */
-function pictureType(bytes: Buffer): string | null {
-  if (bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return 'image/jpeg';
-  if (bytes.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))) return 'image/png';
-  const isWebp =
-    bytes.toString('latin1', 0, 4) === 'RIFF' && bytes.toString('latin1', 8, 12) === 'WEBP';
-  return isWebp ? 'image/webp' : null;
 }
 
 async function isOwn(id: string, doctorId: string, correlationId: string): Promise<boolean> {

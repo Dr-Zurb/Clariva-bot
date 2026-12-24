@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { DoctorFunnelBadge } from "@/components/admin/doctors/DoctorFunnelBadge";
+import { DoctorPlanCell } from "@/components/admin/doctors/DoctorPlanCell";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -46,7 +47,7 @@ interface DoctorsListClientProps {
 }
 
 /**
- * admin-console-v3 · doctors directory with funnel badges.
+ * admin-console-v3 · doctors directory with funnel badges and plans.
  * Invite/resend retired in auth-v2. Never logs doctor emails.
  */
 export function DoctorsListClient({ token, status }: DoctorsListClientProps) {
@@ -137,6 +138,9 @@ export function DoctorsListClient({ token, status }: DoctorsListClientProps) {
                   Status
                 </TableHead>
                 <TableHead className="h-9 px-3 text-xs font-medium text-muted-foreground">
+                  Plan
+                </TableHead>
+                <TableHead className="h-9 px-3 text-xs font-medium text-muted-foreground">
                   Created
                 </TableHead>
                 <TableHead className="h-9 px-3 text-right text-xs font-medium text-muted-foreground">
@@ -181,6 +185,9 @@ export function DoctorsListClient({ token, status }: DoctorsListClientProps) {
                     </TableCell>
                     <TableCell className="whitespace-nowrap py-1.5">
                       <DoctorFunnelBadge status={row.funnelStatus} />
+                    </TableCell>
+                    <TableCell className="py-1.5">
+                      <DoctorPlanCell token={token} doctor={row} />
                     </TableCell>
                     <TableCell className="whitespace-nowrap py-1.5 text-muted-foreground">
                       {formatDate(row.createdAt)}

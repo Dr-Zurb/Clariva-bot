@@ -24,6 +24,7 @@ import {
   lioraWithdraw,
 } from '../../../controllers/liora-controller';
 import { authenticateToken } from '../../../middleware/auth';
+import { requireSocialPlan } from '../../../middleware/require-social-plan';
 import { lioraAskLimiter } from '../../../middleware/rate-limiters';
 
 const router = Router();
@@ -41,7 +42,7 @@ router.patch('/notes/:id', authenticateToken, lioraNoteEdit);
 router.delete('/notes/:id', authenticateToken, lioraNoteDelete);
 router.post('/ratings', authenticateToken, lioraRatingSet);
 router.delete('/ratings/:id', authenticateToken, lioraRatingClear);
-router.post('/idea-titles', authenticateToken, lioraAskLimiter, lioraIdeaTitles);
+router.post('/idea-titles', authenticateToken, requireSocialPlan, lioraAskLimiter, lioraIdeaTitles);
 // Accept: text/event-stream streams the same ask. Any other request stays one JSON body.
 router.post('/ask', authenticateToken, lioraAskLimiter, lioraAsk);
 

@@ -9,9 +9,32 @@ import {
 
 describe('invoice-copy', () => {
   it('uses technology wording, never commission', () => {
-    const text = invoiceDescription(21, 'August 2026');
+    const text = invoiceDescription(21, 'August 2026', 4_900);
     expect(text).toBe('Platform subscription and usage — 21 consultations, August 2026');
     expect(text.toLowerCase()).not.toMatch(/commission|% of|share of|fee-split/);
+  });
+
+  it('names no consults or usage on a flat plan', () => {
+    const description = invoiceDescription(21, 'December 2026', 0);
+    expect(description).toBe('Platform subscription — December 2026');
+    const text = invoicePdfPlainText({
+      sellerName: 'Halo Aid',
+      sellerGstin: null,
+      buyerName: 'Demo Clinic',
+      invoiceNumber: 'HA-2026-2027-00002',
+      billingPeriod: '2026-12-01',
+      description,
+      billableCount: 21,
+      baseMinor: 199_900,
+      meteredMinor: 0,
+      adjustmentsMinor: 0,
+      subtotalMinor: 199_900,
+      gstMinor: 35_982,
+      totalMinor: 235_882,
+      capApplied: false,
+    });
+    expect(text).toContain('Subscription INR 1999.00');
+    expect(text).not.toMatch(/Consultations|Usage/);
   });
 
   it('labels months and FY from the period date', () => {
@@ -28,7 +51,7 @@ describe('invoice-copy', () => {
       buyerName: 'Demo Clinic',
       invoiceNumber: 'HA-2026-2027-00001',
       billingPeriod: '2026-08-01',
-      description: invoiceDescription(21, 'August 2026'),
+      description: invoiceDescription(21, 'August 2026', 4_900),
       billableCount: 21,
       baseMinor: 99_900,
       meteredMinor: 4_900,

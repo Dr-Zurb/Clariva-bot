@@ -13,6 +13,7 @@
 
 import { Router } from 'express';
 import { authenticateToken } from '../../../../middleware/auth';
+import { requireSocialPlan } from '../../../../middleware/require-social-plan';
 import {
   statusHandler,
   connectHandler,
@@ -23,7 +24,7 @@ import {
 const router = Router();
 
 router.get('/status', authenticateToken, statusHandler);
-router.get('/connect', authenticateToken, connectHandler);
+router.get('/connect', authenticateToken, requireSocialPlan, connectHandler);
 router.get('/callback', callbackHandler);
 router.delete('/disconnect', authenticateToken, disconnectHandler);
 

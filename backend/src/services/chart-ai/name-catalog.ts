@@ -181,14 +181,15 @@ export function hasToken(source: string, token: string): boolean {
   return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:[^a-z0-9]|$)`, 'i').test(source);
 }
 
+/** "xray", "x ray", and "x-ray" are one word here. */
+function labelKey(text: string): string {
+  return text.trim().toLowerCase().replace(/\bx[\s-]?ray\b/g, 'xray');
+}
+
 export function findLabel(rows: readonly CatalogLabel[], name: string): CatalogLabel | null {
-  const key = name.trim().toLowerCase();
+  const key = labelKey(name);
   if (!key) return null;
-  return (
-    rows.find(
-      (row) => row.label.toLowerCase() === key || row.terms.some((term) => term.toLowerCase() === key)
-    ) ?? null
-  );
+  return rows.find((row) => labelKey(row.label) === key || row.terms.some((term) => labelKey(term) === key)) ?? null;
 }
 
 export function findMedicine(rows: readonly CatalogMedicine[], name: string): CatalogMedicine | null {

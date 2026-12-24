@@ -13,6 +13,22 @@ export const FACTS_OFFER = "Tell me what you decide and I'll write it in.";
 /** Facts reply when the chart has no record lines to quote. */
 export const FACTS_ONLY = `${FACTS_LEAD} ${FACTS_OFFER}`;
 
+/** Shown when the words say a change was made and no change came with them. */
+export const NOT_WRITTEN = "Nothing was changed just now. If it isn't on the chart, say it again or add it yourself.";
+/** "What is HbA1c?" is not a decision, so it does not get the "That's your call" line. */
+export const VISIT_ONLY = "I only write this visit, so I don't explain medicines or tests here.";
+/** The model ran out of room, so its answer is cut off and none of it can be used. */
+export const CUT_OFF = 'That was too long to write in one go, so nothing was changed. Send it in two parts.';
+
+const CLAIMS_WRITE =
+  /\b(?:added|updated|changed|removed|recorded|noted|wrote|written|entered|listed|saved|deleted|replaced|done)\b|\b(?:is|are|it['’]s|that['’]s) (?:already )?(?:on|in) (?:the|this|your) (?:chart|draft|record|prescription|visit)\b|\balready (?:there|on|in)\b/i;
+/** "I'll remove the CBC." An offer with a condition ("tell me the dose and I'll add it") is not one. */
+const PROMISES_WRITE =
+  /^(?:(?:ok|okay|sure|alright|got it|yes)[,.!\s]+)?(?:(?:i['’]ll|i will|i['’]m|i am|let me)\s+)?(?:add|remov|chang|updat|record|not|writ|enter|sav|delet|replac|mak|set|put)(?:e|ing|ting)?\s+(?:it|that|this|the|your|both|all)\b/i;
+const CONDITION = /\b(?:if|once|when|after|until|tell me|let me know|share|say)\b/i;
+const DENIES_WRITE =
+  /\b(?:not|nothing|no|never|can['’]?t|cannot|couldn['’]?t|didn['’]?t|haven['’]?t|hasn['’]?t|isn['’]?t|wasn['’]?t|won['’]?t|don['’]?t|unable)\b/i;
+
 const FACT_LABELS = ['Allergies:', 'Conditions:', 'Medicines on file:', 'Vitals:'] as const;
 
 const ADVICE_PATTERNS: readonly RegExp[] = [
@@ -202,6 +218,19 @@ export function checkReplyDocument(
   if (!reason) reason = judgeReplyText(masked, context);
   if (reason) return { text: factsOnlyText(context.bundle), reason };
   return { text: masked, reason: null };
+}
+
+/**
+ * True when a sentence says something was written. The caller knows that nothing was.
+ * A question, a refusal, or an offer ("tell me and I'll add it") is not a claim.
+ */
+export function claimsWrite(text: string): boolean {
+  return replySentences(text).some(
+    (sentence) =>
+      !sentence.endsWith('?') &&
+      !DENIES_WRITE.test(sentence) &&
+      (CLAIMS_WRITE.test(sentence) || (PROMISES_WRITE.test(sentence.trim()) && !CONDITION.test(sentence)))
+  );
 }
 
 export function screenClinicalReply(text: string): string {

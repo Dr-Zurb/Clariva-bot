@@ -1,5 +1,6 @@
 import { LegalShell } from "@/components/legal/LegalShell";
 import Link from "next/link";
+import { legalDate, PRIVACY_VERSION } from "@/lib/legal/versions";
 
 export const metadata = {
   title: "Privacy Policy",
@@ -12,7 +13,7 @@ export default function PrivacyPage() {
       <h1 className="text-3xl font-bold tracking-tight text-foreground">
         Privacy Policy
       </h1>
-      <p className="mt-2 text-sm text-muted-foreground">Last updated: 30 November 2026</p>
+      <p className="mt-2 text-sm text-muted-foreground">Last updated: {legalDate(PRIVACY_VERSION)}</p>
 
       <div className="mt-8 space-y-8 text-foreground/80">
         <section className="space-y-3">
@@ -65,8 +66,10 @@ export default function PrivacyPage() {
           <ul className="list-disc space-y-1 pl-6">
             <li>Vital signs recorded at check-in</li>
             <li>Consultation notes written by your doctor</li>
-            <li>Transcripts of voice or video consultations</li>
-            <li>Recordings of video or voice consultations, where your practice uses them and you have consented</li>
+            <li>
+              Recordings or transcripts of earlier consultations, if yours had
+              one. New consultations are not recorded.
+            </li>
             <li>Prescriptions and other clinical records your doctor issues</li>
           </ul>
           <p>
@@ -90,17 +93,15 @@ export default function PrivacyPage() {
             reply for you.
           </p>
           <p>
-            When you connect your WhatsApp Business account through Meta, Meta
-            gives us your WhatsApp account ID, phone number ID, display name,
-            business ID, and an access token. We use these only to send your
-            patients&apos; visit messages from your number, manage your message
-            templates, and receive delivery updates and patient replies.
+            WhatsApp visit messages go out from one Axolem number, with your
+            clinic&apos;s name in each message. You do not connect your own
+            WhatsApp account.
           </p>
           <p>
             We do not sell this data, use it for advertising, or share it beyond
-            the providers in section 5. You can disconnect in Axolem or in Meta
-            Business Settings. When you disconnect, we stop sending from your
-            number and delete the access token.
+            the providers in section 5. You can disconnect your Instagram or
+            Facebook page in Axolem or in your Meta settings. When you disconnect
+            it in Axolem, we delete the access token.
           </p>
         </section>
 
@@ -137,16 +138,12 @@ export default function PrivacyPage() {
             </li>
             <li>
               <strong className="text-foreground">Calls and text messages</strong>{" "}
-              — Twilio, which carries video and voice consultations, sends SMS, and
-              stores any recording
-            </li>
-            <li>
-              <strong className="text-foreground">Transcription</strong> — Deepgram
-              and Groq, which convert consultation audio to text
+              — Twilio, which carries video and voice consultations and sends SMS.
+              It may still hold recordings of earlier consultations.
             </li>
             <li>
               <strong className="text-foreground">AI assistant</strong> — OpenAI,
-              which drafts summaries (see section 6)
+              which helps write visit notes and answer chat messages (see section 6)
             </li>
             <li>
               <strong className="text-foreground">Messaging</strong> — Meta, where
@@ -168,6 +165,11 @@ export default function PrivacyPage() {
             </li>
           </ul>
           <p>
+            If you or your doctor dictates by voice, the browser&apos;s own speech
+            service (for example Google&apos;s in Chrome) turns the voice into
+            text.
+          </p>
+          <p>
             We may also disclose information where the law requires it. Beyond that,
             we do not share your records with anyone else.
           </p>
@@ -180,8 +182,13 @@ export default function PrivacyPage() {
           <p>
             Where an assistant drafts a summary, or clinical AI writes what the
             doctor said into a visit note, the request goes to a third-party
-            model. Before it leaves our systems, names, phone numbers, and
-            emails the mask recognises are hidden.
+            model. An assistant that answers a chat message works the same way.
+          </p>
+          <p>
+            In visit notes, the names, phone numbers, and emails our filter
+            recognises are hidden before anything is sent. In Instagram and
+            Facebook chats, phone numbers and emails are hidden, but a name you
+            type may not be.
           </p>
           <p>
             We do not use your data to train our own models, and we do not sell
@@ -195,11 +202,11 @@ export default function PrivacyPage() {
             7. Where your data is stored
           </h2>
           <p>
-            Your data is encrypted in transit and at rest. Some of the service
-            providers listed in section 5 process or store data outside India in
-            order to deliver their part of the service — video consultations are one
-            example. If you want to know where a specific category of your data is
-            held, ask us at{" "}
+            Your data is encrypted in transit and at rest. Your records are
+            stored in South Korea, and our website and app servers are in the
+            United States. Other providers listed in section 5 may also handle
+            data outside India. If you want to know where a specific category of
+            your data is held, ask us at{" "}
             <a
               href="mailto:founder@axolem.com"
               className="font-medium text-primary underline-offset-4 hover:underline"

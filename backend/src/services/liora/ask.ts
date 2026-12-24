@@ -13,12 +13,13 @@ import {
   getOpenAIClient,
   getOpenAIClinicalAiConfig,
   getOpenAILioraConfig,
+  getOpenAILioraHelpConfig,
   lioraChatRequest,
   lioraChatStreamRequest,
 } from '../../config/openai';
 import { getDoctorTimezone } from '../doctor-settings-service';
 import { logAuditEvent } from '../../utils/audit-logger';
-import { ForbiddenError, ServiceUnavailableError, TooManyRequestsError, ValidationError } from '../../utils/errors';
+import { ForbiddenError, ServiceUnavailableError, ValidationError } from '../../utils/errors';
 import { HALO_SENSE_AGREEMENT_VERSION } from './agreement';
 import { maskAuditFields } from './mask-fields';
 import { readDoctorPatientNames, type PatientNameBook } from './patient-names';
@@ -33,6 +34,8 @@ import {
 import type { LioraMessage, LioraReply, LioraSkill, LioraProvider } from './rules';
 import { lioraAskProviders, lioraProviders, lioraSkills } from './registry';
 import { createSupabaseLioraStore, type LioraStore } from './store';
+import { isPayingDoctor } from '../billing/plan-service';
+import { afterOneQuestion, questionsLeft, requireQuestionLeft, type AllowanceDeps, type QuestionsLeft } from './allowance';
 import { screenProposedNote } from './notes';
 import { resolveServerPage, isChartRecordPage } from './pages';
 import { clinicalAgentEntry, readChartConsent } from '../chart-ai/clinical-ai-service';
@@ -79,13 +82,15 @@ export interface HaloSenseStatus {
   agreementVersion: string;
   asksLeft: number;
   asksLimit: number;
+  /** A free doctor's questions left in total. Null for a paying doctor. */
+  freeLeft: number | null;
+  freeLimit: number;
   resetsAt: string | null;
   earlierLimit: number;
 }
 
-export interface HaloSenseAskResult {
+export interface HaloSenseAskResult extends QuestionsLeft {
   reply: LioraReply;
-  asksLeft: number;
   resetsAt: string;
   sentAs?: string;
 }
@@ -104,12 +109,11 @@ export interface HaloSenseStreamHooks {
   onStart: (sentAs?: string) => void;
   onText: (piece: string) => void;
   onReply: (reply: LioraReply, replaced: boolean) => void;
-  onEnd: (asksLeft: number, resetsAt: string) => void;
-  onError: (error: { message: string; status: number; asksLeft?: number; resetsAt?: string }) => void;
+  onEnd: (left: QuestionsLeft, resetsAt: string) => void;
+  onError: (error: { message: string; status: number; resetsAt?: string } & Partial<QuestionsLeft>) => void;
 }
 
-export interface HaloSenseDeps {
-  store: LioraStore;
+export interface HaloSenseDeps extends AllowanceDeps {
   now: () => Date;
   zone: (doctorId: string) => Promise<string>;
   skills: readonly LioraSkill[];
@@ -132,9 +136,6 @@ export interface HaloSenseDeps {
   ) => Promise<HaloSenseStreamModelResult>;
   audit: (metadata: Record<string, unknown>, status: 'success' | 'failure', doctorId: string, correlationId: string) => Promise<void>;
   enabled: boolean;
-  dailyLimit: number;
-  /** Visit asks. Separate from Today's dailyLimit. */
-  visitDailyLimit: number;
   earlierLimit: number;
   modelName: string;
   patientNames: (doctorId: string, correlationId: string) => Promise<PatientNameBook>;
@@ -162,7 +163,8 @@ function defaultDeps(): HaloSenseDeps {
     audit: writeAudit,
     enabled: env.LIORA_ENABLED,
     dailyLimit: env.LIORA_DAILY_ASKS,
-    visitDailyLimit: env.CLINICAL_AI_DAILY_ASKS,
+    freeTotal: env.LIORA_FREE_QUESTIONS,
+    isPaying: isPayingDoctor,
     earlierLimit: env.LIORA_EARLIER_MESSAGES,
     modelName: getOpenAILioraConfig().model,
     patientNames: readDoctorPatientNames,
@@ -272,16 +274,21 @@ async function agreed(store: LioraStore, doctorId: string): Promise<boolean> {
   return Boolean(row && row.agreedVersion === HALO_SENSE_AGREEMENT_VERSION && !row.withdrawnAt);
 }
 
-export async function haloSenseStatus(doctorId: string, deps?: Partial<HaloSenseDeps>): Promise<HaloSenseStatus> {
+export async function haloSenseStatus(
+  doctorId: string,
+  deps?: Partial<HaloSenseDeps>,
+  correlationId = 'unknown'
+): Promise<HaloSenseStatus> {
   const full = { ...defaultDeps(), ...deps };
-  const limit = full.dailyLimit;
   if (!full.enabled) {
     return {
       enabled: false,
       agreed: false,
       agreementVersion: HALO_SENSE_AGREEMENT_VERSION,
       asksLeft: 0,
-      asksLimit: limit,
+      asksLimit: full.dailyLimit,
+      freeLeft: null,
+      freeLimit: full.freeTotal,
       resetsAt: null,
       earlierLimit: full.earlierLimit,
     };
@@ -289,16 +296,18 @@ export async function haloSenseStatus(doctorId: string, deps?: Partial<HaloSense
   const zone = await full.zone(doctorId);
   const now = full.now();
   const day = practiceDay(now, zone);
-  const [hasAgreed, asks] = await Promise.all([
+  const [hasAgreed, left] = await Promise.all([
     agreed(full.store, doctorId),
-    full.store.getAsks(doctorId, day),
+    questionsLeft(full, doctorId, day, correlationId),
   ]);
   return {
     enabled: true,
     agreed: hasAgreed,
     agreementVersion: HALO_SENSE_AGREEMENT_VERSION,
-    asksLeft: Math.max(0, limit - asks),
-    asksLimit: limit,
+    asksLeft: left.asksLeft,
+    asksLimit: full.dailyLimit,
+    freeLeft: left.freeLeft ?? null,
+    freeLimit: full.freeTotal,
     resetsAt: resetsAt(now, zone),
     earlierLimit: full.earlierLimit,
   };
@@ -373,17 +382,8 @@ export async function askHaloSense(
   const now = full.now();
   const day = practiceDay(now, zone);
   const reset = resetsAt(now, zone);
-  const limit = chartPage ? full.visitDailyLimit : full.dailyLimit;
-  const used = chartPage
-    ? await full.store.getVisitAsks(input.doctorId, day)
-    : await full.store.getAsks(input.doctorId, day);
-  if (used >= limit) {
-    throw new TooManyRequestsError(
-      chartPage
-        ? `AxoAid has reached today's visit limit. It resets at ${reset}.`
-        : `AxoAid is done for today. Asks reset at ${reset}.`
-    );
-  }
+  const left = await questionsLeft(full, input.doctorId, day, input.correlationId);
+  requireQuestionLeft(left, full);
   const countThisAsk = (tokensSent: number, tokensReceived: number): Promise<void> =>
     chartPage
       ? full.store.countVisitAsk(input.doctorId, day, tokensSent, tokensReceived)
@@ -469,12 +469,12 @@ export async function askHaloSense(
     );
     const result = {
       reply: prepared.local,
-      asksLeft: Math.max(0, limit - used),
+      ...left,
       resetsAt: reset,
     };
     hooks?.onStart();
     hooks?.onReply(result.reply, false);
-    hooks?.onEnd(result.asksLeft, result.resetsAt);
+    hooks?.onEnd(left, reset);
     return result;
   }
 
@@ -512,12 +512,12 @@ export async function askHaloSense(
     await auditChartQuestion(routeChartQuestion(input.question), null);
     const result = {
       reply: masked.local,
-      asksLeft: Math.max(0, limit - used),
+      ...left,
       resetsAt: reset,
     };
     hooks?.onStart();
     hooks?.onReply(result.reply, false);
-    hooks?.onEnd(result.asksLeft, result.resetsAt);
+    hooks?.onEnd(left, reset);
     return result;
   }
 
@@ -528,7 +528,8 @@ export async function askHaloSense(
 
   const maskMeta = maskAuditFields(masked.maskCounts, masked.namesAvailable);
   const visit = masked.skill.chart ? getOpenAIClinicalAiConfig() : null;
-  const spokenModel = visit?.model ?? full.modelName;
+  const own = visit ?? (masked.skill.light ? getOpenAILioraHelpConfig() : null);
+  const spokenModel = own?.model ?? full.modelName;
   const cap = visit?.maxTokens ?? masked.maxTokens ?? getOpenAILioraConfig().maxTokens;
   const modelCall: LioraModelCall = {
     messages: [
@@ -537,12 +538,12 @@ export async function askHaloSense(
     ],
     temperature: masked.temperature,
     maxTokens: cap,
-    ...(visit ? { model: visit.model, reasoningEffort: visit.reasoningEffort } : {}),
+    ...(own ? { model: own.model, reasoningEffort: own.reasoningEffort } : {}),
     ...(masked.skill.responseFormat ? { responseFormat: masked.skill.responseFormat } : {}),
   };
   let model: { text: string; tokensSent: number; tokensReceived: number };
   let streamed: HaloSenseStreamModelResult | null = null;
-  const countedLeft = (): number => Math.max(0, limit - (used + 1));
+  const leftAfter = afterOneQuestion(left);
   const failModel = async (
     tokensSent: number,
     tokensReceived: number,
@@ -588,22 +589,22 @@ export async function askHaloSense(
   } catch (error) {
     if (hooks?.signal.aborted || isAbortError(error)) {
       await failModel(0, 0, 'stopped');
-      hooks?.onEnd(countedLeft(), reset);
-      return { reply: { kind: 'text', text: '' }, asksLeft: countedLeft(), resetsAt: reset };
+      hooks?.onEnd(leftAfter, reset);
+      return { reply: { kind: 'text', text: '' }, ...leftAfter, resetsAt: reset };
     }
     logger.warn({ correlationId: input.correlationId }, 'AxoAid model call failed');
     await failModel(0, 0, 'failure');
     if (hooks) {
-      hooks.onError({ message: HALO_SENSE_MODEL_FAILED, status: 503, asksLeft: countedLeft(), resetsAt: reset });
-      return { reply: { kind: 'text', text: '' }, asksLeft: countedLeft(), resetsAt: reset };
+      hooks.onError({ message: HALO_SENSE_MODEL_FAILED, status: 503, ...leftAfter, resetsAt: reset });
+      return { reply: { kind: 'text', text: '' }, ...leftAfter, resetsAt: reset };
     }
     throw new ServiceUnavailableError(HALO_SENSE_MODEL_FAILED);
   }
 
   if (streamed?.stopped) {
     await failModel(streamed.tokensSent, streamed.tokensReceived, 'stopped');
-    hooks?.onEnd(countedLeft(), reset);
-    return { reply: { kind: 'text', text: '' }, asksLeft: countedLeft(), resetsAt: reset };
+    hooks?.onEnd(leftAfter, reset);
+    return { reply: { kind: 'text', text: '' }, ...leftAfter, resetsAt: reset };
   }
 
   const raw = streamed ? splitCoachStream(streamed.text) : parseModelReply(model.text);
@@ -649,13 +650,12 @@ export async function askHaloSense(
     input.doctorId,
     input.correlationId
   );
-  const asksLeft = countedLeft();
   const replaced = streamed !== null && streamed.shown.trim() !== reply.text.trim();
   hooks?.onReply(reply, replaced);
-  hooks?.onEnd(asksLeft, reset);
+  hooks?.onEnd(leftAfter, reset);
   return {
     reply,
-    asksLeft,
+    ...leftAfter,
     resetsAt: reset,
     ...(masked.sentAs ? { sentAs: masked.sentAs } : {}),
   };

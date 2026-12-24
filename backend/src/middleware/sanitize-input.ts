@@ -6,10 +6,15 @@ import DOMPurify from 'isomorphic-dompurify';
 
 /**
  * Paths whose text is kept exactly as typed. Elsewhere "Na<k then stop" is cut to
- * "Na" and "BP < 90" becomes "BP &lt; 90". My notes checks every part of the body
- * itself (own-note-controller), and the screen shows it as text, never as HTML.
+ * "Na" and "BP < 90" becomes "BP &lt; 90". My notes and Help requests check every
+ * part of the body themselves (own-note-controller, support-controller), and the
+ * screens show it as text, never as HTML.
  */
-const KEPT_AS_TYPED = '/api/v1/doctors/me/own-notes/';
+const KEPT_AS_TYPED = [
+  '/api/v1/doctors/me/own-notes/',
+  '/api/v1/support/',
+  '/api/v1/admin/support/',
+];
 
 /**
  * Input sanitization middleware
@@ -25,7 +30,7 @@ const KEPT_AS_TYPED = '/api/v1/doctors/me/own-notes/';
  * @param next - Express next function
  */
 export function sanitizeInput(req: Request, _res: Response, next: NextFunction): void {
-  if (req.path.startsWith(KEPT_AS_TYPED)) return next();
+  if (KEPT_AS_TYPED.some((path) => req.path.startsWith(path))) return next();
 
   // Sanitize request body (can be reassigned)
   if (req.body && typeof req.body === 'object') {

@@ -8,6 +8,7 @@ import {
 import type { CockpitV3Layout } from "@/lib/patient-profile/v3/useCockpitV3Layout";
 import { cn } from "@/lib/utils";
 import { ChartSenseOpenButton } from "@/components/clinical-ai/ChartSenseOpenButton";
+import { HelpButton } from "@/components/help/HelpButton";
 import { MyNotesButton } from "@/components/my-notes/MyNotesButton";
 import CockpitEmptyState from "./CockpitEmptyState";
 
@@ -87,6 +88,7 @@ export default function CockpitMobileFallback({
       <div className="mx-2 mt-2 flex shrink-0 gap-2 empty:hidden">
         <ChartSenseOpenButton className="h-11 flex-1 justify-center border border-border bg-background text-sm text-ai" />
         <MyNotesButton className="inline-flex h-11 flex-1 items-center justify-center gap-1 rounded border border-border bg-background px-2 text-sm font-medium text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+        <HelpButton className="inline-flex h-11 flex-1 items-center justify-center gap-1 rounded border border-border bg-background px-2 text-sm font-medium text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
       </div>
       {safetyDock ? (
         <div

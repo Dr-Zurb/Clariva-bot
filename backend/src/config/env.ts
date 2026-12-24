@@ -344,6 +344,23 @@ const envSchema = z.object({
   ),
   // Doctor email for notifications when not in auth (MVP fallback)
   DEFAULT_DOCTOR_EMAIL: z.string().email().optional(),
+  /** Where help requests from clinics are emailed. Unset: DEFAULT_DOCTOR_EMAIL. */
+  SUPPORT_EMAIL: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().trim().email().optional()
+  ),
+  /**
+   * The number a clinic may call when it is stuck. Shown only to a signed-in
+   * clinic, and only once they say it is urgent. Unset: no number is shown.
+   */
+  SUPPORT_URGENT_PHONE: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z
+      .string()
+      .trim()
+      .regex(/^\+?[\d ]{8,16}$/)
+      .optional()
+  ),
 
   /**
    * Web Push (task-text-D6a): VAPID keypair for browser push when PWA is
@@ -1040,8 +1057,11 @@ const envSchema = z.object({
     .default('false')
     .transform((v) => v === 'true' || v === '1'),
 
-  /** AxoAid model. Not the reply-tier OPENAI_MODEL. Default stays until an environment sets it. */
+  /** AxoAid model on Social. Not the reply-tier OPENAI_MODEL. Default stays until an environment sets it. */
   OPENAI_LIORA_MODEL: z.string().default('gpt-4o-mini'),
+
+  /** AxoAid model for questions about using the app. Tested 23 Dec 2026 on made-up questions. */
+  OPENAI_LIORA_HELP_MODEL: z.string().trim().min(1).default('gpt-6-luna'),
 
   /**
    * Reasoning effort for a GPT-5 or GPT-6 AxoAid model.
@@ -1060,43 +1080,45 @@ const envSchema = z.object({
       return Math.max(1, Number.isNaN(n) ? 400 : n);
     }),
 
-  /** Asks per practice day for Today's AxoAid. Provisional. */
+  /** AxoAid questions per practice day. One count for every page, visits included. */
   LIORA_DAILY_ASKS: z
     .string()
-    .default('50')
+    .default('100')
     .transform((v) => {
       const n = parseInt(v, 10);
-      return Math.max(1, Number.isNaN(n) ? 50 : n);
+      return Math.max(1, Number.isNaN(n) ? 100 : n);
+    }),
+
+  /** AxoAid questions in total for a doctor on the free start. They do not refill. */
+  LIORA_FREE_QUESTIONS: z
+    .string()
+    .default('300')
+    .transform((v) => {
+      const n = parseInt(v, 10);
+      return Math.max(0, Number.isNaN(n) ? 300 : n);
     }),
 
   /**
-   * Visit agent model. Unset uses OPENAI_LIORA_MODEL.
+   * Visit agent model. Tested 24 Dec 2026 (cai-69).
    * Changing this, the effort, or the token cap reruns cai-69 before merge.
    */
-  CLINICAL_AI_MODEL: z.string().optional(),
+  CLINICAL_AI_MODEL: z.string().trim().min(1).default('gpt-6.1-terra'),
 
   /** Visit agent reasoning effort. Unset uses OPENAI_LIORA_REASONING_EFFORT. */
   CLINICAL_AI_REASONING_EFFORT: z
     .enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh'])
     .optional(),
 
-  /** Visit agent completion cap. Unset uses OPENAI_LIORA_MAX_TOKENS. */
+  /**
+   * Visit agent completion cap. A whole visit said in one go needs about 600.
+   * At the shared 400 it was cut off, and none of it was written.
+   */
   CLINICAL_AI_MAX_TOKENS: z
     .string()
-    .optional()
-    .transform((v) => {
-      if (!v) return undefined;
-      const n = parseInt(v, 10);
-      return Math.max(1, Number.isNaN(n) ? 400 : n);
-    }),
-
-  /** Visit asks per practice day. Provisional. Separate from Today's 50. */
-  CLINICAL_AI_DAILY_ASKS: z
-    .string()
-    .default('400')
+    .default('1200')
     .transform((v) => {
       const n = parseInt(v, 10);
-      return Math.max(1, Number.isNaN(n) ? 400 : n);
+      return Math.max(1, Number.isNaN(n) ? 1200 : n);
     }),
 
   /** Earlier messages sent with one ask. */

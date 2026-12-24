@@ -2,7 +2,7 @@
  * On-the-go idea capture. Logged-out visits bounce through login and return here.
  */
 
-import { IdeaCapture } from "@/components/dashboard/social/IdeaCapture";
+import { IdeaGate } from "@/components/dashboard/social/IdeaGate";
 import { requireDashboardAuth } from "@/lib/auth/server-user";
 
 export const metadata = { title: "New idea" };
@@ -16,7 +16,7 @@ export default async function SocialIdeaPage({
   const params = await Promise.resolve(searchParams);
 
   return (
-    <IdeaCapture
+    <IdeaGate
       token={token}
       title={params.title ?? ""}
       note={params.note ?? ""}

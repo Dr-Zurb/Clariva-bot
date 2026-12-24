@@ -92,7 +92,7 @@
 - Users may request structured export of their data
 - Export format: JSON or CSV
 - Export includes: appointments, profile data, consent records
-- No doctor data export exists yet. When one is built, it must include AxoAid notes, the AxoAid profile, and My notes.
+- No doctor data export exists yet. When one is built, it must include AxoAid notes, the AxoAid profile, My notes, and Help requests.
 - Export excludes: internal logs, security metadata, audit logs (unless required by law)
 
 **Export Process:**
@@ -153,6 +153,21 @@ Added 21 Dec 2026. A doctor's private notes to themselves, such as a topic to st
 - **Retention.** Until the doctor deletes the line or the page, or the account is deleted. A picture's file goes one to two days after it is on no page, so that Undo works. Nothing written is kept in the browser's storage.
 - **Patient erasure.** Notes and pictures are not searched for a patient, and do not point at a visit. The doctor checks them by hand.
 - **Audit.** Opening the notes, a page or a picture, and every save and delete, with ids and field names only. Never the text.
+
+### Help requests
+
+Added 23 Dec 2026. What a doctor or the front desk sends to the Axolem team from the Help button, and the answers.
+
+- **Class.** Free writing and a photo that can name or show a patient although the form asks to leave that out, so both are handled as PHI.
+- **Who sees it.** The person who sent it, and an Axolem admin with their own sign-in. Not the rest of the clinic, not another clinic, and not the shared ops secret.
+- **What is added.** The screen's name from our own list, the browser and system, the window size, the app version, and the time. Never a web address, a patient id, or a screenshot. A photo is only what the person adds. It is made smaller first, which leaves out where and when it was taken. A photo is refused when the report is about seeing another clinic's patients.
+- **Emails.** To the team: the practice name, the kind, how urgent, and a link. Never what the clinic wrote. To the clinic: the team's answer, so the answer box asks to leave out patient details.
+- **Bugs.** The team names a bug in its own words. The text copied to get it fixed holds that and the technical details, never the clinic's words or name.
+- **Crashes.** The app reports a screen that stopped working: the screen's name, the kind of error, the place in our code, and the version. The error's message is not sent, because it can hold patient details. The server refuses anything that is not in that shape. Patients' pages report nothing.
+- **External AI.** None.
+- **Retention.** 12 months after it is done, then the words, the answers, and the photo are deleted. All of a doctor's requests go within the hour after the login is deleted. Bugs stay.
+- **Patient erasure.** Requests are not searched for a patient. The team checks them by hand.
+- **Audit.** Every opening, answer, and change, with ids and field names only.
 
 ### Handout QR page
 
@@ -375,6 +390,7 @@ Added 6 Dec 2026 (browser-recording `bvr-19`). **Built, and off until launch.** 
 - **MUST** redact PHI from AI prompts before sending to external AI services
 - **MUST** use **`redactPhiForAI`** in `backend/src/services/ai-service.ts` (and related call sites such as `buildFeeCatalogMatchText` in `dm-turn-context.ts`) before external AI calls — replaces the legacy “`redactPHI()` when implemented” placeholder
 - **MUST** run `maskChartModelInput` (`backend/src/services/chart-ai/mask-input.ts`) on chart parser text — complaints, medicines, diagnoses, and investigations — before `redactPhiForAI`. The name book is the asking doctor's. The audit row stores mask counts only.
+- **MUST** run `maskHaloSenseFields` (`backend/src/services/liora/mask-fields.ts`) on every AxoAid question. On the visit page it first sets clinical words aside (`shieldVisitTokens` in `backend/src/services/chart-ai/clinical-keep.ts`: body parts, complaints, and the loaded medicine and test names), so "pain in left leg" is sent whole. Names, phones, emails, and places are still hidden. A brand that is also a first name is hidden when it reads as a person or is in the doctor's name book. A new word goes in that keep list only if it is not a name or a place.
 - **MUST** call `assertChartParserAllowed` before those parser model calls when a patient id is present. Consent mode is `agreement`: missing patient consent does not stop the parser. A withdrawal does. The clinical switch defaults off and gates the agent, not these parsers.
 - **MUST NOT** persist raw AI prompts/responses if they may contain PHI
 

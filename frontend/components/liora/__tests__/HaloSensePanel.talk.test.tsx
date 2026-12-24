@@ -163,12 +163,25 @@ describe("AxoAid talks", () => {
     expect(writeText).toHaveBeenCalledWith("Clinic hours");
   });
 
-  it("turns the box off when no asks are left", async () => {
+  it("says when a free doctor has used the total, and who to write to", async () => {
+    api.getHaloSenseStatus.mockResolvedValue(status({ agreed: true, asksLeft: 0, asksLimit: 100, freeLeft: 0, freeLimit: 300 }));
+    renderPanel();
+    expect(
+      await screen.findByText(
+        "You have used your 300 free AxoAid questions. The rest of the app works as before. To keep using AxoAid, write to founder@axolem.com.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/midnight/)).not.toBeInTheDocument();
+  });
+
+  it("turns the box off when no questions are left", async () => {
     api.getHaloSenseStatus.mockResolvedValue(status({ agreed: true, asksLeft: 0 }));
     renderPanel();
     const box = await screen.findByRole("textbox", { name: `Message ${HALO_SENSE_NAME}` });
     expect(box).toBeDisabled();
-    expect(screen.getByText(/done for today/)).toBeInTheDocument();
+    expect(
+      screen.getByText("You have used today’s 50 AxoAid questions. They start again at midnight."),
+    ).toBeInTheDocument();
     expect(api.askHaloSense).not.toHaveBeenCalled();
   });
 
@@ -324,7 +337,7 @@ describe("AxoAid talks", () => {
     });
     renderPanel();
     fireEvent.click(await screen.findByRole("button", { name: "Send" }));
-    expect(await screen.findByText("4 asks left today.")).toBeInTheDocument();
+    expect(await screen.findByText("4 questions left today.")).toBeInTheDocument();
     expect(JSON.stringify(logs)).not.toContain("where is my fee");
     expect(window.localStorage.getItem(HALO_SENSE_OPEN_KEY) ?? "").not.toContain("fee");
     spy.mockRestore();

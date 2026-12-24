@@ -13,7 +13,7 @@ interface AuthShellProps {
  */
 export function AuthShell({ children, footer }: AuthShellProps) {
   return (
-    <div className="halo relative flex min-h-screen flex-col items-center justify-center px-4 py-10">
+    <div className="halo relative flex min-h-screen flex-col overflow-x-clip items-center justify-center px-4 py-10">
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-b from-[hsl(var(--halo-mist))] via-white to-white"

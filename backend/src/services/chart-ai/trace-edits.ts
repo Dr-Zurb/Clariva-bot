@@ -313,7 +313,8 @@ function scrubOperation(raw: unknown, source: string, catalogs: NameCatalogs): u
   if (row.value === undefined) return raw;
   const value = scrubValue(section, row.value, source, catalogs);
   if (value === undefined) return null;
-  return { ...row, value };
+  // The model sometimes leaves the label out. The value above still traced to the doctor's words.
+  return { ...row, value, source: row.source ?? 'doctor' };
 }
 
 export function traceChartOperations(

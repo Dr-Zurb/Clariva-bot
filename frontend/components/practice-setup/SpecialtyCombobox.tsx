@@ -1,10 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Input } from "@/components/ui/input";
 import { MEDICAL_SPECIALTIES } from "@/lib/medical-specialties";
+import { cn } from "@/lib/utils";
 
 const OTHER_LABEL = "Other / not listed";
 const CLEAR_LABEL = "— Clear specialty —";
+
 
 function isInList(s: string): boolean {
   const t = s.trim();
@@ -21,11 +24,14 @@ export function SpecialtyCombobox({
   value,
   onChange,
   disabled,
+  stacked = false,
 }: {
   id: string;
   value: string;
   onChange: (next: string) => void;
   disabled?: boolean;
+  /** For a narrow form: the "Other" box goes below, never beside. */
+  stacked?: boolean;
 }) {
   const listId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -108,17 +114,29 @@ export function SpecialtyCombobox({
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
       const el = containerRef.current;
-      if (el && !el.contains(e.target as Node)) close();
+      if (!el || el.contains(e.target as Node)) return;
+      // A specialty typed in full counts as picked.
+      const typed = query.trim().toLowerCase();
+      const match = MEDICAL_SPECIALTIES.find((s) => s.toLowerCase() === typed);
+      if (match) chooseRow({ kind: "item", label: match });
+      else close();
     };
     document.addEventListener("mousedown", onDoc);
     return () => document.removeEventListener("mousedown", onDoc);
-  }, [open, close]);
+  }, [open, close, query, chooseRow]);
 
   const onMainKeyDown = (e: React.KeyboardEvent) => {
     if (disabled) return;
     if (e.key === "Escape") {
       e.preventDefault();
       close();
+      return;
+    }
+    if (open && e.key === "Tab") {
+      // Leaving the field: keep the match that was typed, and close the list.
+      const row = rows[highlighted];
+      if (query.trim() !== "" && row?.kind === "item") chooseRow(row);
+      else close();
       return;
     }
     if (!open && (e.key === "ArrowDown" || e.key === "Enter")) {
@@ -142,9 +160,12 @@ export function SpecialtyCombobox({
   const customInputId = `${id}-custom`;
 
   return (
-    <div ref={containerRef} className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-3">
+    <div
+      ref={containerRef}
+      className={cn("flex flex-col gap-2", !stacked && "sm:flex-row sm:items-start sm:gap-3")}
+    >
       <div className="relative min-w-0 flex-1">
-        <input
+        <Input
           id={id}
           type="text"
           role="combobox"
@@ -164,7 +185,7 @@ export function SpecialtyCombobox({
             if (!disabled && !open) openMenu();
           }}
           onKeyDown={onMainKeyDown}
-          className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:bg-gray-100 read-only:text-gray-900"
+          className={stacked ? undefined : "mt-1"}
         />
         {open && rows.length > 0 && (
           <ul
@@ -222,11 +243,11 @@ export function SpecialtyCombobox({
         )}
       </div>
       {explicitOther && (
-        <div className="min-w-0 w-full shrink-0 sm:mt-1 sm:w-[min(24rem,48%)]">
-          <label htmlFor={customInputId} className="mb-1 block text-xs font-medium text-gray-700 sm:sr-only">
+        <div className={cn("min-w-0 w-full shrink-0", !stacked && "sm:mt-1 sm:w-[min(24rem,48%)]")}>
+          <label htmlFor={customInputId} className={cn("mb-1 block text-xs font-medium text-gray-700", !stacked && "sm:sr-only")}>
             Custom specialty
           </label>
-          <input
+          <Input
             id={customInputId}
             type="text"
             value={value}
@@ -234,12 +255,13 @@ export function SpecialtyCombobox({
             maxLength={200}
             disabled={disabled}
             placeholder="Type your specialty"
-            aria-describedby={`${customInputId}-hint`}
-            className="block w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:bg-gray-100"
+            aria-describedby={stacked ? undefined : `${customInputId}-hint`}
           />
-          <p id={`${customInputId}-hint`} className="mt-1 text-xs text-gray-500">
-            Only this field accepts free text when &ldquo;{OTHER_LABEL}&rdquo; is selected.
-          </p>
+          {stacked ? null : (
+            <p id={`${customInputId}-hint`} className="mt-1 text-xs text-gray-500">
+              Only this field accepts free text when &ldquo;{OTHER_LABEL}&rdquo; is selected.
+            </p>
+          )}
         </div>
       )}
     </div>

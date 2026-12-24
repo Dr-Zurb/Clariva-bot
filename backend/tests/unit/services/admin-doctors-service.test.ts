@@ -26,6 +26,7 @@ function makeAdmin(opts: {
   users?: Array<Record<string, unknown>>;
   settings?: Array<Record<string, unknown>>;
   verifications?: Array<Record<string, unknown>>;
+  subscriptions?: Array<Record<string, unknown>>;
   settingsError?: unknown;
   verificationError?: unknown;
   listUsersError?: unknown;
@@ -42,7 +43,9 @@ function makeAdmin(opts: {
     const rows =
       table === 'doctor_settings'
         ? (opts.settings ?? [])
-        : (opts.verifications ?? []);
+        : table === 'doctor_subscriptions'
+          ? (opts.subscriptions ?? [])
+          : (opts.verifications ?? []);
     const err =
       table === 'doctor_settings'
         ? opts.settingsError ?? null
@@ -251,5 +254,32 @@ describe('listAdminDoctors', () => {
     await expect(listAdminDoctors(correlationId)).rejects.toBeInstanceOf(
       InternalError,
     );
+  });
+
+  it('carries the plan, and marks a front desk login as staff', async () => {
+    const doctor = '66666666-6666-4666-8666-666666666666';
+    const desk = '77777777-7777-4777-8777-777777777777';
+    makeAdmin({
+      users: [
+        { id: doctor, email: 'doc@example.com', user_metadata: {}, app_metadata: {} },
+        { id: desk, email: 'desk@example.com', user_metadata: {}, app_metadata: { role: 'receptionist' } },
+      ],
+      subscriptions: [
+        {
+          doctor_id: doctor,
+          status: 'active',
+          plan_kind: 'clinic',
+          base_minor: 199900,
+          included_consults: 20,
+          per_consult_minor: 0,
+          cap_minor: 199900,
+        },
+      ],
+    });
+
+    const items = await listAdminDoctors(correlationId);
+    const byId = new Map(items.map((item) => [item.doctorId, item]));
+    expect(byId.get(doctor)).toMatchObject({ isStaff: false, plan: { plan: 'clinic', socialOpen: false } });
+    expect(byId.get(desk)).toMatchObject({ isStaff: true, plan: null });
   });
 });

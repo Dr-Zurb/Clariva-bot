@@ -329,7 +329,7 @@ export async function listAdviceHandoutsForPublicShare(
     .from('prescription_attachments')
     .select('id, file_path, file_type')
     .eq('prescription_id', prescriptionId)
-    .order('created_at', { ascending: true });
+    .order('uploaded_at', { ascending: true });
 
   if (error) {
     handleSupabaseError(error, correlationId);
@@ -351,7 +351,7 @@ export async function listAdviceHandoutsForPublicShare(
     }
     out.push({
       id: row.id,
-      file_type: row.file_type,
+      file_type: row.file_type ?? 'application/octet-stream',
       label: adviceHandoutLabelFromPath(row.file_path),
       download_url: signed.signedUrl,
     });

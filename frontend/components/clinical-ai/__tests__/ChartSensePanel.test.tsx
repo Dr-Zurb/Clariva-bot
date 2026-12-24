@@ -54,6 +54,8 @@ function allow(on = true): () => void {
   });
 }
 
+const USED_UP = "You have used today's 100 AxoAid questions. They start again at midnight.";
+
 describe("visit chat", () => {
   beforeEach(() => {
     resetChartChanges();
@@ -183,11 +185,26 @@ describe("visit chat", () => {
     emit({ event: "end", asksLeft: 20, resetsAt: "2026-11-18T18:30:00.000Z" });
     finish("streamed");
     expect(await screen.findByTestId("chart-change-card")).toBeInTheDocument();
-    expect(screen.getByTestId("chart-asks-left")).toHaveTextContent("20 asks left today");
+    expect(screen.getByTestId("chart-asks-left")).toHaveTextContent("20 questions left today");
     stop();
   });
 
-  it("hides asks left at 21", async () => {
+  it("says how many free questions are left in total", async () => {
+    vi.mocked(streamChartSense).mockImplementation(async (_token, _body, _signal, onEvent) => {
+      onEvent({ event: "reply", reply: { kind: "text", text: "Hi." } });
+      onEvent({ event: "end", asksLeft: 30, freeLeft: 30, resetsAt: "2026-11-18T18:30:00.000Z" });
+      return "streamed";
+    });
+    const stop = allow();
+    render(<ChartSensePanel />);
+    const box = screen.getByRole("textbox", { name: "Message AxoAid" });
+    fireEvent.change(box, { target: { value: "hey" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(await screen.findByTestId("chart-asks-left")).toHaveTextContent("30 free questions left.");
+    stop();
+  });
+
+  it("hides the questions left at 21", async () => {
     vi.mocked(streamChartSense).mockImplementation(async (_token, _body, _signal, onEvent) => {
       onEvent({ event: "reply", reply: { kind: "text", text: "Hi." } });
       onEvent({ event: "end", asksLeft: 21, resetsAt: "2026-11-18T18:30:00.000Z" });
@@ -199,6 +216,33 @@ describe("visit chat", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByText("Hi.")).toBeInTheDocument();
     expect(screen.queryByTestId("chart-asks-left")).not.toBeInTheDocument();
+    stop();
+  });
+
+  it.each([
+    [
+      "as an event",
+      async (_t: unknown, _b: unknown, _s: unknown, onEvent: (event: HaloSenseStreamEvent) => void) => {
+        onEvent({ event: "error", message: USED_UP, status: 429 });
+        return "streamed" as const;
+      },
+    ],
+    [
+      "as a refused request",
+      async () => {
+        throw Object.assign(new Error(USED_UP), { status: 429 });
+      },
+    ],
+  ])("says why when the day's questions are used up, sent %s", async (_name, refuse) => {
+    vi.mocked(streamChartSense).mockImplementation(refuse as typeof streamChartSense);
+    const stop = allow();
+    render(<ChartSensePanel />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Message AxoAid" }), { target: { value: "fever 3 days" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByText(USED_UP)).toBeInTheDocument();
+    expect(screen.getByText("fever 3 days")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(askChartSense).not.toHaveBeenCalled();
     stop();
   });
 

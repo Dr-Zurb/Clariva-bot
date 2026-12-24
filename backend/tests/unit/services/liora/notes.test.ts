@@ -268,6 +268,7 @@ describe('halo sense notes', () => {
       skills: lioraSkills,
       providers: { ...lioraProviders(), profile: () => null, board: () => null, notes: () => null },
       patientNames: deps.names,
+      isPaying: async () => true,
       audit: async (metadata: Record<string, unknown>) => {
         askAudits.push(metadata);
       },

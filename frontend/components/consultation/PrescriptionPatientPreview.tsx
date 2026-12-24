@@ -13,7 +13,7 @@
 
 import * as React from "react";
 import { MoreHorizontal, X } from "lucide-react";
-import type { PatientRxViewModel } from "@/components/ehr/PatientRxView";
+import type { PatientRxViewModel } from "@/components/ehr/patient-rx-view-model";
 import {
   type LetterheadPagePreviewModel,
   type LetterheadPreviewMedicine,

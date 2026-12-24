@@ -8,20 +8,27 @@ import { CHART_RECORD_PAGE } from '../pages';
 import {
   adviceHit,
   checkReplyDocument,
+  claimsWrite,
+  CUT_OFF,
   factsOnlyText,
   freeTextTrip,
+  NOT_WRITTEN,
   noteVisitReplyCheck,
   operationFreeText,
+  VISIT_ONLY,
   visitReplyContext,
 } from '../../chart-ai/clinical-reply-check';
+import { restoreClinicalTokens, scrubClinicalNames, shieldVisitTokens } from '../../chart-ai/clinical-keep';
 import { inDoctorsWords } from '../../chart-ai/doctor-words';
 import type { ChartEditOperation } from '../../chart-ai/edit-operations';
-import { clinicalCue, finalQuestionType } from '../../chart-ai/question-router';
+import { clinicalCue, finalQuestionType, generalQuestionSubject } from '../../chart-ai/question-router';
 import { fillSaidItem, traceChartOperations } from '../../chart-ai/trace-edits';
-import { currentNameCatalogs } from '../../chart-ai/name-catalog';
+import { currentNameCatalogs, findLabel } from '../../chart-ai/name-catalog';
 import type { LioraReply, LioraSkill, LioraTurnInput } from '../rules';
 
 const REVIEW_LINE = 'Review the changes.';
+/** Turns where the doctor asked for something to be written. */
+const WRITING_TURNS = new Set(['document', 'edit']);
 const TURN_TYPES = new Set([
   'chat',
   'document',
@@ -91,10 +98,22 @@ function withDoctorsWords(operation: ChartEditOperation, question: string): Char
   return { ...operation, value: { ...value, name: inDoctorsWords(value.name, question) } };
 }
 
+/** "What is HbA1c?" or "explain metformin": the whole subject is one listed medicine or test. */
+function asksWhatItIs(question: string): boolean {
+  const subject = generalQuestionSubject(question)?.toLowerCase();
+  if (!subject) return false;
+  const { medicines, tests } = currentNameCatalogs();
+  return (
+    findLabel(tests, subject) !== null ||
+    medicines.some((row) => row.name.toLowerCase() === subject || row.terms.some((term) => term.toLowerCase() === subject))
+  );
+}
+
 export function checkChartReply(raw: unknown, input?: LioraTurnInput): LioraReply | null {
   if (!raw || typeof raw !== 'object') return null;
   const row = raw as { kind?: unknown; text?: unknown; operations?: unknown; undo?: unknown };
   const original = typeof row.text === 'string' ? row.text : '';
+  if (/^\{\s*"/.test(original.trim())) return { kind: 'text', text: CUT_OFF };
   const turnType = turnOf(raw);
   const context = visitReplyContext({
     question: input?.question ?? '',
@@ -128,13 +147,29 @@ export function checkChartReply(raw: unknown, input?: LioraTurnInput): LioraRepl
   ) {
     operations = operations.filter((operation) => operation.section === 'medicines');
   }
-  let text = reason || forceFacts
+  // One fixed line, so the model never explains a medicine or a test here. A read-back of the chart is left alone.
+  const visitOnly = operations.length === 0 && turnType !== 'read-back' && asksWhatItIs(question);
+  let text = visitOnly
+    ? VISIT_ONLY
+    : reason || forceFacts
     ? factsOnlyText(context.bundle)
     : (screened?.text ?? (operations.length > 0 ? REVIEW_LINE : ''));
   if (/^\s*which\b/i.test(question) && !forceFacts && operations.length === 0 && !text.includes('?')) {
     text = text.trim() ? `${text.trim()} Which one?` : 'Which one?';
   }
   const undo = row.undo === true || turnType === 'undo';
+  if (
+    !reason &&
+    !forceFacts &&
+    !undo &&
+    operations.length === 0 &&
+    !visitLocked(context.bundle) &&
+    turnType !== null &&
+    WRITING_TURNS.has(turnType) &&
+    claimsWrite(text)
+  ) {
+    text = NOT_WRITTEN;
+  }
   const meta = {
     ...(turnType ? { turnType } : {}),
     ...(undo ? { undo: true as const } : {}),
@@ -154,6 +189,14 @@ export const chartAgentSkill: LioraSkill = {
   key: 'chart-agent',
   name: 'Chart',
   chart: true,
+  clinicalShield: () => {
+    const catalogs = currentNameCatalogs();
+    return {
+      shield: (text, known) => shieldVisitTokens(text, catalogs, known),
+      restore: restoreClinicalTokens,
+      names: scrubClinicalNames,
+    };
+  },
   pageKinds: ['one-patient'],
   pageKeys: [CHART_RECORD_PAGE],
   dataClasses: ['one-patient'],
@@ -165,7 +208,7 @@ export const chartAgentSkill: LioraSkill = {
     'You can talk normally, write what the doctor dictates into the right fields, and change, remove, or undo when asked.',
     'Use this conversation for "make it 5 days" and "remove that". Apply the doctor\'s templates and last visit. Read back the draft when asked.',
     'You cannot suggest, choose, or rank a diagnosis, medicine, dose, test, or referral. You cannot interpret a result.',
-    'A general question about a medicine or a test gets one line: you only write this visit.',
+    'A general question about a medicine or a test gets one line and nothing after it: you only write this visit.',
     'Social writing belongs to Today\'s AxoAid. Say that in one line.',
     'On a clinical question, the decision is the doctor\'s. Mention facts already on the chart, and offer to write what they decide.',
     'A dose, frequency, or duration they did not say stays blank. Copy the strength, frequency, and day count they did say, including "x 3 days".',

@@ -9,6 +9,7 @@
  */
 
 export const SIGNUP_HREF = "/signup";
+
 export const LOGIN_HREF = "/login";
 
 /** Branded demo landing (Cal.com embed). */
@@ -36,6 +37,7 @@ export const haloPrimaryButton =
   "bg-[hsl(var(--halo-blue))] text-white shadow-sm hover:bg-[hsl(var(--halo-blue))]/90 focus-visible:ring-[hsl(var(--halo-blue))]";
 
 export const CLINICS_HREF = "/clinics";
+export const PRICING_HREF = "/pricing";
 
 export type MarketingNavLink = {
   href: string;
@@ -46,7 +48,7 @@ export type MarketingNavLink = {
 export const NAV_LINKS: readonly MarketingNavLink[] = [
   { href: "/#how-it-works", label: "How it works" },
   { href: CLINICS_HREF, label: "For clinics" },
-  { href: "/pricing", label: "Pricing" },
+  { href: PRICING_HREF, label: "Pricing" },
 ];
 
 /** In-page anchors on `/clinics` — never bounce a clinic visitor onto `/#…`. */
@@ -54,5 +56,5 @@ export const CLINIC_NAV_LINKS: readonly MarketingNavLink[] = [
   { href: "/clinics#how-it-works", label: "How it works" },
   { href: "/clinics#features", label: "Features" },
   { href: CLINICS_HREF, label: "For clinics" },
-  { href: "/pricing", label: "Pricing" },
+  { href: PRICING_HREF, label: "Pricing" },
 ];

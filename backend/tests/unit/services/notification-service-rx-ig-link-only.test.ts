@@ -28,6 +28,12 @@ jest.mock('../../../src/services/doctor-settings-service', () => ({
 jest.mock('../../../src/services/prescription-pdf-service', () => ({
   generatePrescriptionPdf: jest.fn(),
 }));
+jest.mock('../../../src/services/prescription-email-files', () => ({
+  loadPrescriptionEmailFiles: jest.fn().mockResolvedValue({
+    attachments: [{ filename: 'Knee care.pdf', content: Buffer.from('guide') }],
+    leftOut: 0,
+  } as never),
+}));
 jest.mock('../../../src/services/prescription-pdf-cache', () => ({
   invalidatePrescriptionPdfCache: jest.fn(),
 }));
@@ -82,6 +88,9 @@ function buildSendSupabaseMock() {
             appointment_id: appointmentId,
             doctor_id: doctorId,
             type: 'structured',
+            provisional_diagnosis: 'Essential hypertension',
+            investigations_orders: 'Lipid profile',
+            advice: 'Walk daily',
             attested_at: null,
           },
           error: null,
@@ -191,12 +200,20 @@ describe('sendPrescriptionToPatient · IG link-only (mca-01)', () => {
     expect(result.channels?.instagram).toBe(false);
     expect(result.channels?.email).toBe(true);
     expect(mockedEmail.sendEmail).toHaveBeenCalled();
-    const emailBody = jest.mocked(mockedEmail.sendEmail).mock.calls[0]?.[2];
-    expect(emailBody).toMatch(/Amlodipine/i);
-    expect(emailBody).toContain('https://app.test/r/');
+    const [, , text, , attachments, html] = jest.mocked(mockedEmail.sendEmail).mock.calls[0]!;
+    for (const body of [text, html]) {
+      expect(body).toContain('Test Clinic');
+      expect(body).not.toMatch(/https?:|\/r\//);
+      expect(body).not.toMatch(/Amlodipine|Essential hypertension|Lipid profile|Walk daily/i);
+    }
+    expect(attachments?.map((a) => a.filename)).toEqual([
+      expect.stringMatching(/^prescription-.*\.pdf$/),
+      'Knee care.pdf',
+    ]);
+    expect(text).toContain('1 file from your doctor');
   });
 
-  it('skips Instagram when the share URL cannot be minted; email still sends', async () => {
+  it('sends nothing and says so when there is no PDF', async () => {
     mockedDb.getSupabaseAdminClient.mockReturnValue(buildSendSupabaseMock() as never);
     jest
       .mocked(pdfService.generatePrescriptionPdf)
@@ -207,8 +224,10 @@ describe('sendPrescriptionToPatient · IG link-only (mca-01)', () => {
     expect(instagramService.sendInstagramMessage).not.toHaveBeenCalled();
     expect(instagramService.sendInstagramImage).not.toHaveBeenCalled();
     expect(instagramService.sendInstagramFile).not.toHaveBeenCalled();
-    expect(mockedEmail.sendEmail).toHaveBeenCalled();
+    expect(mockedEmail.sendEmail).not.toHaveBeenCalled();
+    expect(result.sent).toBe(false);
+    expect(result.reason).toBe('send_failed');
     expect(result.channels?.instagram).toBe(false);
-    expect(result.channels?.email).toBe(true);
+    expect(result.channels?.email).toBe(false);
   });
 });

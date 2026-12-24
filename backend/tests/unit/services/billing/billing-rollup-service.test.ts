@@ -23,8 +23,9 @@ describe('billing-rollup-service', () => {
   it('computes a rollup from billable rows', async () => {
     const payload = {
       data: [
-        { doctor_id: 'doc-1', status: 'billable', void_reason: null },
-        { doctor_id: 'doc-1', status: 'billable', void_reason: null },
+        { doctor_id: 'doc-1', status: 'billable', void_reason: null, modality: 'video' },
+        { doctor_id: 'doc-1', status: 'billable', void_reason: null, modality: 'text' },
+        { doctor_id: 'doc-1', status: 'billable', void_reason: null, modality: 'in_person' },
         { doctor_id: 'doc-1', status: 'void', void_reason: 'same_encounter_continuation' },
       ],
       error: null,
@@ -36,14 +37,34 @@ describe('billing-rollup-service', () => {
     };
     chain.select.mockReturnValue(chain);
     chain.eq.mockReturnValue(chain);
-    mockedDb.getSupabaseAdminClient.mockReturnValue({ from: () => chain } as never);
+    const subscriptions = {
+      select: jest.fn().mockReturnThis(),
+      in: jest.fn().mockResolvedValue({
+        data: [
+          {
+            doctor_id: 'doc-1',
+            status: 'active',
+            plan_kind: 'creator',
+            base_minor: 349_900,
+            included_consults: 150,
+            per_consult_minor: 0,
+            cap_minor: 349_900,
+          },
+        ],
+        error: null,
+      }),
+    };
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: (table: string) => (table === 'doctor_subscriptions' ? subscriptions : chain),
+    } as never);
 
     const rows = await getBillingRollup('2026-08-01', 'corr-1', 'doc-1');
     expect(rows).toHaveLength(1);
     expect(rows[0].billableCount).toBe(2);
     expect(rows[0].voidCount).toBe(1);
     expect(rows[0].voidByReason.same_encounter_continuation).toBe(1);
-    expect(rows[0].bill.baseMinor).toBe(99_900);
+    // On the doctor's own plan, not the default one.
+    expect(rows[0].bill.baseMinor).toBe(349_900);
   });
 
   it('flags a completed appointment with no ledger row and a ledger row without completed', async () => {

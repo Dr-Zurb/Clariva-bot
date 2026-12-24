@@ -58,9 +58,13 @@ function InvoiceDocument({ copy }: { copy: InvoicePdfCopyInput }): React.ReactEl
         <Text style={styles.section}>Invoice {copy.invoiceNumber}</Text>
         <Text style={styles.muted}>Period {copy.billingPeriod}</Text>
         <Text style={styles.section}>{copy.description}</Text>
-        <Text style={styles.row}>Consultations {copy.billableCount}</Text>
+        {copy.meteredMinor > 0 ? (
+          <Text style={styles.row}>Consultations {copy.billableCount}</Text>
+        ) : null}
         <Text style={styles.row}>Subscription {rupees(copy.baseMinor)}</Text>
-        <Text style={styles.row}>Usage {rupees(copy.meteredMinor)}</Text>
+        {copy.meteredMinor > 0 ? (
+          <Text style={styles.row}>Usage {rupees(copy.meteredMinor)}</Text>
+        ) : null}
         {copy.adjustmentsMinor !== 0 ? (
           <Text style={styles.row}>Adjustments {rupees(copy.adjustmentsMinor)}</Text>
         ) : null}

@@ -102,7 +102,7 @@ fires `sendAndFinish` regardless of where the `plan` tab is dragged.
 ├──────────────────────────────────────────────────────────────────────────┤
 │ SafetyStickyStrip (anchored — never in the tree)                          │
 ├──────────────────────────────────────────────────────────────────────────┤
-│ Palette: [describe…] [S][O][A][P] [Rx pad·SOAP] [Layouts] [Handouts] [My notes] [undo][redo] [fullscreen] [AxoAid] │
+│ Palette: [describe…] [S][O][A][P] [Rx pad·SOAP] [Layouts] [Handouts] [My notes] [Help] [undo][redo] [fullscreen] [AxoAid] │
 ├───────────────────────────┬──────────────────────────────────────────────┤
 │ ┌ Snapshot │ History │     │ ┌ Consult │ Subjective │ [section chrome] │   │
 │ │  (tabs)  │         │     │ │  (tabs) │            │ expand/clear…    │   │

@@ -10,6 +10,7 @@ import { allowStaffSession, staffCapability } from '../../../middleware/allow-st
 import { allowEditorSession } from '../../../middleware/allow-editor';
 import { resolveActingDoctor } from '../../../middleware/resolve-acting-doctor';
 import { resolveEditorSeat } from '../../../middleware/resolve-editor';
+import { requireSocialPlan } from '../../../middleware/require-social-plan';
 import { clinicStaffProvisionLimiter } from '../../../middleware/rate-limiters';
 import { getClinicStaffMeHandler } from '../../../controllers/clinic-staff-controller';
 import { getEditorSessionHandler } from '../../../controllers/editor-session-controller';
@@ -43,6 +44,7 @@ router.post(
 router.post(
   '/editors',
   authenticateToken,
+  requireSocialPlan,
   clinicStaffProvisionLimiter,
   provisionDoctorEditorHandler
 );

@@ -6,6 +6,7 @@
 import { requireApiBaseUrl } from "@/lib/api-base";
 import type { ApiError, ApiSuccess } from "@/lib/api";
 import { authorizedFetch } from "@/lib/auth/authorized-fetch";
+import type { QuestionsLeft } from "@/lib/liora/limits";
 
 export interface HaloSenseStatus {
   enabled: boolean;
@@ -13,6 +14,9 @@ export interface HaloSenseStatus {
   agreementVersion: string;
   asksLeft: number;
   asksLimit: number;
+  /** A free doctor's questions left in total. Null for a paying doctor. */
+  freeLeft: number | null;
+  freeLimit: number;
   resetsAt: string | null;
   earlierLimit: number;
 }
@@ -32,9 +36,8 @@ export interface HaloSenseReply {
   rate?: { id: string; skill: string; model: string; pageKind: string };
 }
 
-export interface HaloSenseAskResult {
+export interface HaloSenseAskResult extends QuestionsLeft {
   reply: HaloSenseReply;
-  asksLeft: number;
   resetsAt: string;
   sentAs?: string;
 }
@@ -214,8 +217,8 @@ export type HaloSenseStreamEvent =
   | { event: "start"; sentAs?: string }
   | { event: "text"; text: string }
   | { event: "reply"; reply: HaloSenseReply; replaced?: boolean }
-  | { event: "end"; asksLeft: number; resetsAt: string }
-  | { event: "error"; message: string; status: number; asksLeft?: number; resetsAt?: string };
+  | ({ event: "end"; resetsAt: string } & QuestionsLeft)
+  | ({ event: "error"; message: string; status: number; resetsAt?: string } & Partial<QuestionsLeft>);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -250,6 +253,10 @@ function parseHaloSenseBlock(block: string): HaloSenseStreamEvent | null {
   return normalizeHaloSenseEvent(name, payload);
 }
 
+function freeLeftIn(payload: Record<string, unknown>): Pick<QuestionsLeft, "freeLeft"> {
+  return typeof payload.freeLeft === "number" ? { freeLeft: payload.freeLeft } : {};
+}
+
 function normalizeHaloSenseEvent(name: string, payload: unknown): HaloSenseStreamEvent | null {
   if (!isRecord(payload)) return null;
   if (name === "start") {
@@ -261,7 +268,7 @@ function normalizeHaloSenseEvent(name: string, payload: unknown): HaloSenseStrea
     return payload.replaced === true ? { event: "reply", reply, replaced: true } : { event: "reply", reply };
   }
   if (name === "end" && typeof payload.asksLeft === "number" && typeof payload.resetsAt === "string") {
-    return { event: "end", asksLeft: payload.asksLeft, resetsAt: payload.resetsAt };
+    return { event: "end", asksLeft: payload.asksLeft, ...freeLeftIn(payload), resetsAt: payload.resetsAt };
   }
   if (name === "error" && typeof payload.message === "string" && typeof payload.status === "number") {
     return {
@@ -269,7 +276,7 @@ function normalizeHaloSenseEvent(name: string, payload: unknown): HaloSenseStrea
       message: payload.message,
       status: payload.status,
       ...(typeof payload.asksLeft === "number" && typeof payload.resetsAt === "string"
-        ? { asksLeft: payload.asksLeft, resetsAt: payload.resetsAt }
+        ? { asksLeft: payload.asksLeft, ...freeLeftIn(payload), resetsAt: payload.resetsAt }
         : {}),
     };
   }
@@ -302,6 +309,7 @@ function askFromJson(payload: unknown): HaloSenseAskResult | null {
   return {
     reply: reply as unknown as HaloSenseReply,
     asksLeft: data.asksLeft,
+    ...freeLeftIn(data),
     resetsAt: data.resetsAt,
     ...(typeof data.sentAs === "string" ? { sentAs: data.sentAs } : {}),
   };
@@ -348,7 +356,12 @@ export async function streamHaloSenseAsk(
     if (!data) return "fallback";
     onEvent({ event: "start", ...(data.sentAs ? { sentAs: data.sentAs } : {}) });
     onEvent({ event: "reply", reply: data.reply });
-    onEvent({ event: "end", asksLeft: data.asksLeft, resetsAt: data.resetsAt });
+    onEvent({
+      event: "end",
+      asksLeft: data.asksLeft,
+      ...(data.freeLeft == null ? {} : { freeLeft: data.freeLeft }),
+      resetsAt: data.resetsAt,
+    });
     return "streamed";
   }
   if (!res.ok || !res.body) {

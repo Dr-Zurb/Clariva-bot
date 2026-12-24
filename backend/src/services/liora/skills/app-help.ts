@@ -18,6 +18,7 @@ const ABOUT_THE_PAGE = /\b(where|page|open|list|button|menu|column)\b/i;
 export const appHelpSkill: LioraSkill = {
   key: 'app-help',
   name: 'App help',
+  light: true,
   pageKinds: ['app', 'content', 'counts', 'patient-list'],
   dataClasses: ['app'],
   replyKinds: ['text', 'link'],

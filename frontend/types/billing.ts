@@ -24,6 +24,12 @@ export interface DoctorBillingSnapshot {
   subscription: {
     planKind: string;
     status: string;
+    /** The monthly price before GST, whether or not it is waived now. */
+    monthlyMinor: number;
+    /** In the plan on Clinic, fair use on Creator. Never a limit. */
+    includedConsults: number;
+    /** 0 on the flat plans. */
+    perConsultMinor: number;
     baseWaivedUntil: string | null;
     levelsLockedUntil: string | null;
     baseWaivedThisPeriod: boolean;

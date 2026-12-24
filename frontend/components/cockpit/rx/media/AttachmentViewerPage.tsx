@@ -28,6 +28,8 @@ export interface ViewerPdfPageProps {
   text: PageText | null;
   matches: readonly TextMatch[];
   activeMatch: TextMatch | null;
+  /** 2 draws twice as fine as the screen needs, for a page that is zoomed by pinching. */
+  oversample?: number;
 }
 
 /**
@@ -43,6 +45,7 @@ export function ViewerPdfPage({
   text,
   matches,
   activeMatch,
+  oversample = 1,
 }: ViewerPdfPageProps) {
   const slotRef = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
@@ -91,6 +94,7 @@ export function ViewerPdfPage({
           pageIndex={pageIndex}
           rotation={rotation}
           width={width}
+          oversample={oversample}
         />
       ) : null}
       {highlights.map(({ match, boxes }) =>
@@ -121,11 +125,13 @@ function PdfPageCanvas({
   pageIndex,
   rotation,
   width,
+  oversample,
 }: {
   page: PdfPage;
   pageIndex: number;
   rotation: Rotation;
   width: number;
+  oversample: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawnRef = useRef(false);
@@ -138,7 +144,7 @@ function PdfPageCanvas({
       const turn = (page.rotate + rotation) % 360;
       const base = page.getViewport({ scale: 1, rotation: turn });
       const scale = Math.min(
-        (width * (window.devicePixelRatio || 1)) / base.width,
+        (width * (window.devicePixelRatio || 1) * oversample) / base.width,
         Math.sqrt(MAX_CANVAS_PIXELS / (base.width * base.height))
       );
       const viewport = page.getViewport({ scale, rotation: turn });
@@ -171,7 +177,7 @@ function PdfPageCanvas({
       window.clearTimeout(timer);
       task?.cancel();
     };
-  }, [page, rotation, width]);
+  }, [page, rotation, width, oversample]);
 
   return (
     <>

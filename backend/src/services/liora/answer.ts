@@ -8,6 +8,7 @@
 
 import { ForbiddenError } from '../../utils/errors';
 import { askHaloSense, type HaloSenseAskResult, type HaloSenseDeps, type HaloSenseStreamHooks } from './ask';
+import type { QuestionsLeft } from './allowance';
 import { suggestIdeaTitles, type IdeaTitleDeps } from './idea-titles';
 import { isChartRecordPage, resolveServerPage } from './pages';
 import { profileTextForSkill } from './profile';
@@ -27,9 +28,8 @@ export interface HaloSenseTitleReply {
   titles: string[];
 }
 
-export interface HaloSenseAnswer {
+export interface HaloSenseAnswer extends QuestionsLeft {
   reply: HaloSenseAskResult['reply'] | HaloSenseTitleReply;
-  asksLeft: number;
   resetsAt: string;
   sentAs?: string;
 }
@@ -59,6 +59,8 @@ function titleDeps(
     ...(deps?.audit ? { audit: deps.audit } : {}),
     ...(deps?.enabled !== undefined ? { enabled: deps.enabled } : {}),
     ...(deps?.dailyLimit !== undefined ? { dailyLimit: deps.dailyLimit } : {}),
+    ...(deps?.freeTotal !== undefined ? { freeTotal: deps.freeTotal } : {}),
+    ...(deps?.isPaying ? { isPaying: deps.isPaying } : {}),
     ...(deps?.earlierLimit !== undefined ? { earlierLimit: deps.earlierLimit } : {}),
     ...(deps?.modelName ? { modelName: deps.modelName } : {}),
     ...(deps?.patientNames ? { patientNames: deps.patientNames } : {}),
@@ -153,19 +155,23 @@ export async function answerHaloSense(
       },
       titleDeps(deps, profile, hooks?.signal)
     );
+    const left: QuestionsLeft = {
+      asksLeft: list.asksLeft,
+      ...(list.freeLeft === undefined ? {} : { freeLeft: list.freeLeft }),
+    };
     const result: HaloSenseAnswer = {
       reply: {
         kind: 'titles',
         text: ideaTitleReplyText(list.titles, list.capped),
         titles: list.titles,
       },
-      asksLeft: list.asksLeft,
+      ...left,
       resetsAt: list.resetsAt,
       ...(list.sentAs ? { sentAs: list.sentAs } : {}),
     };
     hooks?.onStart(result.sentAs);
     hooks?.onReply(result.reply, false);
-    hooks?.onEnd(result.asksLeft, result.resetsAt);
+    hooks?.onEnd(left, result.resetsAt);
     return result;
   }
   return askHaloSense(input, deps, hooks);

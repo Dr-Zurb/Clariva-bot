@@ -43,9 +43,10 @@ export interface EmailAttachment {
  *
  * @param to - Recipient email address
  * @param subject - Email subject
- * @param text - Plain text body (no HTML for Phase 0)
+ * @param text - Plain text body
  * @param correlationId - For logging (metadata only, no PII)
  * @param attachments - Optional file attachments (T3.17 — PDF Rx)
+ * @param html - Optional designed body; `text` stays the fallback for plain readers
  * @returns true if sent, false if skipped or failed (log only; caller should not block)
  */
 export async function sendEmail(
@@ -53,7 +54,8 @@ export async function sendEmail(
   subject: string,
   text: string,
   correlationId: string,
-  attachments?: EmailAttachment[]
+  attachments?: EmailAttachment[],
+  html?: string
 ): Promise<boolean> {
   if (!resendClient) {
     logger.info(
@@ -69,6 +71,7 @@ export async function sendEmail(
       to: [to],
       subject,
       text,
+      ...(html ? { html } : {}),
       // Resend's `attachments` field accepts `{ filename, content }`
       // where `content` may be a Buffer or base64 string. We pass
       // the Buffer directly — Resend's SDK serialises to base64 on

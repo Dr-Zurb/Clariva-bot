@@ -2,15 +2,18 @@
 
 /**
  * Today's planned social starts. A due card stays in Chosen until it is started.
+ * Nothing shows here while Social is locked on the doctor's plan.
  */
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useMyPlanQuery } from "@/hooks/queries/useMyPlanQuery";
 import { listSocialCards, type SocialCard } from "@/components/dashboard/social/social-cards";
 import { makeLine, makeTone } from "@/components/dashboard/social/make-plan";
 
 export function SocialStartStrip({ token }: { token: string }): JSX.Element | null {
   const [cards, setCards] = useState<SocialCard[] | null>(null);
+  const { data: plan } = useMyPlanQuery(token);
 
   useEffect(() => {
     let gone = false;
@@ -32,7 +35,7 @@ export function SocialStartStrip({ token }: { token: string }): JSX.Element | nu
     const tone = makeTone(card.makeAt, stage);
     return tone === "today" || tone === "late";
   });
-  if (!cards || due.length === 0) return null;
+  if (!cards || due.length === 0 || plan?.socialOpen === false) return null;
 
   return (
     <section aria-label="Social to start" className="rounded-xl border border-border bg-card px-4 py-3">

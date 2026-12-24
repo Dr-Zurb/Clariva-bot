@@ -37,7 +37,7 @@ let catalogs: NameCatalogs | null = null;
 async function visitCatalogs(): Promise<NameCatalogs> {
   if (catalogs) return catalogs;
   try {
-    catalogs = await loadVisitCatalogs('00000000-0000-0000-0000-000000000000', 'visit-eval');
+    catalogs = await loadVisitCatalogs(null, 'visit-eval');
   } catch {
     catalogs = defaultNameCatalogs();
   }

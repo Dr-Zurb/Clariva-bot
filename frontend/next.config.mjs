@@ -38,6 +38,8 @@ const nextConfig = {
     NEXT_PUBLIC_SUPABASE_URL: parsed.NEXT_PUBLIC_SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL ?? "",
     NEXT_PUBLIC_SUPABASE_ANON_KEY: parsed.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "",
     NEXT_PUBLIC_API_URL: parsed.NEXT_PUBLIC_API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "",
+    // Which build a help request or a crash came from. Render sets the commit.
+    NEXT_PUBLIC_APP_VERSION: (process.env.RENDER_GIT_COMMIT ?? "").slice(0, 8) || "local",
   },
   // Hostnames that are allowed to load Next.js dev-server internals (HMR
   // websocket, /_next/* asset chunks, error overlay frames). Without this,

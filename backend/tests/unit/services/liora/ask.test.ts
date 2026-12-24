@@ -11,7 +11,11 @@ import {
   withdrawHaloSense,
 } from '../../../../src/services/liora/ask';
 import { nextLocalMidnight, practiceDay } from '../../../../src/services/liora/day';
-import { getOpenAILioraConfig } from '../../../../src/config/openai';
+import {
+  getOpenAIClinicalAiConfig,
+  getOpenAILioraConfig,
+  getOpenAILioraHelpConfig,
+} from '../../../../src/config/openai';
 import { LIORA_CANNOT_HELP, LIORA_NOT_ON_PAGE, type LioraModelCall, type LioraSkill } from '../../../../src/services/liora/rules';
 import { CHART_RECORD_PAGE } from '../../../../src/services/liora/pages';
 import { appHelpSkill } from '../../../../src/services/liora/skills/app-help';
@@ -45,6 +49,7 @@ function harness() {
     },
     enabled: true,
     dailyLimit: 50,
+    isPaying: async () => true,
     earlierLimit: 6,
     patientNames: async () => ({ names: [], cueNames: [], available: true }),
     modelName: 'gpt-4o-mini',
@@ -126,7 +131,7 @@ describe('AxoAid ask', () => {
       );
     } catch (error) {
       expect(error).toBeInstanceOf(TooManyRequestsError);
-      expect((error as Error).message).toContain('2026-11-18T18:30:00.000Z');
+      expect((error as Error).message).toContain('They start again at midnight.');
       expect((error as Error).message).not.toContain('where is my fee');
     }
     expect(kit.callModel).not.toHaveBeenCalled();
@@ -169,7 +174,7 @@ describe('AxoAid ask', () => {
       page_kind: 'app',
       data_classes: ['app'],
       redacted: true,
-      model: 'gpt-4o-mini',
+      model: getOpenAILioraHelpConfig().model,
       reply_kind: 'text',
       outcome: 'success',
     });
@@ -226,7 +231,7 @@ describe('AxoAid ask', () => {
     );
     const { rate: plainRate, ...plainRest } = plain.reply;
     expect(plainRest).toEqual({ kind: 'text', text: 'Hello from the board.' });
-    expect(plainRate).toMatchObject({ skill: 'app-help', model: 'gpt-4o-mini', pageKind: 'app' });
+    expect(plainRate).toMatchObject({ skill: 'app-help', model: getOpenAILioraHelpConfig().model, pageKind: 'app' });
 
     const empty = await askHaloSense(
       { doctorId: 'doctor-a', correlationId: 'c2', question: 'hello again', pageKey: '/dashboard/settings' },
@@ -339,7 +344,8 @@ describe('visit allowance', () => {
       audit: async () => undefined,
       enabled: true,
       dailyLimit: 2,
-      visitDailyLimit: 2,
+      freeTotal: 300,
+      isPaying: async () => true,
       earlierLimit: 6,
       patientNames: async () => ({ names: [], cueNames: [], available: true }),
       modelName: 'gpt-4o-mini',
@@ -349,43 +355,108 @@ describe('visit allowance', () => {
     return { store, callModel, deps };
   }
 
-  it('counts a visit ask on the visit counter and leaves Today unchanged', async () => {
-    const { store, deps } = kit();
-    await store.countAsk('doctor-a', '2026-11-18', 1, 1);
-    const result = await askHaloSense(visit, deps);
-    expect(result.asksLeft).toBe(1);
-    expect(result.resetsAt).toBe('2026-11-18T18:30:00.000Z');
-    expect(await store.getVisitAsks('doctor-a', '2026-11-18')).toBe(1);
-    expect(await store.getAsks('doctor-a', '2026-11-18')).toBe(1);
-  });
+  const TODAY = { doctorId: 'doctor-a', correlationId: 'c-today', question: 'where is billing', pageKey: '/dashboard/settings' };
 
-  it('counts a Today ask on Today and leaves the visit counter unchanged', async () => {
+  it('counts a visit and an app question in one daily count', async () => {
     const { store, deps } = kit();
     await agreeHaloSense('doctor-a', deps);
-    await store.countVisitAsk('doctor-a', '2026-11-18', 1, 1);
-    await askHaloSense(
-      { doctorId: 'doctor-a', correlationId: 'c-today', question: 'where is billing', pageKey: '/dashboard/settings' },
-      deps
-    );
-    expect(await store.getAsks('doctor-a', '2026-11-18')).toBe(1);
+    expect((await askHaloSense(visit, deps)).asksLeft).toBe(1);
+    expect((await haloSenseStatus('doctor-a', deps)).asksLeft).toBe(1);
+    const second = await askHaloSense(TODAY, deps);
+    expect(second.asksLeft).toBe(0);
+    expect(second.resetsAt).toBe('2026-11-18T18:30:00.000Z');
+    // Kept apart in the records, so visit use can be measured.
     expect(await store.getVisitAsks('doctor-a', '2026-11-18')).toBe(1);
+    expect(await store.getAsks('doctor-a', '2026-11-18')).toBe(1);
   });
 
-  it('refuses over the visit limit before the model and does not count it', async () => {
+  it.each([
+    ['two on visits', 2, 0],
+    ['two on other pages', 0, 2],
+    ['one of each', 1, 1],
+  ])('refuses everywhere when the day is used up: %s', async (_name, visits, others) => {
     const { store, callModel, deps } = kit();
-    await store.countVisitAsk('doctor-a', '2026-11-18', 1, 1);
-    await store.countVisitAsk('doctor-a', '2026-11-18', 1, 1);
-    await expect(askHaloSense(visit, deps)).rejects.toBeInstanceOf(TooManyRequestsError);
-    try {
-      await askHaloSense(visit, deps);
-    } catch (error) {
-      expect((error as Error).message).toBe(
-        'AxoAid has reached today\'s visit limit. It resets at 2026-11-18T18:30:00.000Z.'
-      );
+    await agreeHaloSense('doctor-a', deps);
+    for (let i = 0; i < visits; i += 1) await store.countVisitAsk('doctor-a', '2026-11-18', 1, 1);
+    for (let i = 0; i < others; i += 1) await store.countAsk('doctor-a', '2026-11-18', 1, 1);
+    for (const ask of [visit, TODAY]) {
+      const refused = askHaloSense(ask, deps);
+      await expect(refused).rejects.toBeInstanceOf(TooManyRequestsError);
+      await expect(refused).rejects.toThrow("You have used today's 2 AxoAid questions. They start again at midnight.");
     }
     expect(callModel).not.toHaveBeenCalled();
-    expect(await store.getVisitAsks('doctor-a', '2026-11-18')).toBe(2);
-    expect(await store.getAsks('doctor-a', '2026-11-18')).toBe(0);
+    expect(await store.getVisitAsks('doctor-a', '2026-11-18')).toBe(visits);
+    expect(await store.getAsks('doctor-a', '2026-11-18')).toBe(others);
+  });
+
+  it('starts again the next day', async () => {
+    const { store, deps } = kit();
+    await store.countVisitAsk('doctor-a', '2026-11-18', 1, 1);
+    await store.countAsk('doctor-a', '2026-11-18', 1, 1);
+    const tomorrow = { ...deps, now: () => new Date('2026-11-18T18:31:00.000Z') };
+    expect((await askHaloSense(visit, tomorrow)).asksLeft).toBe(1);
+  });
+
+  const FREE_USED_UP =
+    'You have used your 3 free AxoAid questions. The rest of the app works as before. To keep using AxoAid, write to founder@axolem.com.';
+
+  it('gives a free doctor a total that does not refill at midnight', async () => {
+    const { store, callModel, deps } = kit();
+    const free = { ...deps, dailyLimit: 2, freeTotal: 3, isPaying: async () => false };
+    await agreeHaloSense('doctor-a', free);
+    // Someone else's questions never count against this doctor.
+    await store.countAsk('doctor-b', '2026-11-18', 1, 1);
+    expect(await haloSenseStatus('doctor-a', free)).toMatchObject({ asksLeft: 2, asksLimit: 2, freeLeft: 3, freeLimit: 3 });
+    expect(await askHaloSense(visit, free)).toMatchObject({ asksLeft: 1, freeLeft: 2 });
+    expect(await askHaloSense(TODAY, free)).toMatchObject({ asksLeft: 0, freeLeft: 1 });
+    // The day ends first, so the line is about today.
+    await expect(askHaloSense(visit, free)).rejects.toThrow("You have used today's 2 AxoAid questions.");
+
+    const tomorrow = { ...free, now: () => new Date('2026-11-18T18:31:00.000Z') };
+    expect(await askHaloSense(TODAY, tomorrow)).toMatchObject({ asksLeft: 0, freeLeft: 0 });
+    const nextMonth = { ...free, now: () => new Date('2026-12-20T06:00:00.000Z') };
+    callModel.mockClear();
+    for (const ask of [visit, TODAY]) await expect(askHaloSense(ask, nextMonth)).rejects.toThrow(FREE_USED_UP);
+    expect(callModel).not.toHaveBeenCalled();
+    expect(await store.getAsksEver('doctor-a')).toBe(3);
+  });
+
+  it('gives the day back once the doctor is marked as paying', async () => {
+    const { store, deps } = kit();
+    for (let i = 0; i < 3; i += 1) await store.countVisitAsk('doctor-a', '2026-11-10', 1, 1);
+    const free = { ...deps, freeTotal: 3, isPaying: async () => false };
+    await expect(askHaloSense(visit, free)).rejects.toThrow(FREE_USED_UP);
+    const paid = await askHaloSense(visit, { ...free, isPaying: async () => true });
+    expect(paid.asksLeft).toBe(1);
+    expect(paid.freeLeft).toBeUndefined();
+    expect((await haloSenseStatus('doctor-a', deps)).freeLeft).toBeNull();
+  });
+
+  it('tells a visit how many free questions are left, and why it stopped', async () => {
+    const { deps } = kit();
+    const free = { ...deps, freeTotal: 1, isPaying: async () => false, visitStreamModel: undefined };
+    const read = async (): Promise<unknown[]> => {
+      const events: unknown[] = [];
+      for await (const event of streamAnswerHaloSense(TODAY, new AbortController().signal, free)) events.push(event);
+      return events;
+    };
+    await agreeHaloSense('doctor-a', free);
+    expect((await read()).pop()).toMatchObject({ event: 'end', asksLeft: 0, freeLeft: 0 });
+    expect(await read()).toEqual([
+      { event: 'error', status: 429, message: FREE_USED_UP.replace('3 free', '1 free') },
+    ]);
+  });
+
+  it('uses the visit AI on a visit and the help AI for the app', async () => {
+    const { callModel, deps } = kit();
+    await agreeHaloSense('doctor-a', deps);
+    await askHaloSense(visit, deps);
+    await askHaloSense(TODAY, deps);
+    const models = (callModel.mock.calls as unknown as [{ model?: string }][]).map(([call]) => call.model);
+    expect(models).toEqual([getOpenAIClinicalAiConfig().model, getOpenAILioraHelpConfig().model]);
+    // Settled by the live tests of 23 and 24 Dec 2026. A new visit model, effort, or token cap reruns them (cai-69).
+    expect(getOpenAIClinicalAiConfig()).toMatchObject({ model: 'gpt-6.1-terra', maxTokens: 1200 });
+    expect(getOpenAILioraHelpConfig()).toEqual({ ...getOpenAILioraConfig(), model: 'gpt-6-luna' });
   });
 
   it('audits the reason class only, and clinical wins when the turn types disagree', async () => {
@@ -406,7 +477,7 @@ describe('visit allowance', () => {
         audit: async () => undefined,
         enabled: true,
         dailyLimit: 50,
-        visitDailyLimit: 400,
+        isPaying: async () => true,
         earlierLimit: 6,
         patientNames: async () => ({ names: [], cueNames: [], available: true }),
         modelName: 'gpt-4o-mini',
@@ -459,7 +530,7 @@ describe('visit allowance', () => {
         audit: async () => undefined,
         enabled: true,
         dailyLimit: 50,
-        visitDailyLimit: 400,
+        isPaying: async () => true,
         earlierLimit: 6,
         patientNames: async () => ({ names: [], cueNames: [], available: true }),
         modelName: 'gpt-4o-mini',
@@ -502,7 +573,7 @@ describe('visit allowance', () => {
       audit: async () => undefined,
       enabled: true,
       dailyLimit: 50,
-      visitDailyLimit: 400,
+      isPaying: async () => true,
       earlierLimit: 6,
       patientNames: async () => ({ names: [], cueNames: [], available: true }),
       modelName: 'gpt-4o-mini',

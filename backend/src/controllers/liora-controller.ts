@@ -88,7 +88,7 @@ function doctorId(req: Request): string {
 }
 
 export const lioraStatus = asyncHandler(async (req: Request, res: Response) => {
-  const data = await haloSenseStatus(doctorId(req));
+  const data = await haloSenseStatus(doctorId(req), undefined, req.correlationId);
   res.status(200).json(successResponse(data, req));
 });
 

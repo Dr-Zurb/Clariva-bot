@@ -36,6 +36,7 @@ function harness() {
     },
     enabled: true,
     dailyLimit: 50,
+    isPaying: async () => true,
     modelName: 'gpt-4o-mini',
     patientNames: async () => ({ names: [], cueNames: [], available: true }),
     board: async (): Promise<string | null> => null,
@@ -216,6 +217,13 @@ describe('idea titles', () => {
         { ...kit.deps, dailyLimit: 1 }
       )
     ).rejects.toBeInstanceOf(TooManyRequestsError);
+    // A list of ideas uses the same free total.
+    await expect(
+      suggestIdeaTitles(
+        { doctorId: 'doctor-a', correlationId: 'c6', count: 1, steer: '', avoid: [] },
+        { ...kit.deps, freeTotal: 1, isPaying: async () => false }
+      )
+    ).rejects.toThrow('You have used your 1 free AxoAid questions.');
 
     await expect(
       suggestIdeaTitles(

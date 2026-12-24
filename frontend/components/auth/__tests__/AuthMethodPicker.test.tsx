@@ -8,7 +8,6 @@ const sendEmailOtp = vi.fn();
 const verifyEmailOtp = vi.fn();
 const signInWithPassword = vi.fn();
 const verifyOtpThenSetPassword = vi.fn();
-const completeEmailSignupProfile = vi.fn();
 const checkEmailStatus = vi.fn();
 const routeAfterAuth = vi.fn();
 const push = vi.fn();
@@ -24,11 +23,6 @@ vi.mock("@/lib/auth/methods", () => ({
     verifyOtpThenSetPassword(...args),
 }));
 
-vi.mock("@/lib/auth/complete-signup-profile", () => ({
-  completeEmailSignupProfile: (...args: unknown[]) =>
-    completeEmailSignupProfile(...args),
-}));
-
 vi.mock("@/lib/auth/email-status", () => ({
   checkEmailStatus: (...args: unknown[]) => checkEmailStatus(...args),
 }));
@@ -41,14 +35,27 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push, refresh }),
 }));
 
+function type(label: RegExp, value: string) {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+}
+
+function fillSignUp(email = "doc@example.com") {
+  type(/^email$/i, email);
+  type(/^password$/i, "secret12");
+  type(/^confirm password$/i, "secret12");
+}
+
+const pressContinue = () =>
+  fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
+
 describe("AuthMethodPicker", () => {
   beforeEach(() => {
+    window.history.replaceState(null, "", "/signup");
     signInWithGoogle.mockReset();
     sendEmailOtp.mockReset();
     verifyEmailOtp.mockReset();
     signInWithPassword.mockReset();
     verifyOtpThenSetPassword.mockReset();
-    completeEmailSignupProfile.mockReset();
     checkEmailStatus.mockReset();
     checkEmailStatus.mockResolvedValue({
       ok: true,
@@ -69,13 +76,14 @@ describe("AuthMethodPicker", () => {
     });
   });
 
-  it("renders email form above Google", () => {
-    render(<AuthMethodPicker mode="signin" />);
+  it.each([
+    ["signin", Node.DOCUMENT_POSITION_FOLLOWING],
+    ["signup", Node.DOCUMENT_POSITION_PRECEDING],
+  ] as const)("%s: puts Google on its side of the email form", (mode, side) => {
+    render(<AuthMethodPicker mode={mode} />);
     const email = screen.getByLabelText(/^email$/i);
     const google = screen.getByRole("button", { name: /continue with google/i });
-    expect(
-      email.compareDocumentPosition(google) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
+    expect(email.compareDocumentPosition(google) & side).toBeTruthy();
   });
 
   it("signin: password submit calls signInWithPassword and routes", async () => {
@@ -183,46 +191,21 @@ describe("AuthMethodPicker", () => {
     expect(signInWithPassword).not.toHaveBeenCalled();
   });
 
-  it("signup: name+email+password → OTP → verify → stamp profile → getting-started", async () => {
+  it("signup: email and password, then the code, then screen 2", async () => {
     sendEmailOtp.mockResolvedValue({ ok: true });
-    verifyOtpThenSetPassword.mockResolvedValue({
-      ok: true,
-      user: { user_metadata: {} },
-    });
-    completeEmailSignupProfile.mockResolvedValue({
-      ok: true,
-      user: { user_metadata: { profile_completed: true } },
-    });
+    const user = { user_metadata: {} };
+    verifyOtpThenSetPassword.mockResolvedValue({ ok: true, user });
 
     render(<AuthMethodPicker mode="signup" />);
-    fireEvent.change(screen.getByLabelText(/^full name$/i), {
-      target: { value: "Ada Sharma" },
-    });
-    fireEvent.change(screen.getByLabelText(/^email$/i), {
-      target: { value: "doc@example.com" },
-    });
-    fireEvent.change(screen.getByLabelText(/^password$/i), {
-      target: { value: "secret12" },
-    });
-    fireEvent.change(screen.getByLabelText(/^confirm password$/i), {
-      target: { value: "secret12" },
-    });
-    fireEvent.change(screen.getByLabelText(/practice name/i), {
-      target: { value: "Ada Clinic" },
-    });
-    fireEvent.change(screen.getByLabelText(/specialty/i), {
-      target: { value: "Derm" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /create account/i }));
+    fillSignUp();
+    pressContinue();
 
     await screen.findByLabelText(/verification code/i);
     expect(sendEmailOtp).toHaveBeenCalledWith("doc@example.com", {
       createIfMissing: true,
     });
 
-    fireEvent.change(screen.getByLabelText(/verification code/i), {
-      target: { value: "123456" },
-    });
+    type(/verification code/i, "123456");
     fireEvent.click(screen.getByRole("button", { name: /verify & continue/i }));
 
     await waitFor(() => {
@@ -231,14 +214,8 @@ describe("AuthMethodPicker", () => {
         "123456",
         "secret12"
       );
-      expect(completeEmailSignupProfile).toHaveBeenCalledWith({
-        fullName: "Ada Sharma",
-        practiceName: "Ada Clinic",
-        specialty: "Derm",
-      });
-      expect(push).toHaveBeenCalledWith("/dashboard/getting-started");
-      expect(refresh).toHaveBeenCalled();
-      expect(routeAfterAuth).not.toHaveBeenCalled();
+      // routeAfterAuth sends a doctor with no profile to /complete-profile.
+      expect(routeAfterAuth).toHaveBeenCalledWith(expect.anything(), user, null);
     });
   });
 
@@ -251,38 +228,13 @@ describe("AuthMethodPicker", () => {
     sendEmailOtp.mockResolvedValue({ ok: true });
 
     render(<AuthMethodPicker mode="signup" />);
-    fireEvent.change(screen.getByLabelText(/^full name$/i), {
-      target: { value: "Ada Sharma" },
-    });
-    fireEvent.change(screen.getByLabelText(/^email$/i), {
-      target: { value: "doc@example.com" },
-    });
-    fireEvent.change(screen.getByLabelText(/^password$/i), {
-      target: { value: "secret12" },
-    });
-    fireEvent.change(screen.getByLabelText(/^confirm password$/i), {
-      target: { value: "secret12" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /create account/i }));
+    fillSignUp();
+    pressContinue();
 
     await screen.findByLabelText(/verification code/i);
     expect(sendEmailOtp).toHaveBeenCalledWith("doc@example.com", {
       createIfMissing: true,
     });
-  });
-
-  it("signup: requires name before sending OTP", async () => {
-    render(<AuthMethodPicker mode="signup" />);
-    fireEvent.change(screen.getByLabelText(/^email$/i), {
-      target: { value: "doc@example.com" },
-    });
-    fireEvent.change(screen.getByLabelText(/^password$/i), {
-      target: { value: "secret12" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /create account/i }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(/full name/i);
-    expect(sendEmailOtp).not.toHaveBeenCalled();
   });
 
   it("signup: confirmed existing email shows already-registered and skips OTP", async () => {
@@ -293,19 +245,8 @@ describe("AuthMethodPicker", () => {
     });
 
     render(<AuthMethodPicker mode="signup" />);
-    fireEvent.change(screen.getByLabelText(/^full name$/i), {
-      target: { value: "Ada Sharma" },
-    });
-    fireEvent.change(screen.getByLabelText(/^email$/i), {
-      target: { value: "doc@example.com" },
-    });
-    fireEvent.change(screen.getByLabelText(/^password$/i), {
-      target: { value: "secret12" },
-    });
-    fireEvent.change(screen.getByLabelText(/^confirm password$/i), {
-      target: { value: "secret12" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /create account/i }));
+    fillSignUp();
+    pressContinue();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /already exists/i
@@ -324,19 +265,8 @@ describe("AuthMethodPicker", () => {
     sendEmailOtp.mockResolvedValue({ ok: true });
 
     render(<AuthMethodPicker mode="signup" />);
-    fireEvent.change(screen.getByLabelText(/^full name$/i), {
-      target: { value: "Ada Sharma" },
-    });
-    fireEvent.change(screen.getByLabelText(/^email$/i), {
-      target: { value: "stub@example.com" },
-    });
-    fireEvent.change(screen.getByLabelText(/^password$/i), {
-      target: { value: "secret12" },
-    });
-    fireEvent.change(screen.getByLabelText(/^confirm password$/i), {
-      target: { value: "secret12" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /create account/i }));
+    fillSignUp("stub@example.com");
+    pressContinue();
 
     await screen.findByLabelText(/verification code/i);
     expect(sendEmailOtp).toHaveBeenCalledWith("stub@example.com", {
@@ -344,31 +274,46 @@ describe("AuthMethodPicker", () => {
     });
   });
 
-  it("signup: refuses to send a code when passwords differ", async () => {
+  it("signup: says so while typing when the passwords differ, and sends no code", () => {
     render(<AuthMethodPicker mode="signup" />);
-    fireEvent.change(screen.getByLabelText(/^full name$/i), {
-      target: { value: "Ada Sharma" },
-    });
-    fireEvent.change(screen.getByLabelText(/^email$/i), {
-      target: { value: "doc@example.com" },
-    });
-    fireEvent.change(screen.getByLabelText(/^password$/i), {
-      target: { value: "secret12" },
-    });
-    fireEvent.change(screen.getByLabelText(/^confirm password$/i), {
-      target: { value: "secret13" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /create account/i }));
+    type(/^email$/i, "doc@example.com");
+    type(/^password$/i, "secret12");
+    const confirm = screen.getByLabelText(/^confirm password$/i);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      /passwords do not match/i
-    );
+    type(/^confirm password$/i, "secr");
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    type(/^confirm password$/i, "secx");
+    expect(screen.getByRole("alert")).toHaveTextContent(/passwords don’t match/i);
+    expect(confirm).toBeInvalid();
+
+    pressContinue();
     expect(sendEmailOtp).not.toHaveBeenCalled();
+    expect(confirm).toHaveFocus();
+
+    type(/^confirm password$/i, "secret12");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("signup: shows Dr. prefix chrome and no standalone use-a-code link", () => {
+  it("signup: a half-typed match is pointed out after leaving the field", () => {
     render(<AuthMethodPicker mode="signup" />);
-    expect(screen.getByText("Dr.")).toBeInTheDocument();
+    type(/^password$/i, "secret12");
+    type(/^confirm password$/i, "secret");
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.blur(screen.getByLabelText(/^confirm password$/i));
+    expect(screen.getByRole("alert")).toHaveTextContent(/passwords don’t match/i);
+  });
+
+  it("signup: asks for no name, plan, or tick, and shows no price", () => {
+    const { container } = render(<AuthMethodPicker mode="signup" />);
+    expect(screen.queryByLabelText(/full name/i)).toBeNull();
+    expect(screen.queryByRole("radio")).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(container.textContent).not.toContain("₹");
+    // A new tab, so nothing typed is lost.
+    const pricing = screen.getByRole("link", { name: /see pricing/i });
+    expect(pricing).toHaveAttribute("href", "/pricing");
+    expect(pricing).toHaveAttribute("target", "_blank");
     expect(
       screen.queryByRole("button", { name: /use a code instead/i })
     ).toBeNull();

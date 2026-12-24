@@ -54,4 +54,17 @@ describe('the sender of an email', () => {
       'EMAIL_FROM_ADDRESS'
     );
   });
+
+  it('sends a designed body next to the plain one, only when there is one', async () => {
+    process.env = { ...REAL_ENV, RESEND_API_KEY: 'test-key' };
+    jest.resetModules();
+    send.mockResolvedValue({ data: { id: 'mail_1' }, error: null });
+    const { sendEmail } = await import('../../../src/config/email');
+
+    await sendEmail('patient@example.com', 'Subject', 'Text', 'corr-1');
+    await sendEmail('patient@example.com', 'Subject', 'Text', 'corr-1', undefined, '<p>Text</p>');
+
+    expect(send.mock.calls[0]![0]).not.toHaveProperty('html');
+    expect(send.mock.calls[1]![0]).toMatchObject({ text: 'Text', html: '<p>Text</p>' });
+  });
 });

@@ -5,6 +5,7 @@
 
 import { Router } from 'express';
 import { authenticateToken } from '../../../middleware/auth';
+import { requireSocialPlanToChange } from '../../../middleware/require-social-plan';
 import {
   createSocialColumnHandler,
   deleteSocialColumnHandler,
@@ -14,9 +15,11 @@ import {
 
 const router = Router();
 
-router.get('/', authenticateToken, listSocialColumnsHandler);
-router.post('/', authenticateToken, createSocialColumnHandler);
-router.patch('/:id', authenticateToken, renameSocialColumnHandler);
-router.delete('/:id', authenticateToken, deleteSocialColumnHandler);
+router.use(authenticateToken, requireSocialPlanToChange);
+
+router.get('/', listSocialColumnsHandler);
+router.post('/', createSocialColumnHandler);
+router.patch('/:id', renameSocialColumnHandler);
+router.delete('/:id', deleteSocialColumnHandler);
 
 export default router;

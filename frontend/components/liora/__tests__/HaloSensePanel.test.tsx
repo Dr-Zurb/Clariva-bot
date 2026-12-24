@@ -275,6 +275,25 @@ describe("HaloSensePanel", () => {
     expect(askHaloSense).not.toHaveBeenCalled();
   });
 
+  it("offers no post ideas while Social is locked", async () => {
+    render(
+      <HaloSensePanel
+        pageName="Social board"
+        pageKey="/dashboard/social"
+        pageKind="content"
+        draft=""
+        token="token"
+        socialLocked
+        onDraftChange={vi.fn()}
+        onClose={vi.fn()}
+        onOpenPage={vi.fn()}
+      />,
+    );
+    expect(await screen.findByRole("button", { name: "Where do I change my plan?" })).toBeInTheDocument();
+    expect(screen.getByText(/Social is locked on your plan/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /should I post/ })).toBeNull();
+  });
+
   it("shows a busy board and sends the suggestion that is tapped", async () => {
     vi.mocked(askHaloSense).mockResolvedValue({
       data: { reply: { kind: "text", text: "Finish the older one." }, asksLeft: 49, resetsAt: null },

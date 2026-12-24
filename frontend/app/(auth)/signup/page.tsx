@@ -6,8 +6,8 @@ import { DEMO_HREF } from "@/components/marketing/constants";
 import Link from "next/link";
 
 /**
- * Sign-up (auth-v2). Same passwordless picker as login; profile fields move to
- * `/complete-profile` after auth.
+ * Sign-up, screen 1 of 2: Google, or email and password. The name, clinic, and
+ * "I agree" tick are on `/complete-profile`, screen 2.
  */
 export default function SignupPage() {
   return (

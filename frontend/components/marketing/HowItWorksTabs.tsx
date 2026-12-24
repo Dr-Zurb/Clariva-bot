@@ -121,7 +121,7 @@ const STEPS: readonly {
   {
     title: "Record",
     headline: "Chart it once. It is there next time.",
-    body: "Write the chart and the prescription during the visit. The PDF reaches the patient on your letterhead, with the follow-up date on it.",
+    body: "Write the chart and the prescription during the visit. It prints on your letterhead, with the follow-up date on it.",
     points: [
       {
         title: "Patient chart",
@@ -132,8 +132,8 @@ const STEPS: readonly {
         body: "Templates for what you write often, on your letterhead.",
       },
       {
-        title: "Sent to the patient",
-        body: "The PDF goes to them by email when you finish.",
+        title: "Ready to print",
+        body: "Print it when you finish, and hand it to the patient.",
       },
       {
         title: "Follow-ups",
@@ -141,7 +141,7 @@ const STEPS: readonly {
       },
     ],
     label:
-      "Prescription on clinic letterhead, follow-up in 2 weeks, sent to the patient, with earlier visits on 12 Oct, 28 Sep, and 02 Sep.",
+      "Prescription on clinic letterhead, follow-up in 2 weeks, ready to print, with earlier visits on 12 Oct, 28 Sep, and 02 Sep.",
     icon: FileText,
     picture: <RecordMock />,
   },

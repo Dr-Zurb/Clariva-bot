@@ -6,6 +6,7 @@
  * Phone numbers and emails are hidden here. The shared helper is not called.
  */
 
+import { INSTRUCTION_WORDS, isAppPhrase, TIME_AND_COUNT_WORDS } from './mask-words';
 import { textHasRareCondition } from './rare';
 
 export const MASK_KINDS = ['name', 'phone', 'email', 'address', 'date', 'id', 'handle', 'link', 'rare'] as const;
@@ -27,6 +28,8 @@ export interface MaskOptions {
   cueNames?: readonly string[];
   /** Names already labeled in this conversation, in order. First is Patient A. */
   labeled?: readonly string[];
+  /** The line before clinical words were shielded. The rare-condition rule reads this. */
+  rareSource?: string;
 }
 
 export interface MaskResult {
@@ -212,8 +215,33 @@ const PLACE_STOP = new Set([
   'draft',
   'drafts',
   'social',
+  ...TIME_AND_COUNT_WORDS,
+  ...INSTRUCTION_WORDS,
   ...Object.keys(MONTH_INDEX),
 ]);
+
+/**
+ * A shielded dose word, such as OD or mg. clinical-keep.ts writes the marker.
+ * A shielded clinical word uses a different one, so "Baner 2" and a complaint is not a dose.
+ */
+const SHIELDED_DOSE = '\\uE002\\d+\\uE001';
+const DOSE_UNIT = `(?:mg|mcg|gm?|ml|iu|units?)(?![A-Za-z])|%|${SHIELDED_DOSE}`;
+const DOSE_TIMING = `(?:od|bd|bid|tds|tid|qid|hs|qhs|sos|prn|stat)\\b|${SHIELDED_DOSE}`;
+const DOSE_AFTER_NUMBER = `${DOSE_TIMING}|(?:once|twice|thrice|daily)\\b|(?:before|after)\\s+(?:food|meals?|breakfast|lunch|dinner)\\b|x\\s*\\d`;
+
+/**
+ * True when a dose follows, so the word is a medicine and not a town.
+ * Without this "Dolo 650, Zoltrix 10 OD" loses Zoltrix and leaves its dose beside Dolo.
+ */
+const DOSE_NEXT = new RegExp(
+  `^(?:\\s+[A-Z][A-Za-z]+)?\\s+(?:${DOSE_TIMING}|\\d+(?:\\.\\d+)?\\s*(?:${DOSE_UNIT}|${DOSE_AFTER_NUMBER}))`,
+  'i'
+);
+
+/** `after` is the text right behind the word. */
+export function doseFollows(after: string): boolean {
+  return DOSE_NEXT.test(after);
+}
 
 const CLINICAL_SECOND = new Set([
   'pain',
@@ -329,10 +357,12 @@ export function maskText(text: string, options?: MaskOptions): MaskResult {
     if (!word || word === city || city.split(' ').includes(word) || PLACE_STOP.has(word)) return null;
     return '';
   });
-  out = sub(out, /,\s*([A-Z][a-z]{2,})\b/g, 'address', counts, (_match, groups) => {
+  out = sub(out, /,\s*([A-Z][a-z]{2,})\b/g, 'address', counts, (_match, groups, after) => {
     const word = norm(groups[0] ?? '');
     if (!word || word === city || city.split(' ').includes(word) || PLACE_STOP.has(word)) return null;
-    return '';
+    if (doseFollows(after)) return null;
+    // The comma stays, so what follows is not read as part of the item before it.
+    return ',';
   });
 
   const listed = [...(options?.patientNames ?? []), ...(options?.labeled ?? [])];
@@ -340,7 +370,7 @@ export function maskText(text: string, options?: MaskOptions): MaskResult {
   out = maskNamePatterns(out, city, book, counts);
   out = maskFirstNames(out, book, counts);
   out = maskCueNames(out, options?.cueNames ?? [], city, book, counts);
-  if (textHasRareCondition(source)) {
+  if (textHasRareCondition(options?.rareSource ?? source)) {
     counts.rare += 1;
     const cityDisplay = (options?.doctorCity ?? '').trim();
     out = applyRareRule(out, city);
@@ -401,7 +431,7 @@ function sub(
   pattern: RegExp,
   kind: MaskKind,
   counts: MaskCounts,
-  replacer: (match: string, groups: string[]) => string | null
+  replacer: (match: string, groups: string[], after: string) => string | null
 ): string {
   const flags = pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`;
   const re = new RegExp(pattern.source, flags);
@@ -412,7 +442,8 @@ function sub(
       const value = args[i];
       groups.push(typeof value === 'string' ? value : '');
     }
-    const next = replacer(match, groups);
+    const whole = String(args[args.length - 1]);
+    const next = replacer(match, groups, whole.slice(Number(args[args.length - 2]) + match.length));
     if (next === null || next === match) return match;
     counts[kind] += 1;
     return next;
@@ -604,7 +635,7 @@ function maskNamePatterns(input: string, city: string, book: string[], counts: M
   });
   out = sub(out, /\b([A-Z][a-z]{2,})\s+([A-Z][a-z]{2,})\b/g, 'name', counts, (_match, groups) => {
     const person = `${groups[0] ?? ''} ${groups[1] ?? ''}`;
-    if (!usableName(person, city)) return null;
+    if (!usableName(person, city) || isAppPhrase(person)) return null;
     return assign(book, person);
   });
   out = sub(

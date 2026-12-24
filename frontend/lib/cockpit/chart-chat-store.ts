@@ -16,6 +16,8 @@ export interface ChartChatTurn {
   text: string;
   operations?: ChartEditOperation[];
   failed?: boolean;
+  /** Why it was not answered, in words for the doctor. */
+  why?: string;
   /** A short line under the reply, such as "Nothing to undo." */
   note?: string;
 }
@@ -63,7 +65,7 @@ export function pushChartTurn(turn: Omit<ChartChatTurn, "id">): string {
 
 export function patchChartTurn(
   id: string,
-  patch: Partial<Pick<ChartChatTurn, "failed" | "text" | "operations" | "note">>,
+  patch: Partial<Pick<ChartChatTurn, "failed" | "text" | "operations" | "note" | "why">>,
 ): void {
   snapshot = {
     ...snapshot,

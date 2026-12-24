@@ -3,6 +3,7 @@
 import InstagramConnect from "@/components/settings/InstagramConnect";
 import { VerificationBanner } from "@/components/dashboard/verification/VerificationBanner";
 import { SettingsPageShell } from "@/components/settings/SettingsPageShell";
+import { useMyPlanQuery } from "@/hooks/queries/useMyPlanQuery";
 import { useSessionAccessToken } from "@/hooks/useSessionAccessToken";
 
 /**
@@ -11,6 +12,7 @@ import { useSessionAccessToken } from "@/hooks/useSessionAccessToken";
  */
 export default function IntegrationsPage() {
   const { token, isLoading } = useSessionAccessToken();
+  const { data: plan } = useMyPlanQuery(token ?? "");
 
   if (isLoading || !token) {
     return (
@@ -35,7 +37,10 @@ export default function IntegrationsPage() {
         <h2 id="channels-heading" className="sr-only">
           Channel connections
         </h2>
-        <InstagramConnect token={token} />
+        <InstagramConnect
+          token={token}
+          socialLocked={plan?.socialOpen === false}
+        />
       </section>
     </div>
   );

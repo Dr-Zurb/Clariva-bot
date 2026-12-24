@@ -18,7 +18,7 @@
 
 **Market:** Global from day 1 (India, US, UK, EU) — 2M+ doctors on social media worldwide.
 
-**Revenue:** SaaS subscription (₹999/month in India, ~$12/month internationally; free tier available).
+**Revenue:** SaaS subscription in India, two flat plans per doctor: Clinic ₹1,999 and Creator ₹3,499 a month ([price sheet](../../business/NOTE-2026-12-14-price-sheet.md)).
 
 **Tech Stack:** Node.js + Express + Supabase (PostgreSQL) + BullMQ (Redis queues) + OpenAI + Instagram Graph API + Razorpay (India) + PayPal (International, later Stripe).
 

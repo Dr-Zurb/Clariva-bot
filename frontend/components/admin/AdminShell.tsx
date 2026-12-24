@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ArrowLeft,
+  LifeBuoy,
   Menu,
   ShieldCheck,
   UserRound,
@@ -18,6 +19,7 @@ const NAV = [
   { href: "/admin/doctors", label: "Doctors", icon: Users },
   { href: "/admin/verifications", label: "Verifications", icon: ShieldCheck },
   { href: "/admin/clinic-staff", label: "Staff", icon: UserRound },
+  { href: "/admin/support", label: "Help requests", icon: LifeBuoy },
 ] as const;
 
 /**

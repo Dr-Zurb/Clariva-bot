@@ -51,6 +51,14 @@ export function mapConsultationTypeToModality(
   return fallback;
 }
 
+/**
+ * The ledger also holds in-clinic visits, which no plan counts or charges for.
+ * Every reader that counts consults for a doctor's plan goes through this.
+ */
+export function isTeleconsult(row: { modality?: unknown }): boolean {
+  return row.modality !== 'in_person';
+}
+
 export async function recordBillableConsult(
   input: RecordBillableConsultInput,
   correlationId: string

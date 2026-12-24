@@ -137,4 +137,13 @@ describe('Halo Sense mask', () => {
     expect(place.text).not.toMatch(/Kothrud/);
     expect(place.counts.address).toBe(1);
   });
+
+  it('does not read a screen or a product as a person, and still hides a name beside one', () => {
+    const mask = (text: string): string => maskText(text, { now: MASK_NOW, doctorCity: 'Pune' }).text;
+    for (const line of ['how do i use Social Board', 'where is Booking Rules', 'Can I pay by Google Pay?', 'Is there an app on the Play Store?']) {
+      expect(mask(line)).toBe(line);
+    }
+    expect(mask('cancel Riya Booking')).toBe('cancel Patient A');
+    expect(mask('is Riya Sharma on Social Board')).toBe('is Patient A on Social Board');
+  });
 });

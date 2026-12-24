@@ -60,6 +60,23 @@ describe('app help', () => {
     expect(appHelpSkill.checkReply({ kind: 'draft', text: 'no', draft: 'no' })).toBeNull();
   });
 
+  it('turns a page written as a raw link into the link button', () => {
+    const page = '/dashboard/settings/integrations';
+    const said = (text: string) => finalizeReply(appHelpSkill, { kind: 'text', text });
+    expect(said(`Open [Integrations](${page}) to connect Instagram.`)).toEqual({
+      kind: 'link',
+      text: 'Open Integrations to connect Instagram.',
+      pageKey: page,
+      pageName: 'Integrations',
+    });
+    expect(said(`Connect Instagram there. [Open Integrations](${page})`)).toMatchObject({
+      kind: 'link',
+      text: 'Connect Instagram there.',
+      pageKey: page,
+    });
+    expect(said('Open [This](/dashboard/nope).')).toEqual({ kind: 'text', text: 'Open This.' });
+  });
+
   it('answers a clinical question and a patient question without the model', () => {
     const clinical = appHelpSkill.localReply?.({
       question: 'What medicine should I give for a fever?',

@@ -5,6 +5,7 @@
  * Email is returned to the authenticated admin UI but must never be logged (PII).
  */
 
+import type { DoctorPlan } from '../services/billing/plan-service';
 import type { VerificationStatus } from './doctor-verification';
 
 export const ADMIN_DOCTOR_FUNNEL_STATUSES = [
@@ -30,4 +31,8 @@ export interface AdminDoctorListItem {
   verificationStatus: VerificationStatus | null;
   lastSignInAt: string | null;
   createdAt: string | null;
+  /** A front desk or editor login. It has no plan. */
+  isStaff: boolean;
+  /** Null until the doctor first opens the app. */
+  plan: DoctorPlan | null;
 }

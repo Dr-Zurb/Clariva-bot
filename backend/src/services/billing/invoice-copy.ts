@@ -2,7 +2,13 @@
  * Invoice wording (P2-D7). Technology, never commission.
  */
 
-export function invoiceDescription(billableCount: number, monthLabel: string): string {
+/** A flat month names no consults, because none of them were charged for. */
+export function invoiceDescription(
+  billableCount: number,
+  monthLabel: string,
+  meteredMinor: number
+): string {
+  if (meteredMinor === 0) return `Platform subscription — ${monthLabel}`;
   return `Platform subscription and usage — ${billableCount} consultations, ${monthLabel}`;
 }
 
@@ -59,9 +65,9 @@ export function invoicePdfPlainText(copy: InvoicePdfCopyInput): string {
     `Invoice ${copy.invoiceNumber}`,
     `Period ${copy.billingPeriod}`,
     copy.description,
-    `Consultations ${copy.billableCount}`,
+    copy.meteredMinor > 0 ? `Consultations ${copy.billableCount}` : '',
     `Subscription ${rupees(copy.baseMinor)}`,
-    `Usage ${rupees(copy.meteredMinor)}`,
+    copy.meteredMinor > 0 ? `Usage ${rupees(copy.meteredMinor)}` : '',
     copy.adjustmentsMinor !== 0 ? `Adjustments ${rupees(copy.adjustmentsMinor)}` : '',
     `Taxable value ${rupees(copy.subtotalMinor)}`,
     `GST 18% ${rupees(copy.gstMinor)}`,

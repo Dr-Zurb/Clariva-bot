@@ -12,6 +12,7 @@ import { HaloSensePanel } from "@/components/liora/HaloSensePanel";
 import { useHaloSensePanel } from "@/components/liora/useHaloSensePanel";
 import { useHaloSenseServer } from "@/components/liora/useHaloSenseServer";
 import { isHaloSenseEnabled } from "@/lib/liora/enabled";
+import { HelpProvider } from "@/components/help/HelpProvider";
 import { MyNotesProvider } from "@/components/my-notes/MyNotesProvider";
 import { Header } from "./Header";
 import { Sidebar } from "./Sidebar";
@@ -23,6 +24,7 @@ import {
   useDashboardLiveFocus,
 } from "./DashboardLiveFocusContext";
 import { useDashboardCounts } from "@/hooks/useDashboardCounts";
+import { useMyPlanQuery } from "@/hooks/queries/useMyPlanQuery";
 import { useOnboardingStatusQuery } from "@/hooks/queries/useOnboardingStatusQuery";
 import { useVerificationStatusQuery } from "@/hooks/queries/useVerificationStatusQuery";
 import { NavPerfTracker } from "@/lib/nav-perf/nav-timing";
@@ -162,10 +164,12 @@ function DashboardShellInner({
   const handleOpenPalette = useCallback(() => setPaletteOpen(true), []);
 
   const accessToken = token ?? "";
+  const { data: plan } = useMyPlanQuery(accessToken);
+  const socialOpen = plan?.socialOpen === true;
   useEffect(() => {
-    if (!accessToken) return;
+    if (!accessToken || !socialOpen) return;
     warmSocial(accessToken);
-  }, [accessToken]);
+  }, [accessToken, socialOpen]);
   const { counts } = useDashboardCounts(accessToken);
   const { data: onboarding } = useOnboardingStatusQuery(accessToken);
   const { data: verification } = useVerificationStatusQuery(accessToken);
@@ -186,6 +190,7 @@ function DashboardShellInner({
   }, []);
 
   return (
+    <HelpProvider token={accessToken}>
     <MyNotesProvider token={accessToken}>
     <HaloSenseHandoffProvider>
     <HaloSenseIdeaPageProvider onChange={setSheetPage}>
@@ -224,6 +229,7 @@ function DashboardShellInner({
           onToggleCollapse={handleToggleCollapse}
           hideGettingStarted={hideGettingStarted}
           token={accessToken}
+          socialLocked={plan?.socialOpen === false}
         />
         <main
           className={cn(
@@ -262,6 +268,7 @@ function DashboardShellInner({
             ideaTitles={haloSense.pageKey === "/dashboard/social" ? ideaBridge?.titles : undefined}
             onAddIdeas={ideaBridge?.add}
             boardCounts={haloSense.pageKey === "/dashboard/social" ? ideaBridge?.counts : undefined}
+            socialLocked={plan?.socialOpen === false}
           />
         ) : null}
       </div>
@@ -279,5 +286,6 @@ function DashboardShellInner({
     </HaloSenseIdeaPageProvider>
     </HaloSenseHandoffProvider>
     </MyNotesProvider>
+    </HelpProvider>
   );
 }

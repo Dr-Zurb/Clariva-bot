@@ -15,6 +15,7 @@ import {
   monthLabelForPeriod,
 } from './invoice-copy';
 import { billForSubscription, ensureSubscription } from './subscription-service';
+import { isTeleconsult } from './usage-ledger-service';
 
 export interface IssuedInvoice {
   id: string;
@@ -65,7 +66,7 @@ export async function issueInvoice(
 
   const { data: ledger, error: ledgerError } = await admin
     .from('billable_consults')
-    .select('id, status')
+    .select('id, status, modality')
     .eq('doctor_id', doctorId)
     .eq('billing_period', billingPeriod);
 
@@ -73,7 +74,7 @@ export async function issueInvoice(
     throw new InternalError('Failed to load ledger for invoice');
   }
 
-  const rows = ledger ?? [];
+  const rows = (ledger ?? []).filter(isTeleconsult);
   const billableCount = rows.filter((r) => r.status === 'billable').length;
   const notBilledCount = rows.filter((r) => r.status !== 'billable').length;
   const bill = billForSubscription(billableCount, subscription, billingPeriod);
@@ -233,6 +234,10 @@ function toIssued(row: Record<string, unknown>): IssuedInvoice {
     capApplied: row.cap_applied as boolean,
     status: row.status as string,
     issuedAt: (row.issued_at as string | null) ?? null,
-    description: invoiceDescription(billableCount, monthLabelForPeriod(billingPeriod)),
+    description: invoiceDescription(
+      billableCount,
+      monthLabelForPeriod(billingPeriod),
+      row.metered_minor as number
+    ),
   };
 }

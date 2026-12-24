@@ -8,7 +8,7 @@
 import { LIORA_PAGES } from '../pages';
 
 /** Must hold the whole guide: past it, the list of all pages loses its end. */
-export const GUIDE_SLICE_LIMIT = 9500;
+export const GUIDE_SLICE_LIMIT = 9800;
 
 export interface GuideSetting {
   label: string;
@@ -36,6 +36,7 @@ const GLOSSARY = [
   'The public page is where patients book.',
   'The booking link opens that page.',
   'Social cards sit in Ideas, Chosen, Making, and Ready.',
+  'AxoAid takes 100 questions a day, visits included. A new doctor starts free, with 300 in total; Billing shows how many are left.',
   'To cancel a visit, open it, then More options (the three dots), then Cancel appointment. It asks first and cannot be undone. The patient is not told and no money is returned. It is offered only before the patient has arrived.',
   'To move a visit to another day or time, open it, then More options (the three dots), then Reschedule. Pick a date and a free time, then confirm. It is offered only before the patient has arrived. A cancelled or no-show visit cannot be moved; its Book again button makes a new visit for the same patient. The patient is not told either way.',
   'Opening an in-clinic visit for today marks the patient as arrived, so to move or cancel it without that, use Reschedule, or Cancel appointment (Cancel slot on a slot day), in the three-dot menu of its row in the OPD list. On a queue day phones and small tablets have no row menu; the front desk can do it there.',
@@ -48,6 +49,7 @@ const GLOSSARY = [
   'The Exam cards icon shows, hides and moves the cards for every visit; This visit adds one for one patient. The speciality sets the starting cards. A filled card always shows. "Rest normal" marks only the cards kept there. Each joint has a row for each side. Thyroid swelling is on General.',
   'In Reports, click an uploaded scan to see it in a popup over the visit. The popup can zoom, fit, rotate, go to a page, find a word in a PDF, download, print, and fill the window. A locked PDF asks for its password there. Arrows move between files, and Open original opens the file in a new tab.',
   'My notes, on the top bar of every page and visit, holds the doctor\'s own notes: a page for each day, and pages they name, such as Topics to study. Lines can be headings, ticks, bullets, numbers, links and pictures, with bold and the like, and save by themselves. Move to puts the selected lines on another page. Press the page name at the top for the list of pages; the dots beside a page rename or delete it. Ctrl J (Cmd J on a Mac) opens it, and Open full gives more room. Only the doctor sees them; AxoAid cannot.',
+  'Help, on the top bar of every page and visit, sends a question, problem, idea or complaint to the Axolem team, who are people. My requests, inside it, shows the answers.',
   'Saved templates show up in the search boxes of a visit: type two letters of the template\'s name, then click it. Enter alone always adds the typed words, except in Investigations / orders, where it can take a template. A template only adds. What is already written stays as it is, a complaint comes without its duration and severity, a test without its value and date, and a surgery without how long ago it was. A whole-visit or Objective template leaves vitals out; the Vitals section has its own. The line under the box says what was added, with Undo. The Templates button at the top of a section adds the same way. A whole-tab or whole-visit template has one Undo beside its button, which takes all of it off. Undo goes once the doctor changes what was added. Allergies has no template search.',
   'In Investigations / orders, the search box offers the tests the doctor orders most, from finished visits, and their saved templates. The × clears a suggested test. A template goes on the list as one package under its name, with its tests showing. Untick a test to take it off, or use the × to take off the whole package. A panel inside it, such as CBC, opens with its arrow to pick its tests. Changing it for one patient does not change the template. Save as template, at the top of the section, keeps the current list as a set.',
 ].join(' ');
@@ -69,7 +71,7 @@ const extras: Record<
     offered: true,
   },
   '/dashboard/getting-started': {
-    about: 'Getting started is the setup checklist: verification, Instagram, the practice, pricing, and availability.',
+    about: 'Getting started is the setup checklist: verification, Instagram on Creator, the practice, pricing, and availability.',
     reach: 'Sidebar, Getting started.',
     settings: [],
     offered: true,
@@ -216,7 +218,7 @@ const extras: Record<
     offered: true,
   },
   '/dashboard/settings/front-desk': {
-    about: 'Staff is where the doctor adds clinic logins and chooses what each person may do.',
+    about: 'Staff is where the doctor adds clinic logins and chooses what each person may do. Editor logins need Creator.',
     reach: 'Settings, Staff.',
     settings: [
       { label: 'People', changes: 'The clinic logins.' },
@@ -224,7 +226,7 @@ const extras: Record<
     offered: true,
   },
   '/dashboard/settings/integrations': {
-    about: 'Integrations connects Instagram so the doctor can post content.',
+    about: 'Integrations connects Instagram so the doctor can post content. Connecting needs Creator.',
     reach: 'Settings, Integrations.',
     settings: [
       { label: 'Instagram', changes: 'Connects the doctor\'s Instagram for posting.' },
@@ -232,10 +234,11 @@ const extras: Record<
     offered: true,
   },
   '/dashboard/settings/billing': {
-    about: 'Billing shows the subscription, this month\'s consults, and invoices. AxoAid does not quote a price. The figures are on this page.',
+    about: 'Billing shows the plan, this month\'s teleconsults, and invoices. In-clinic visits are not counted. There are two plans: Clinic, and Creator, which adds Social. Creator starts at once. Clinic starts on the first of next month. AxoAid does not quote a price. The figures are on this page.',
     reach: 'Settings, Billing.',
     settings: [
-      { label: 'Not billed', changes: 'Consults that have not been billed.' },
+      { label: 'Move to Creator, Move to Clinic', changes: 'The plan. A doctor on an agreed price writes to founder@axolem.com instead.' },
+      { label: 'Teleconsults this month', changes: 'The teleconsults counted this month, with the date and time of each.' },
       { label: 'Invoices', changes: 'The invoice list.' },
     ],
     offered: true,
@@ -253,7 +256,7 @@ const extras: Record<
     offered: true,
   },
   '/dashboard/social': {
-    about: 'The Social board is where cards move through Ideas, Chosen, Making, and Ready. AxoAid can explain the board. She does not write or post a card in this version.',
+    about: 'The Social board is where cards move through Ideas, Chosen, Making, and Ready. AxoAid can explain the board. She does not write or post a card in this version. Social needs Creator. On Clinic it opens locked, with a sample or the doctor\'s own posts, and nothing can be changed. Locked posts are kept, and timed ones are not sent.',
     reach: 'Sidebar, Social.',
     settings: [
       { label: 'Ideas', changes: 'Cards the doctor is still thinking about.' },

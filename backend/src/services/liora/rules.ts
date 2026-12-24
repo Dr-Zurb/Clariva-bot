@@ -5,7 +5,7 @@
  */
 
 import { redactPhiForAI } from '../ai-service';
-import { maskHaloSenseFields, type MaskFieldInput } from './mask-fields';
+import { maskHaloSenseFields, type ClinicalShield, type MaskFieldInput } from './mask-fields';
 import { emptyMaskCounts, type MaskCounts } from './mask';
 import { HALO_SENSE_NOTE_LIMIT } from './notes';
 import {
@@ -116,6 +116,10 @@ export interface LioraSkill {
    * It may not declare notes, the board, content, the profile, the app, or counts.
    */
   chart?: boolean;
+  /** Reads its answer off the text it is given, so it runs on the cheaper model. */
+  light?: boolean;
+  /** Clinical words the mask leaves in place. Read once per ask. Omitted on Today's skills. */
+  clinicalShield?: () => ClinicalShield;
   dataClasses: readonly LioraDataClass[];
   replyKinds: readonly LioraReplyKind[];
   /** How freely it writes. Omitted stays strict. */
@@ -216,8 +220,26 @@ function carriedVisit(reply: LioraReply): { turnType?: string; undo?: boolean } 
   };
 }
 
+const PAGE_LINK = /\s*\[([^\]]+)\]\(\s*(\/dashboard[^\s)]*)\s*\)/g;
+
+/**
+ * A page written as "[Billing](/dashboard/...)" is never shown as code.
+ * Inside a sentence the page's name stays. On its own at the end it goes, and the button replaces it.
+ */
+function linkOutOfText(skill: LioraSkill, reply: LioraReply): LioraReply {
+  if ((reply.kind !== 'text' && reply.kind !== 'link') || !reply.text.includes('](')) return reply;
+  const found = [...reply.text.matchAll(PAGE_LINK)].map((match) => match[2]);
+  if (found.length === 0) return reply;
+  const pageKey = reply.kind === 'link' ? reply.pageKey : found.find((key) => key && isOpenablePageKey(key));
+  const asLink = pageKey !== undefined && skill.replyKinds.includes('link');
+  const closed = asLink ? reply.text.replace(/([.!?])(?:\s*\[[^\]]+\]\(\s*\/dashboard[^\s)]*\s*\))+\s*$/, '$1') : reply.text;
+  const text = closed.replace(PAGE_LINK, ' $1').trim();
+  return asLink ? { ...reply, kind: 'link', text, pageKey } : { ...reply, text };
+}
+
 export function finalizeReply(skill: LioraSkill, raw: unknown, input?: LioraTurnInput): LioraReply {
-  const checked = skill.checkReply(raw, input);
+  const answered = skill.checkReply(raw, input);
+  const checked = answered ? linkOutOfText(skill, answered) : null;
   if (!checked || !skill.replyKinds.includes(checked.kind)) {
     return { kind: 'text', text: LIORA_CANNOT_HELP };
   }
@@ -271,6 +293,19 @@ export function finalizeReply(skill: LioraSkill, raw: unknown, input?: LioraTurn
   return { kind: 'text', text, ...carriedNote(checked), ...carriedVisit(checked) };
 }
 
+/** The reply object when the model wrote words first and the JSON after them. */
+function trailingReply(text: string): unknown | null {
+  const at = text.search(/\{\s*"kind"\s*:/);
+  if (at < 0) return null;
+  try {
+    const parsed = JSON.parse(text.slice(at)) as { text?: unknown } | null;
+    if (parsed && typeof parsed.text === 'string' && parsed.text.trim()) return parsed;
+  } catch {
+    // Cut off, or more words after it. The words in front are still the answer.
+  }
+  return { kind: 'text', text: text.slice(0, at).trim() };
+}
+
 export function parseModelReply(text: string): unknown {
   const trimmed = text
     .trim()
@@ -281,7 +316,7 @@ export function parseModelReply(text: string): unknown {
   try {
     return JSON.parse(trimmed) as unknown;
   } catch {
-    return { kind: 'text', text: trimmed };
+    return trailingReply(trimmed) ?? { kind: 'text', text: trimmed };
   }
 }
 
@@ -391,6 +426,7 @@ export function prepareLioraAsk(args: {
         cueNames: args.mask.cueNames,
         doctorCity: args.mask.doctorCity,
         now: args.mask.now,
+        ...(skill.clinicalShield ? { clinical: skill.clinicalShield() } : {}),
       })
     : null;
   const question = masked?.question ?? args.question;
