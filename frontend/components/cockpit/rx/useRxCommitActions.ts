@@ -9,6 +9,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { formatDoctorDisplayName } from "@/lib/auth/doctor-name";
 import { createClient } from "@/lib/supabase/client";
 import {
   buildRxPayload,
@@ -926,11 +927,7 @@ export function useRxCommitActions({
               ? userResp.user.email.split("@")[0]
               : "") ||
             "";
-          const doctorName = rawName
-            ? rawName.toLowerCase().startsWith("dr")
-              ? rawName.replace(/^dr\.?\s*/i, "Dr. ")
-              : `Dr. ${rawName}`
-            : "Doctor";
+          const doctorName = formatDoctorDisplayName(rawName) || "Doctor";
           const settings = settingsRes?.data?.settings ?? null;
           doctorMetaRef.current = {
             doctorName,

@@ -29,6 +29,7 @@ import { Request, RequestHandler, Response } from 'express';
 import { resolveAdviceForOutput } from '../utils/advice-format';
 import { resolveFollowUpForOutput } from '../utils/follow-up-format';
 import { asyncHandler } from '../utils/async-handler';
+import { formatDoctorDisplayName } from '../utils/doctor-name';
 import { successResponse } from '../utils/response';
 import { AppError, NotFoundError, ValidationError } from '../utils/errors';
 import { getSupabaseAdminClient } from '../config/database';
@@ -246,11 +247,7 @@ export const getPublicPrescriptionHandler = asyncHandler(async (req: Request, re
       (typeof meta.full_name === 'string' && meta.full_name.trim()) ||
       (typeof meta.name === 'string' && meta.name.trim()) ||
       '';
-    if (raw) {
-      doctorName = raw.toLowerCase().startsWith('dr')
-        ? raw.replace(/^dr\.?\s*/i, 'Dr. ')
-        : `Dr. ${raw}`;
-    }
+    doctorName = formatDoctorDisplayName(raw) || doctorName;
   } catch {
     // soft-fail; we already set the practice_name fallback.
   }

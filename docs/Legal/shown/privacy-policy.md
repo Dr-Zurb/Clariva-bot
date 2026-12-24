@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Matches the page source on 23 Dec 2026, version `2026-12-23`. Built, not live yet. The site shows the 30 November 2026 page until the next deploy of `main`.
+Matches the page source on 24 Dec 2026, version `2026-12-24`. Built, not live yet. The site shows version `2026-12-23` until the next deploy of `main`.
 
 > **Before it goes live:** in Render, Backend, Environment, `VOICE_TRANSCRIPTION_ENABLED`, `RECORDING_MODE` and `OPENAI_LAB_VISION_ENABLED` must be missing, or `false` (`off` for the second). If one is on, this wording is wrong. *Checked 23 Dec 2026: all three are missing, so off.* If consult voice recording is ever launched, sections 2 and 5 change again: see the [bvr-19 drafts](../../Work/Daily-plans/December%202026/06-12-2026/browser-recording/p3-replay/Tasks/bvr-19-drafts-for-owner.md) §B3.
 
@@ -45,6 +45,8 @@ We also keep payment metadata (gateway reference, amount, status) where a practi
 When you sign up, we keep your name, email, phone, clinic details, and billing records.
 
 When you connect an Instagram or Facebook page, we receive the messages and comments people send to that page, and an access token so we can reply for you.
+
+If you use Social, we also read your own Instagram page: your bio, your link, and your recent posts with their captions and dates. We use this to show you what to improve, and we do not save it. We do save your page's numbers, such as views and followers.
 
 WhatsApp visit messages go out from one Axolem number, with your clinic's name in each message. You do not connect your own WhatsApp account.
 

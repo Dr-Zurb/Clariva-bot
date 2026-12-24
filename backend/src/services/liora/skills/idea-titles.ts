@@ -4,6 +4,7 @@
  */
 
 import { CLINICAL_LINE } from './app-help';
+import { NEVER_WRITE, neverClaim } from './never';
 
 export const IDEA_TITLE_SKILL = 'idea-titles';
 export const IDEA_TITLE_QUICK_MAX = 5;
@@ -117,6 +118,7 @@ export function ideaTitlePrompt(input: {
     'Do not repeat a title already in Ideas or already shown in this chat.',
     'Do not claim anything the profile says the doctor will not claim.',
     'Do not diagnose, name a medicine, or name a dose.',
+    NEVER_WRITE,
     'A blank steer means everyday topics for this specialty and city.',
     `Reply as JSON only: {"titles":["..."]} with exactly ${input.count} titles.`,
   ];
@@ -155,7 +157,11 @@ function cleanTitle(value: string): string {
     .trim();
 }
 
-/** The first `count` titles that are new. Null when the model came up short. */
+/**
+ * The first `count` titles that are new and make no claim on the never list.
+ * The list can come back shorter when a title was dropped for its claim. Null
+ * when the model came up short, or when nothing is left.
+ */
 export function readIdeaTitles(
   raw: unknown,
   count: number,
@@ -168,6 +174,7 @@ export function readIdeaTitles(
     avoid.map((item) => item.trim().toLowerCase()).filter((item) => item.length > 0)
   );
   const titles: string[] = [];
+  let claims = 0;
   for (const item of list) {
     if (typeof item !== 'string') continue;
     const title = cleanTitle(item);
@@ -175,8 +182,12 @@ export function readIdeaTitles(
     const key = title.toLowerCase();
     if (blocked.has(key)) continue;
     if (titles.some((existing) => existing.toLowerCase() === key)) continue;
+    if (neverClaim(title)) {
+      claims += 1;
+      continue;
+    }
     titles.push(title);
     if (titles.length === count) return titles;
   }
-  return null;
+  return titles.length > 0 && titles.length + claims >= count ? titles : null;
 }

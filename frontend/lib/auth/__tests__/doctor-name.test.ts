@@ -15,6 +15,12 @@ describe("stripDoctorPrefix", () => {
     expect(stripDoctorPrefix("Ada Sharma")).toBe("Ada Sharma");
   });
 
+  it("keeps a name that starts with the letters Dr", () => {
+    expect(stripDoctorPrefix("Dr")).toBe("Dr");
+    expect(stripDoctorPrefix("Drishti Rao")).toBe("Drishti Rao");
+    expect(stripDoctorPrefix("Dr. Drishti Rao")).toBe("Drishti Rao");
+  });
+
   it("keeps a trailing space so a last name can be typed", () => {
     expect(stripDoctorPrefix("Ada ")).toBe("Ada ");
     expect(stripDoctorPrefix("Ada Sharma ")).toBe("Ada Sharma ");
@@ -36,7 +42,13 @@ describe("formatDoctorDisplayName", () => {
     expect(formatDoctorDisplayName("dr Ada")).toBe("Dr. Ada");
   });
 
+  it("keeps a name that starts with the letters Dr", () => {
+    expect(formatDoctorDisplayName("Drishti Rao")).toBe("Dr. Drishti Rao");
+    expect(formatDoctorDisplayName("Dr. Drona Singh")).toBe("Dr. Drona Singh");
+  });
+
   it("returns empty for blank", () => {
+    expect(formatDoctorDisplayName("Dr")).toBe("");
     expect(formatDoctorDisplayName("   ")).toBe("");
     expect(formatDoctorDisplayName("Dr.")).toBe("");
   });

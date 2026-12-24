@@ -50,6 +50,8 @@ export type SocialCardWords = {
   shareToStory?: boolean;
   /** Comments stay closed. Set after the photo is up. */
   commentsOff?: boolean;
+  /** The doctor took the registration line off this one post. */
+  noRegistrationLine?: boolean;
   music?: string;
   stickers?: string;
   productTag?: string;
@@ -203,7 +205,7 @@ type CardEnvelope = { card: SocialCard };
 type ListEnvelope = { cards: SocialCard[] };
 type UploadEnvelope = { path: string; token: string };
 
-async function socialRequest<T>(
+export async function socialRequest<T>(
   token: string,
   path: string,
   init?: { method?: string; body?: unknown; keepalive?: boolean }
@@ -754,6 +756,16 @@ export type SocialAnalyticsReport = {
   posts: SocialAnalyticsPost[];
   sentence: { text: string; title: string | null } | null;
 };
+
+export type SocialRegistrationLine = {
+  /** Null until the registration is verified. */
+  line: string | null;
+  status: "ready" | "no_qualification" | "in_review" | "not_verified";
+};
+
+export function getRegistrationLine(token: string): Promise<SocialRegistrationLine> {
+  return socialRequest<SocialRegistrationLine>(token, "/api/v1/social/cards/registration-line");
+}
 
 export function getSocialAnalytics(
   token: string,

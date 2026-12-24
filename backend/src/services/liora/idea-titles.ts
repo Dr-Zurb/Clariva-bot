@@ -88,7 +88,7 @@ function defaultDeps(): IdeaTitleDeps {
   };
 }
 
-async function callLioraModel(
+export async function callLioraModel(
   prompt: string,
   signal?: AbortSignal
 ): Promise<{ text: string; tokensSent: number; tokensReceived: number }> {
@@ -112,7 +112,7 @@ async function callLioraModel(
   };
 }
 
-async function writeAudit(
+export async function writeAudit(
   metadata: Record<string, unknown>,
   status: 'success' | 'failure',
   doctorId: string,
@@ -128,7 +128,7 @@ async function writeAudit(
   });
 }
 
-async function agreed(store: LioraStore, doctorId: string): Promise<boolean> {
+export async function agreed(store: LioraStore, doctorId: string): Promise<boolean> {
   const row = await store.getAgreement(doctorId);
   return Boolean(row && row.agreedVersion === HALO_SENSE_AGREEMENT_VERSION && !row.withdrawnAt);
 }
@@ -282,8 +282,8 @@ export async function suggestIdeaTitles(
   };
 }
 
-async function countedFailure(
-  full: IdeaTitleDeps,
+export async function countedFailure(
+  full: Pick<IdeaTitleDeps, 'store' | 'audit' | 'modelName'>,
   input: { doctorId: string; correlationId: string },
   day: string,
   baseMeta: Record<string, unknown>

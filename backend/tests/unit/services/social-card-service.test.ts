@@ -1822,7 +1822,7 @@ describe('social cards', () => {
       stage: 'posted' as const,
       format: 'post' as const,
       topic: 'Cough',
-      words: { caption: 'Hello' },
+      words: { caption: 'Hello', noRegistrationLine: true },
       instagram_url: 'https://www.instagram.com/p/DummyPost01/',
       link_code: '23456789AB',
       visit_count: 3,
@@ -1862,6 +1862,8 @@ describe('social cards', () => {
       words: { caption: 'Hello' },
       file_path: null,
     });
+    // The line is back on for the new post.
+    expect(inserted.words).toEqual({ caption: 'Hello' });
     expect(inserted).not.toHaveProperty('instagram_url');
     expect(inserted).not.toHaveProperty('scheduled_at');
     expect(inserted).not.toHaveProperty('link_code');

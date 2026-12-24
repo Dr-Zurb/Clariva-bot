@@ -11,7 +11,7 @@
 
 export const LEGAL_DOCUMENTS = [
   { document: 'terms', version: '2026-12-23' },
-  { document: 'privacy', version: '2026-12-23' },
+  { document: 'privacy', version: '2026-12-24' },
 ] as const;
 
 export type LegalDocument = (typeof LEGAL_DOCUMENTS)[number]['document'];

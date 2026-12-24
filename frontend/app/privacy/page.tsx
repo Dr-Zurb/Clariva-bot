@@ -93,6 +93,12 @@ export default function PrivacyPage() {
             reply for you.
           </p>
           <p>
+            If you use Social, we also read your own Instagram page: your bio, your
+            link, and your recent posts with their captions and dates. We use this
+            to show you what to improve, and we do not save it. We do save your
+            page&apos;s numbers, such as views and followers.
+          </p>
+          <p>
             WhatsApp visit messages go out from one Axolem number, with your
             clinic&apos;s name in each message. You do not connect your own
             WhatsApp account.

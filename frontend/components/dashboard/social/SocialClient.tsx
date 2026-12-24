@@ -10,6 +10,7 @@ import { Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SocialAnalytics } from "./SocialAnalytics";
 import { SocialBoard } from "./SocialBoard";
+import { SocialCheckUp } from "./SocialCheckUp";
 import { SocialSchedule } from "./SocialSchedule";
 import {
   binDaysLeft,
@@ -126,6 +127,7 @@ export function SocialClient({
           aria-labelledby="social-tab-analytics"
           className="min-h-0 flex-1 overflow-y-auto"
         >
+          <SocialCheckUp token={token} />
           <SocialAnalytics
             token={token}
             onUsed={(id) => {

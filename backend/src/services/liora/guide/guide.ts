@@ -263,6 +263,8 @@ const extras: Record<
       { label: 'Chosen', changes: 'Cards the doctor has picked to make.' },
       { label: 'Making', changes: 'Cards being made.' },
       { label: 'Ready', changes: 'Cards ready to post.' },
+      { label: 'Your Instagram check-up', changes: 'Top of Analytics. What to fix on the doctor\'s page, and a new bio to copy. Needs Instagram connected.' },
+      { label: 'Your plan', changes: 'Under the check-up. Topics, audience, language, posts a week, a series. AxoAid can suggest it.' },
     ],
     offered: true,
   },
@@ -278,6 +280,11 @@ const extras: Record<
     settings: [
       { label: 'Hook', changes: 'The first line of a Reel.' },
       { label: 'Caption', changes: 'The words under a Post or a Reel.' },
+      {
+        label: 'Registration line',
+        changes:
+          'Whether this post ends with the doctor\'s name, qualification, and registration number. It is on by default, and it needs a verified registration.',
+      },
     ],
     offered: true,
   },

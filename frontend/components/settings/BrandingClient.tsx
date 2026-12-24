@@ -31,6 +31,7 @@ import {
   type LetterheadImageFit,
   type LetterheadTextSize,
 } from "@/lib/letterhead-heading";
+import { formatDoctorDisplayName } from "@/lib/auth/doctor-name";
 import { createClient } from "@/lib/supabase/client";
 import type {
   DoctorSettings,
@@ -204,15 +205,6 @@ function HexColorField({
       </div>
     </div>
   );
-}
-
-function formatDoctorDisplayName(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return "Your name";
-  if (trimmed.toLowerCase().startsWith("dr")) {
-    return trimmed.replace(/^dr\.?\s*/i, "Dr. ");
-  }
-  return `Dr. ${trimmed}`;
 }
 
 function toForm(s: DoctorSettings): BrandingForm {
@@ -498,7 +490,7 @@ export function BrandingClient({ token }: BrandingClientProps) {
         (typeof meta.full_name === "string" && meta.full_name) ||
         (typeof meta.name === "string" && meta.name) ||
         "";
-      setDoctorName(formatDoctorDisplayName(raw));
+      setDoctorName(formatDoctorDisplayName(raw) || "Your name");
     })();
     return () => {
       cancelled = true;

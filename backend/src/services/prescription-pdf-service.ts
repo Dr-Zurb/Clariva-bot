@@ -50,6 +50,7 @@ import { DateTime } from 'luxon';
 
 import { getSupabaseAdminClient } from '../config/database';
 import { logger } from '../config/logger';
+import { formatDoctorDisplayName } from '../utils/doctor-name';
 import { InternalError, NotFoundError, PrescriptionMedicinesMismatchError } from '../utils/errors';
 import { assertUnsentForRegenerate } from '../utils/prescription-pdf-freeze';
 import {
@@ -185,9 +186,8 @@ async function getDoctorDisplayName(
       '';
     const raw = own || (data.user.email ? data.user.email.split('@')[0] : '');
     if (!raw) return null;
-    const name = raw.toLowerCase().startsWith('dr')
-      ? raw.replace(/^dr\.?\s*/i, 'Dr. ')
-      : `Dr. ${raw}`;
+    const name = formatDoctorDisplayName(raw);
+    if (!name) return null;
     return { name, fromEmail: !own };
   } catch (err) {
     logger.warn(

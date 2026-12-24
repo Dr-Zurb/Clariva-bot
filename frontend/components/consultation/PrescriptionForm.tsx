@@ -2,6 +2,7 @@
 
 import type { PlanSectionId } from "@/lib/cockpit/plan-section-order";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { formatDoctorDisplayName } from "@/lib/auth/doctor-name";
 import { createClient } from "@/lib/supabase/client";
 import {
   RxFormProvider,
@@ -737,11 +738,7 @@ function PrescriptionFormBody({
           (typeof meta.name === "string" && meta.name.trim()) ||
           (userResp.user?.email ? userResp.user.email.split("@")[0] : "") ||
           "";
-        const doctorName = rawName
-          ? rawName.toLowerCase().startsWith("dr")
-            ? rawName.replace(/^dr\.?\s*/i, "Dr. ")
-            : `Dr. ${rawName}`
-          : "Doctor";
+        const doctorName = formatDoctorDisplayName(rawName) || "Doctor";
         const settings = settingsRes?.data?.settings ?? null;
         doctorMetaRef.current = {
           doctorName,

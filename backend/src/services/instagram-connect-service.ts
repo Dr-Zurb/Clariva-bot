@@ -25,6 +25,7 @@ import {
   ValidationError,
 } from '../utils/errors';
 import { handleSupabaseError } from '../utils/db-helpers';
+import { forgetInstagramAccount } from './social-check-up-service';
 import type { InstagramConnectStatePayload } from '../types/instagram-connect';
 import type { InsertDoctorInstagram } from '../types/database';
 import { instagramAccountNameForGreeting } from '../utils/instagram-greeting-copy';
@@ -1234,6 +1235,8 @@ export async function disconnectInstagram(
   if (error) {
     handleSupabaseError(error, correlationId ?? '');
   }
+
+  forgetInstagramAccount(doctorId);
 
   logger.info(
     { correlationId, doctorId },
