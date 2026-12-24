@@ -250,6 +250,7 @@ topic       TEXT NULL
 words       JSONB NOT NULL DEFAULT '{}'
 file_path   TEXT NULL
 source_url  TEXT NULL
+axoaid_reason TEXT NULL  -- why AxoAid added it (migration 313), 1-200 characters, NULL on a card a person made. Do not log
 scheduled_at TIMESTAMPTZ NULL
 make_at     TIMESTAMPTZ NULL
 editor_name TEXT NULL
@@ -711,7 +712,23 @@ Both go when the doctor's login is deleted. The versions in force are in `backen
 
 ### `social_posting_plans` (migration 312)
 
-The plan a doctor makes for their Instagram page. One row per `doctor_id`: `topics` (one to three), `audience`, `language`, `posts_per_week` (1 to 7), `series`, `pace_since`, `created_at`, `updated_at`. `pace_since` moves only when `posts_per_week` changes, and the check-up judges the pace once it is four weeks old. The words are the doctor's own and are never logged. Nothing read from Instagram is stored here. The row goes when the doctor's login is deleted.
+The plan a doctor makes for their Instagram page. One row per `doctor_id`: `topics` (one to three), `audience`, `language`, `posts_per_week` (1 to 7), `series`, `weekly_ideas` (migration 313, on by default), `pace_since`, `created_at`, `updated_at`. `pace_since` moves only when `posts_per_week` changes, and the check-up judges the pace once it is four weeks old. The words are the doctor's own and are never logged. Nothing read from Instagram is stored here. The row goes when the doctor's login is deleted.
+
+**RLS:** on, with no policy. Only the server.
+
+---
+
+### `social_idea_weeks` (migration 313)
+
+One row per `doctor_id` and `week_start` (a Monday in the doctor's timezone) of AxoAid's weekly ideas: `added` (0 to 20) and `claimed_at`. The row is taken before anything is written, so two servers, or a restart, cannot add a week twice. `added` 0 is a week that did not finish, and the hourly job tries it again a day after `claimed_at`. No title and no number from Instagram is kept here. The row goes when the doctor's login is deleted.
+
+**RLS:** on, with no policy. Only the server.
+
+---
+
+### `social_instagram_post_stats` (migration 314)
+
+Numbers of posts a doctor put up straight from Instagram, for What worked. One row per doctor and Instagram post id: views, saves, shares, watch time, and when it was measured. Posts on the board stay in `social_card_stats`. A row with no numbers is a post Instagram would not measure. There is no caption, link, or post date here, because the privacy page says those are not saved. Rows go when the doctor disconnects Instagram, when the login is deleted, and 200 days after the last measurement.
 
 **RLS:** on, with no policy. Only the server.
 

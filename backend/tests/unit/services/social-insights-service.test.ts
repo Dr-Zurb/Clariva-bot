@@ -89,8 +89,8 @@ describe('social insights', () => {
         { span: 30, reach: 100, previousReach: 80, interactions: 30, previousInteractions: 10 },
       ],
       stats: [
-        { cardId: 'a', views: 11, likes: 2, comments: null, saves: 0 },
-        { cardId: 'b', views: null, likes: null, comments: null, saves: null },
+        { cardId: 'a', views: 11, likes: 2, comments: null, saves: 0, shares: 1, watchMs: 4000 },
+        { cardId: 'b', views: null, likes: null, comments: null, saves: null, shares: null, watchMs: null },
       ],
     });
     expect(shown.instagram?.tiles.views).toEqual({ value: 8, previous: 3 });

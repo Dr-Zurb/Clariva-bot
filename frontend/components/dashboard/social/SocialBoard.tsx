@@ -794,6 +794,7 @@ function CardFace({
     (column) => column.kind !== card.stage && (column.kind !== "ready" || card.hasFile)
   );
   const next = nextColumn(columns, card);
+  const fromAxoAid = card.stage === "thoughts" && Boolean(card.axoaidReason);
   const startStage = card.stage === "chosen" || card.stage === "making" ? card.stage : null;
   const startLine = startStage ? makeLine(card.makeAt, startStage) : null;
   const startLate = startStage ? makeTone(card.makeAt, startStage) === "late" : false;
@@ -863,6 +864,11 @@ function CardFace({
               >
                 Refresh
               </button>
+            ) : null}
+            {fromAxoAid ? (
+              <p className="mt-1 text-xs text-muted-foreground line-clamp-3">
+                <span className="font-medium text-primary">From AxoAid.</span> {card.axoaidReason}
+              </p>
             ) : null}
             {card.stage === "ready" ? (
               <p className="mt-1 text-xs text-muted-foreground">{readyLine(card.scheduledAt, Date.now(), postsByHand(card.words))}</p>
@@ -964,7 +970,7 @@ function CardFace({
                   }}
                   className="block w-full px-3 py-1.5 text-left text-sm text-destructive hover:bg-muted"
                 >
-                  Delete
+                  {fromAxoAid ? "Not for me" : "Delete"}
                 </button>
               </div>
             ) : null}

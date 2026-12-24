@@ -23,6 +23,8 @@ import {
 } from "./social-check-up";
 
 const BLANK: PostingPlanFields = { topics: [], audience: "", language: "", postsPerWeek: 2, series: "" };
+/** AxoAid adds one more than the posts a week, up to this. */
+const IDEAS_A_WEEK_MAX = 6;
 const PACES = Array.from({ length: PLAN_POSTS_MAX }, (_, at) => at + 1);
 
 function paceLabel(count: number): string {
@@ -36,15 +38,18 @@ function threeTopics(topics: readonly string[]): string[] {
 function PlanForm({
   token,
   start,
+  weeklyIdeas,
   onSaved,
   onCancel,
 }: {
   token: string;
   start: PostingPlanFields;
+  weeklyIdeas: boolean;
   onSaved: (plan: PostingPlan) => void;
   onCancel?: () => void;
 }): JSX.Element {
   const [fields, setFields] = useState<PostingPlanFields>({ ...start, topics: threeTopics(start.topics) });
+  const [weekly, setWeekly] = useState(weeklyIdeas);
   const [busy, setBusy] = useState<"suggest" | "save" | null>(null);
   const [suggested, setSuggested] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -79,7 +84,10 @@ function PlanForm({
     setBusy("save");
     setError(null);
     try {
-      onSaved(await savePostingPlan(token, { ...fields, topics }));
+      const { audience, language, postsPerWeek, series } = fields;
+      onSaved(
+        await savePostingPlan(token, { topics, audience, language, postsPerWeek, series, weeklyIdeas: weekly })
+      );
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Could not save the plan.");
       setBusy(null);
@@ -165,6 +173,21 @@ function PlanForm({
           />
         </label>
       </fieldset>
+      {isHaloSenseEnabled() ? (
+        <label className="flex items-start gap-2 text-sm text-foreground">
+          <input
+            type="checkbox"
+            checked={weekly}
+            disabled={busy !== null}
+            onChange={(event) => setWeekly(event.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+          />
+          <span>
+            AxoAid adds {Math.min(fields.postsPerWeek + 1, IDEAS_A_WEEK_MAX)} ideas to my board each week
+            <span className="block text-xs text-muted-foreground">Each week counts as 1 AxoAid question.</span>
+          </span>
+        </label>
+      ) : null}
       {error ? (
         <p className="text-sm text-destructive" role="alert">
           {error}
@@ -238,6 +261,7 @@ export function PostingPlanCard({
         <PlanForm
           token={token}
           start={plan ?? BLANK}
+          weeklyIdeas={plan?.weeklyIdeas ?? true}
           onSaved={(next) => {
             setChanging(false);
             onSaved(next);

@@ -6,7 +6,7 @@
 
 import { getSupabaseAdminClient } from '../config/database';
 import { logger } from '../config/logger';
-import { averageViews, loadInstagramOverlay, type InstagramSection } from './social-insights-service';
+import { averageViews, loadInstagramOverlay, type CardNumbers, type InstagramSection } from './social-insights-service';
 import { InternalError, ValidationError } from '../utils/errors';
 import { handleSupabaseError } from '../utils/db-helpers';
 
@@ -87,10 +87,6 @@ const FORMAT_PLURAL: Record<AnalyticsFormat, string> = {
   story: 'Stories',
 };
 
-function countWord(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
-
 function compared(label: string, pair: CountPair): string {
   if (pair.value === pair.previous) return `${label} were ${pair.value}, the same as the previous period.`;
   if (pair.value > pair.previous) return `${label} were ${pair.value}, up from ${pair.previous}.`;
@@ -108,49 +104,12 @@ function leader<T>(rows: T[], score: (row: T) => number, allowSingle: boolean): 
   return top;
 }
 
-export function socialAnalyticsSentence(report: Pick<SocialAnalytics, 'tiles' | 'formats' | 'topics' | 'posts' | 'instagram'>): SocialSentence | null {
+/**
+ * One line on the numbers. Only views can suggest another post: bookings and
+ * enquiries stay numbers, and are never the reason for an idea (AL-11).
+ */
+export function socialAnalyticsSentence(report: Pick<SocialAnalytics, 'tiles' | 'formats' | 'instagram'>): SocialSentence | null {
   if (report.tiles.posts.value === 0) return null;
-
-  const topicBookings = leader(report.topics, (row) => row.bookings, true);
-  if (topicBookings) {
-    return {
-      text: `${topicBookings.topic} brought ${countWord(topicBookings.bookings, 'booking', 'bookings')}.`,
-      title: topicBookings.topic.trim().slice(0, 200),
-    };
-  }
-  const formatBookings = leader(report.formats, (row) => row.bookings, false);
-  if (formatBookings) {
-    return {
-      text: `${FORMAT_PLURAL[formatBookings.format]} brought ${countWord(formatBookings.bookings, 'booking', 'bookings')}.`,
-      title: `Another ${formatBookings.format}`,
-    };
-  }
-
-  const topicEnquiries = report.topics
-    .map((row) => ({
-      topic: row.topic,
-      enquiries: report.posts
-        .filter((post) => (post.topic?.trim() ?? '') === row.topic)
-        .reduce((sum, post) => sum + post.enquiries, 0),
-    }));
-  const topicEnquiry = leader(topicEnquiries, (row) => row.enquiries, true);
-  if (topicEnquiry) {
-    return {
-      text: `${topicEnquiry.topic} brought ${countWord(topicEnquiry.enquiries, 'enquiry', 'enquiries')}.`,
-      title: topicEnquiry.topic.trim().slice(0, 200),
-    };
-  }
-  const formatEnquiries = report.formats.map((row) => ({
-    format: row.format,
-    enquiries: report.posts.filter((post) => post.format === row.format).reduce((sum, post) => sum + post.enquiries, 0),
-  }));
-  const formatEnquiry = leader(formatEnquiries, (row) => row.enquiries, false);
-  if (formatEnquiry) {
-    return {
-      text: `${FORMAT_PLURAL[formatEnquiry.format]} brought ${countWord(formatEnquiry.enquiries, 'enquiry', 'enquiries')}.`,
-      title: `Another ${formatEnquiry.format}`,
-    };
-  }
 
   const measured = report.formats.filter((row) => row.views != null);
   const formatViews = leader(measured, (row) => row.views ?? 0, false);
@@ -588,6 +547,30 @@ function padBound(ymd: string, days: number): string {
   return `${shiftYmd(ymd, days)}T00:00:00.000Z`;
 }
 
+function kept(stats: CardNumbers | undefined): number {
+  return stats ? (stats.saves ?? 0) + (stats.shares ?? 0) : -1;
+}
+
+/** Shares, and average watch time in seconds, of the posts in each period. */
+export function postTiles(
+  current: CardNumbers[],
+  previous: CardNumbers[]
+): { shares: CountPair | null; watchSeconds: CountPair | null } {
+  const known = (rows: CardNumbers[], read: (row: CardNumbers) => number | null): number[] =>
+    rows.map(read).filter((value): value is number => value !== null);
+  const sum = (values: number[]): number => values.reduce((total, value) => total + value, 0);
+  const seconds = (values: number[]): number => (values.length === 0 ? 0 : Math.round(sum(values) / values.length / 1000));
+  const shares = known(current, (row) => row.shares);
+  const watched = known(current, (row) => row.watchMs);
+  return {
+    shares: shares.length === 0 ? null : { value: sum(shares), previous: sum(known(previous, (row) => row.shares)) },
+    watchSeconds:
+      watched.length === 0
+        ? null
+        : { value: seconds(watched), previous: seconds(known(previous, (row) => row.watchMs)) },
+  };
+}
+
 export async function readSocialAnalytics(
   doctorId: string,
   from: string,
@@ -728,17 +711,25 @@ export async function readSocialAnalytics(
 
   result.instagram = overlay.instagram;
   if (overlay.instagram) {
+    const numbersIn = (range: { from: string; to: string }): CardNumbers[] =>
+      posts
+        .filter((post) => inRange(ymdInZone(post.postedAt, timeZone), range.from, range.to))
+        .flatMap((post) => overlay.byCard.get(post.id) ?? []);
+    result.instagram = {
+      tiles: { ...overlay.instagram.tiles, ...postTiles(numbersIn(result.range), numbersIn(result.previous)) },
+    };
     result.days = result.days.map((day) => ({ ...day, views: overlay.dayViews.get(day.date) ?? null }));
     result.posts = result.posts.map((row) => {
       const stats = overlay.byCard.get(row.id);
-      return stats ? { ...row, ...stats } : row;
+      return stats
+        ? { ...row, views: stats.views, likes: stats.likes, comments: stats.comments, saves: stats.saves }
+        : row;
     });
     result.best = [...result.posts]
       .filter((post) => post.bookings > 0 || post.enquiries > 0 || (post.views ?? 0) > 0)
       .sort(
         (a, b) =>
-          b.bookings - a.bookings ||
-          b.enquiries - a.enquiries ||
+          kept(overlay.byCard.get(b.id)) - kept(overlay.byCard.get(a.id)) ||
           (b.views ?? -1) - (a.views ?? -1) ||
           b.date.localeCompare(a.date)
       )

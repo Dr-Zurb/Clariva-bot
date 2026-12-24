@@ -196,6 +196,8 @@ export type SocialCard = {
   frames: SocialFrame[];
   links: { id: string; url: string }[];
   sourceUrl: string | null;
+  /** Why AxoAid added this card. Null on a card a person made. */
+  axoaidReason: string | null;
   scheduledAt: string | null;
   /** When to start making. Chosen or Making only. Not the publish time. */
   makeAt: string | null;
@@ -271,6 +273,7 @@ type SocialCardRow = {
   words: SocialCardWords;
   file_path: string | null;
   source_url: string | null;
+  axoaid_reason?: string | null;
   resource_links?: unknown;
   scheduled_at: string | null;
   make_at?: string | null;
@@ -437,6 +440,7 @@ function toCard(row: SocialCardRow): SocialCard {
     })),
     links: readLinks(row),
     sourceUrl: row.source_url ?? readLinks(row)[0]?.url ?? null,
+    axoaidReason: row.axoaid_reason ?? null,
     scheduledAt: row.scheduled_at ?? null,
     makeAt: row.make_at ?? null,
     editorName: row.editor_name?.trim() ? row.editor_name.trim() : null,

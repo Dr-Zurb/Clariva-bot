@@ -158,6 +158,7 @@ describe('social cards', () => {
       {
         id: row.id,
         stage: 'thoughts',
+        axoaidReason: null,
         title: row.title,
         format: null,
         topic: null,

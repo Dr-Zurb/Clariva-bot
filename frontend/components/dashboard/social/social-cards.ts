@@ -91,6 +91,8 @@ export type SocialCard = {
   frames?: SocialFrame[];
   links?: { id: string; url: string }[];
   sourceUrl: string | null;
+  /** Why AxoAid added this card. Empty on a card a person made. */
+  axoaidReason?: string | null;
   scheduledAt: string | null;
   /** When to start making this card. Chosen and Making only. */
   makeAt: string | null;
@@ -720,6 +722,9 @@ export type SocialInstagramTiles = {
   reach: SocialCountPair | null;
   interactions: SocialCountPair | null;
   followers: SocialCountPair | null;
+  /** From the posts of the period. */
+  shares?: SocialCountPair | null;
+  watchSeconds?: SocialCountPair | null;
 };
 
 export type SocialAnalyticsReport = {

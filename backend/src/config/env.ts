@@ -973,6 +973,17 @@ const envSchema = z.object({
     }),
 
   /**
+   * AxoAid's weekly ideas, looked at once an hour. Unset → on in production only.
+   */
+  SOCIAL_IDEAS_WORKER_ENABLED: z
+    .string()
+    .optional()
+    .transform((v) => {
+      if (v === undefined || v === '') return undefined;
+      return v === 'true' || v === '1';
+    }),
+
+  /**
    * Hourly Instagram insights pull. Unset → on in production only.
    */
   SOCIAL_INSIGHTS_WORKER_ENABLED: z

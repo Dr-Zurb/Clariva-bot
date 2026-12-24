@@ -47,6 +47,8 @@ export const postingPlanSchema = z
     language: words(PLAN_LANGUAGE_MAX),
     postsPerWeek: z.number().int().min(1).max(PLAN_POSTS_MAX),
     series: words(PLAN_SERIES_MAX),
+    /** Left as it was when it is not sent. */
+    weeklyIdeas: z.boolean().optional(),
   })
   .strict();
 

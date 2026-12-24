@@ -9,7 +9,7 @@ import { InternalError } from '../utils/errors';
 import { handleSupabaseError } from '../utils/db-helpers';
 
 const TABLE = 'social_posting_plans';
-const COLUMNS = 'topics, audience, language, posts_per_week, series, pace_since, updated_at';
+const COLUMNS = 'topics, audience, language, posts_per_week, series, weekly_ideas, pace_since, updated_at';
 
 type PlanRow = {
   topics: string[];
@@ -17,6 +17,7 @@ type PlanRow = {
   language: string;
   posts_per_week: number;
   series: string;
+  weekly_ideas: boolean;
   pace_since: string;
   updated_at: string;
 };
@@ -28,6 +29,7 @@ function fromRow(row: PlanRow): PostingPlan {
     language: row.language,
     postsPerWeek: row.posts_per_week,
     series: row.series,
+    weeklyIdeas: row.weekly_ideas,
     paceSince: row.pace_since,
     updatedAt: row.updated_at,
   };
@@ -43,7 +45,7 @@ export async function getPostingPlan(doctorId: string, correlationId: string): P
 
 export async function savePostingPlan(
   doctorId: string,
-  fields: PostingPlanFields,
+  fields: PostingPlanFields & { weeklyIdeas?: boolean },
   correlationId: string,
   now: Date = new Date()
 ): Promise<PostingPlan> {
@@ -61,6 +63,8 @@ export async function savePostingPlan(
         language: fields.language,
         posts_per_week: fields.postsPerWeek,
         series: fields.series,
+        // On from the start, and left as it was when it is not sent.
+        ...(fields.weeklyIdeas === undefined ? {} : { weekly_ideas: fields.weeklyIdeas }),
         pace_since: current?.postsPerWeek === fields.postsPerWeek ? current.paceSince : at,
         updated_at: at,
       },

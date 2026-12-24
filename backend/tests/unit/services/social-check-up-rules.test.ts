@@ -27,6 +27,7 @@ const PLAN: PostingPlan = {
   language: 'Hindi and English',
   postsPerWeek: 2,
   series: 'One skin myth a week',
+  weeklyIdeas: true,
   paceSince: daysAgo(40),
   updatedAt: daysAgo(40),
 };

@@ -170,7 +170,7 @@ function Connected({
         <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onAgain}>
           {busy ? "Checking" : "Check again"}
         </Button>
-        <p className="text-xs text-muted-foreground">We read your page when you open this. Nothing from it is saved.</p>
+        <p className="text-xs text-muted-foreground">We read your page when you open this. We save only its numbers, not your bio or captions.</p>
       </div>
     </>
   );
@@ -231,7 +231,7 @@ function Failed({ children, onRetry }: { children: string; onRetry: () => void }
   );
 }
 
-export function SocialCheckUp({ token }: { token: string }): JSX.Element {
+export function SocialCheckUp({ token, onPlanSaved }: { token: string; onPlanSaved?: () => void }): JSX.Element {
   const [report, setReport] = useState<SocialCheckUpReport | null>(null);
   const [checking, setChecking] = useState(true);
   const [checkFailed, setCheckFailed] = useState(false);
@@ -303,6 +303,7 @@ export function SocialCheckUp({ token }: { token: string }): JSX.Element {
           plan={plan}
           onSaved={(next) => {
             setPlan(next);
+            onPlanSaved?.();
             // Some lines look at the plan. Instagram itself is not read again.
             void check(false);
           }}

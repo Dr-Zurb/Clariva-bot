@@ -19,7 +19,12 @@ export type PostingPlanFields = {
   series: string;
 };
 
-export type PostingPlan = PostingPlanFields & { paceSince: string; updatedAt: string };
+export type PostingPlan = PostingPlanFields & {
+  /** Whether AxoAid adds ideas to the board each week. */
+  weeklyIdeas: boolean;
+  paceSince: string;
+  updatedAt: string;
+};
 
 export type CheckUpLine = {
   id: string;
@@ -57,7 +62,10 @@ export async function getPostingPlan(token: string): Promise<PostingPlan | null>
   return (await socialRequest<{ plan: PostingPlan | null }>(token, `${BASE}/plan`)).plan;
 }
 
-export async function savePostingPlan(token: string, plan: PostingPlanFields): Promise<PostingPlan> {
+export async function savePostingPlan(
+  token: string,
+  plan: PostingPlanFields & { weeklyIdeas: boolean }
+): Promise<PostingPlan> {
   return (await socialRequest<{ plan: PostingPlan }>(token, `${BASE}/plan`, { method: "PUT", body: plan })).plan;
 }
 

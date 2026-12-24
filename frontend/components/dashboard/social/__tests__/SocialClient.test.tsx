@@ -73,6 +73,12 @@ vi.mock("../social-check-up", async () => ({
   getPostingPlan: vi.fn().mockResolvedValue(null),
 }));
 
+vi.mock("../social-next", () => ({
+  getWhatWorked: vi.fn().mockResolvedValue({ state: "off", need: null, posts: [], pattern: null }),
+  getNextIdeas: vi.fn().mockResolvedValue({ state: "no_plan", ideas: [], perWeek: 0, nextOn: "2026-12-28" }),
+  addNextIdeas: vi.fn(),
+}));
+
 vi.mock("../social-cards", async () => {
   const actual = await vi.importActual<typeof import("../social-cards")>("../social-cards");
   return {
@@ -215,6 +221,7 @@ function card(
         SocialCard,
         | "format"
         | "topic"
+        | "axoaidReason"
         | "words"
         | "hasFile"
         | "scheduledAt"
@@ -336,6 +343,20 @@ describe("Social shell", () => {
     expect(thoughts).toHaveTextContent("Fees");
     expect(ready).toHaveTextContent("Cough");
     expect(screen.getByRole("region", { name: "Chosen" })).toHaveTextContent("Add new");
+  });
+
+  it("says why AxoAid added an idea, only while it is still an idea", async () => {
+    listMock.mockResolvedValue([
+      card({ id: "a", title: "Dry skin in winter", stage: "thoughts", axoaidReason: "Picked for December." }),
+      card({ id: "b", title: "Lip care", stage: "chosen", axoaidReason: "Your own words now." }),
+    ]);
+    render(<SocialClient token="tok" />);
+    const idea = (await screen.findByText("Dry skin in winter")).closest("li") as HTMLElement;
+    expect(within(idea).getByText("From AxoAid.")).toBeInTheDocument();
+    expect(within(idea).getByText(/Picked for December\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Your own words now/)).not.toBeInTheDocument();
+    fireEvent.click(within(idea).getByRole("button", { name: "Card menu for Dry skin in winter" }));
+    expect(within(idea).getByRole("menuitem", { name: "Not for me" })).toBeInTheDocument();
   });
 
   it("paints the last board immediately the next time Social opens", async () => {

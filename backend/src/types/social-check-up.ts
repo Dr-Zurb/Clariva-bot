@@ -16,6 +16,8 @@ export type PostingPlanFields = {
 };
 
 export type PostingPlan = PostingPlanFields & {
+  /** Whether AxoAid adds ideas to the board each week. */
+  weeklyIdeas: boolean;
   /** When this number of posts a week was first saved. */
   paceSince: string;
   updatedAt: string;

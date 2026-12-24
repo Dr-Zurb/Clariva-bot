@@ -36,6 +36,8 @@ type Read = { account: InstagramAccount; link: LinkState | null };
 type Kept = Read & { accountId: string; at: number };
 
 const kept = new Map<string, Kept>();
+/** The check-up and What worked open together, and one read serves both. */
+const reading = new Map<string, Promise<Read>>();
 
 /** Called when a doctor disconnects Instagram. */
 export function forgetInstagramAccount(doctorId: string): void {
@@ -172,8 +174,11 @@ async function accountFor(
   if (last && last.accountId === accountId && age < (again ? AGAIN_MS : KEEP_MS)) return last;
 
   try {
-    const read = await readInstagramAccount(token);
-    const entry: Kept = { ...read, accountId, at: now.getTime() };
+    const turn = `${doctorId}:${accountId}`;
+    const open = reading.get(turn);
+    const read = open ?? readInstagramAccount(token).finally(() => reading.delete(turn));
+    if (!open) reading.set(turn, read);
+    const entry: Kept = { ...(await read), accountId, at: now.getTime() };
     keep(doctorId, entry);
     return entry;
   } catch (err: unknown) {
@@ -185,6 +190,16 @@ async function accountFor(
     const refused = err.status === 401 || err.code === 190 || err.code === 10 || err.code === 200;
     return refused ? 'reconnect' : 'unavailable';
   }
+}
+
+/** The doctor's own recent posts, newest first. Kept in memory only, like the check-up. */
+export async function readInstagramPosts(
+  doctorId: string,
+  correlationId: string,
+  now: Date
+): Promise<{ state: InstagramState; posts: InstagramPost[] }> {
+  const entry = await accountFor(doctorId, false, correlationId, now);
+  return typeof entry === 'string' ? { state: entry, posts: [] } : { state: 'connected', posts: entry.account.posts };
 }
 
 export async function getSocialCheckUp(

@@ -7,11 +7,18 @@
 import axios from 'axios';
 import { getSupabaseAdminClient } from '../config/database';
 import { logger } from '../config/logger';
+import { isSocialOpen } from './billing/plan-service';
 import { getDoctorTimezone } from './doctor-settings-service';
 
 const GRAPH = 'https://graph.instagram.com/v21.0';
 const HOUR_MS = 60 * 60 * 1000;
 const MEDIA_CAP = 15;
+/** As many posts as the check-up reads, so each one shown there can have its numbers. */
+const DIRECT_POSTS_READ = 50;
+const DIRECT_LOOK_BACK_MS = 180 * 24 * HOUR_MS;
+/** After this the post is too old to be compared, and its numbers go. */
+const DIRECT_KEEP_MS = 200 * 24 * HOUR_MS;
+const DIRECT_STATS = 'social_instagram_post_stats';
 const MEDIA_PAGES = 4;
 
 export type InsightFormat = 'post' | 'reel' | 'story';
@@ -24,6 +31,9 @@ export type InstagramSection = {
     reach: CountPair | null;
     interactions: CountPair | null;
     followers: CountPair | null;
+    /** From the posts of the period. Added by the analytics report. */
+    shares?: CountPair | null;
+    watchSeconds?: CountPair | null;
   };
 };
 
@@ -32,6 +42,8 @@ export type CardNumbers = {
   likes: number | null;
   comments: number | null;
   saves: number | null;
+  shares: number | null;
+  watchMs: number | null;
 };
 
 export type AccountDay = {
@@ -169,7 +181,7 @@ export function buildInstagramOverlay(input: {
   to: string;
   accountDays: AccountDay[];
   reachRows: ReachRow[];
-  stats: { cardId: string; views: number | null; likes: number | null; comments: number | null; saves: number | null }[];
+  stats: ({ cardId: string } & CardNumbers)[];
 }): { instagram: InstagramSection | null; byCard: Map<string, CardNumbers> } {
   const byCard = new Map<string, CardNumbers>();
   if (input.status !== 'ready') return { instagram: null, byCard };
@@ -179,6 +191,8 @@ export function buildInstagramOverlay(input: {
       likes: row.likes,
       comments: row.comments,
       saves: row.saves,
+      shares: row.shares,
+      watchMs: row.watchMs,
     });
   }
   const span = spanFor(input.from, input.to);
@@ -356,24 +370,143 @@ async function matchPostedMedia(
 }
 
 async function readMedia(
-  card: DueCard,
+  card: Pick<DueCard, 'format' | 'instagram_media_id'>,
   token: string
-): Promise<{ numbers: Record<string, number | null>; denied: boolean; failure: GraphFailure } | null> {
+): Promise<{
+  numbers: Record<string, number | null>;
+  denied: boolean;
+  /** False when Instagram sent nothing back. */
+  answered: boolean;
+  failure: GraphFailure;
+} | null> {
   if (!card.instagram_media_id) return null;
   const metrics = metricsFor(card.format).join(',');
   const response = await graphGet(`${card.instagram_media_id}/insights`, token, { metric: metrics });
-  if (response.denied) return { numbers: {}, denied: true, failure: response.failure };
-  if (!response.data) return { numbers: {}, denied: false, failure: response.failure };
+  if (response.denied) return { numbers: {}, denied: true, answered: true, failure: response.failure };
+  if (!response.data) return { numbers: {}, denied: false, answered: false, failure: response.failure };
   const data = (response.data as { data?: unknown }).data;
   const numbers: Record<string, number | null> = {};
-  if (!Array.isArray(data)) return { numbers, denied: false, failure: response.failure };
+  if (!Array.isArray(data)) return { numbers, denied: false, answered: true, failure: response.failure };
   for (const entry of data) {
     if (!entry || typeof entry !== 'object') continue;
     const name = (entry as { name?: unknown }).name;
     if (typeof name !== 'string') continue;
     numbers[name] = metricValue(entry as { values?: { value?: unknown }[]; total_value?: { value?: unknown } });
   }
-  return { numbers, denied: false, failure: {} };
+  return { numbers, denied: false, answered: true, failure: {} };
+}
+
+/** A post from before the account was professional, or one too few people saw. */
+function cannotBeMeasured(failure: GraphFailure): boolean {
+  return failure.code === 100 || failure.code === 10;
+}
+
+/** Old posts are read once. After that they follow the same rhythm as a card. */
+export function directPostDue(input: {
+  format: 'post' | 'reel';
+  postedAt: string;
+  /** Undefined when this post has no row yet. */
+  measuredAt: string | undefined;
+  now: string;
+}): boolean {
+  if (input.measuredAt !== undefined) return dueForRefresh({ ...input, measuredAt: input.measuredAt });
+  const age = Date.parse(input.now) - Date.parse(input.postedAt);
+  return age >= 0 && age <= DIRECT_LOOK_BACK_MS;
+}
+
+/**
+ * Posts put up straight from Instagram. Only their numbers are saved, under
+ * Instagram's own id. The date is used here and not kept, and the caption and
+ * the link are not asked for.
+ */
+async function refreshDirectPosts(input: {
+  doctorId: string;
+  igUserId: string;
+  token: string;
+  onBoard: ReadonlySet<string>;
+  room: number;
+  now: string;
+  correlationId: string;
+}): Promise<{ denied: boolean; wrote: boolean }> {
+  const { doctorId, token, now, correlationId } = input;
+  const nothing = { denied: false, wrote: false };
+  const admin = getSupabaseAdminClient();
+  if (!admin || input.room <= 0 || !(await isSocialOpen(doctorId, correlationId))) return nothing;
+
+  const list = (fields: string): ReturnType<typeof graphGet> =>
+    graphGet(`${input.igUserId}/media`, token, { fields, limit: DIRECT_POSTS_READ });
+  let listed = await list('id,timestamp,media_type,media_product_type');
+  if (listed.failure.code === 100) listed = await list('id,timestamp,media_type');
+  if (listed.denied) return { denied: true, wrote: false };
+  const media = (listed.data as { data?: unknown } | undefined)?.data;
+  if (!Array.isArray(media)) return nothing;
+
+  const known = await admin.from(DIRECT_STATS).select('media_id, measured_at').eq('doctor_id', doctorId);
+  if (known.error) {
+    logger.warn({ correlationId, errorCode: known.error.code }, 'social insights: other posts skipped');
+    return nothing;
+  }
+  const measured = new Map(
+    ((known.data ?? []) as { media_id: string; measured_at: string }[]).map((row) => [row.media_id, row.measured_at])
+  );
+  const due = (media as { id?: unknown; timestamp?: unknown; media_type?: unknown; media_product_type?: unknown }[])
+    .flatMap((row) => {
+      if (typeof row?.id !== 'string' || typeof row.timestamp !== 'string' || input.onBoard.has(row.id)) return [];
+      const format: 'post' | 'reel' =
+        row.media_product_type === 'REELS' || row.media_type === 'VIDEO' ? 'reel' : 'post';
+      // "+0000" is not a form every date reader takes.
+      const postedAt = row.timestamp.replace(/([+-]\d{2})(\d{2})$/, '$1:$2');
+      return [{ id: row.id, format, postedAt }];
+    })
+    .filter((post) => directPostDue({ ...post, measuredAt: measured.get(post.id), now }))
+    .slice(0, input.room);
+
+  const rows: Record<string, unknown>[] = [];
+  const asked: string[] = [];
+  for (const post of due) {
+    const read = await readMedia({ format: post.format, instagram_media_id: post.id }, token);
+    if (!read) continue;
+    if (read.denied) return { denied: true, wrote: false };
+    if (Object.keys(read.numbers).length === 0) {
+      // After any other failure the next run asks again.
+      if (!read.answered && !cannotBeMeasured(read.failure)) continue;
+      // Numbers we already have stay. Only the time moves, so it waits its turn.
+      if (measured.has(post.id)) {
+        asked.push(post.id);
+        continue;
+      }
+    }
+    rows.push({
+      doctor_id: doctorId,
+      media_id: post.id,
+      views: read.numbers.views ?? null,
+      saves: read.numbers.saved ?? null,
+      shares: read.numbers.shares ?? null,
+      watch_ms: read.numbers.ig_reels_avg_watch_time ?? null,
+      measured_at: now,
+    });
+  }
+  if (asked.length > 0) {
+    const moved = await admin
+      .from(DIRECT_STATS)
+      .update({ measured_at: now })
+      .eq('doctor_id', doctorId)
+      .in('media_id', asked);
+    if (moved.error) logger.warn({ correlationId, errorCode: moved.error.code }, 'social insights: time not moved');
+  }
+  if (rows.length === 0) return nothing;
+  const { error } = await admin.from(DIRECT_STATS).upsert(rows, { onConflict: 'doctor_id,media_id' });
+  if (error) {
+    logger.warn({ correlationId, errorCode: error.code }, 'social insights: other posts not saved');
+    return nothing;
+  }
+  return { denied: false, wrote: true };
+}
+
+/** Called when a doctor disconnects Instagram. */
+export async function forgetDirectPostNumbers(doctorId: string, correlationId: string): Promise<void> {
+  const { error } = (await getSupabaseAdminClient()?.from(DIRECT_STATS).delete().eq('doctor_id', doctorId)) ?? {};
+  if (error) logger.warn({ correlationId, errorCode: error.code }, 'social insights: other posts not removed');
 }
 
 async function saveReach(
@@ -603,6 +736,21 @@ async function refreshDoctor(
     else if (!missingStore(error)) logger.warn({ correlationId, errorCode: error.code }, 'social insights: post not saved');
   }
 
+  const direct = await refreshDirectPosts({
+    doctorId,
+    igUserId,
+    token,
+    onBoard: new Set(cards.flatMap((card) => card.instagram_media_id ?? [])),
+    room: MEDIA_CAP - due.length,
+    now,
+    correlationId,
+  });
+  if (direct.denied) {
+    await setInsightsStatus(doctorId, 'missing');
+    return 'missing';
+  }
+  if (direct.wrote) wrote = true;
+
   const account = await refreshAccount(igUserId, token, doctorId, timeZone, Math.floor(Date.now() / 1000));
   if (account.denied) {
     await setInsightsStatus(doctorId, 'missing');
@@ -668,6 +816,11 @@ export async function runSocialInsightsJob(correlationId: string): Promise<Socia
       logger.warn({ correlationId }, 'social insights: account skipped');
     }
   }
+  const old = await admin
+    .from(DIRECT_STATS)
+    .delete()
+    .lt('measured_at', new Date(Date.now() - DIRECT_KEEP_MS).toISOString());
+  if (old.error) logger.warn({ correlationId, errorCode: old.error.code }, 'social insights: old numbers not removed');
   logger.info(
     { correlationId, accounts: result.accounts, ready: result.ready, missing: result.missing, skipped: result.skipped },
     'social insights: tick complete'
@@ -700,7 +853,7 @@ export async function loadInstagramOverlay(
       .from('social_account_reach')
       .select('span, reach, previous_reach, interactions, previous_interactions, views, previous_views')
       .eq('doctor_id', doctorId),
-    admin.from('social_card_stats').select('card_id, views, likes, comments, saves').eq('doctor_id', doctorId),
+    admin.from('social_card_stats').select('card_id, views, likes, comments, saves, shares, watch_ms').eq('doctor_id', doctorId),
   ]);
   if (daysQuery.error) return empty;
   const reachQuery =
@@ -747,6 +900,8 @@ export async function loadInstagramOverlay(
       likes?: number | null;
       comments?: number | null;
       saves?: number | null;
+      shares?: number | null;
+      watch_ms?: number | null;
     }[])
       .filter((row) => row.card_id)
       .map((row) => ({
@@ -755,6 +910,8 @@ export async function loadInstagramOverlay(
         likes: typeof row.likes === 'number' ? row.likes : null,
         comments: typeof row.comments === 'number' ? row.comments : null,
         saves: typeof row.saves === 'number' ? row.saves : null,
+        shares: typeof row.shares === 'number' ? row.shares : null,
+        watchMs: typeof row.watch_ms === 'number' ? row.watch_ms : null,
       })),
   });
   return { instagram: overlay.instagram, byCard: overlay.byCard, dayViews: dayViews(accountDays, from, to) };

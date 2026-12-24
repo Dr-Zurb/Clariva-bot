@@ -6,6 +6,7 @@ import { describe, expect, it } from '@jest/globals';
 import {
   aggregateSocialAnalytics,
   previousRange,
+  postTiles,
   socialAnalyticsSentence,
   ymdInZone,
   type AnalyticsPostInput,
@@ -147,47 +148,21 @@ describe('social analytics', () => {
         posts: { value: 2, previous: 0 },
       },
       formats: [],
-      topics: [],
-      posts: [],
       instagram: null,
-    } satisfies Pick<SocialAnalytics, 'tiles' | 'formats' | 'topics' | 'posts' | 'instagram'>;
+    } satisfies Pick<SocialAnalytics, 'tiles' | 'formats' | 'instagram'>;
 
     expect(socialAnalyticsSentence({ ...base, tiles: { ...base.tiles, posts: { value: 0, previous: 0 } } })).toBeNull();
 
-    expect(
-      socialAnalyticsSentence({
-        ...base,
-        topics: [
-          { topic: 'Fees', posts: 1, bookings: 2 },
-          { topic: 'Cough', posts: 1, bookings: 1 },
-        ],
-      })
-    ).toEqual({ text: 'Fees brought 2 bookings.', title: 'Fees' });
-
-    expect(
-      socialAnalyticsSentence({
-        ...base,
-        formats: [
-          { format: 'reel', posts: 1, bookings: 1, views: 4 },
-          { format: 'post', posts: 1, bookings: 0, views: 12 },
-        ],
-      })
-    ).toEqual({ text: 'Reels brought 1 booking.', title: 'Another reel' });
-
-    expect(
-      socialAnalyticsSentence({
-        ...base,
-        tiles: { ...base.tiles, enquiries: { value: 3, previous: 0 } },
-        formats: [
-          { format: 'post', posts: 2, bookings: 0 },
-          { format: 'reel', posts: 1, bookings: 0 },
-        ],
-        posts: [
-          { format: 'post', topic: null, enquiries: 0, id: 'a', title: 'a', date: '', day: '', bookings: 0, instagramUrl: null, thumbUrl: null, caption: '' },
-          { format: 'reel', topic: null, enquiries: 3, id: 'b', title: 'b', date: '', day: '', bookings: 0, instagramUrl: null, thumbUrl: null, caption: '' },
-        ],
-      })
-    ).toEqual({ text: 'Reels brought 3 enquiries.', title: 'Another reel' });
+    // Bookings and enquiries are numbers on the page, never a reason to post.
+    const booked = socialAnalyticsSentence({
+      ...base,
+      tiles: { ...base.tiles, enquiries: { value: 3, previous: 0 }, bookings: { value: 2, previous: 0 } },
+      formats: [
+        { format: 'reel', posts: 1, bookings: 2 },
+        { format: 'post', posts: 1, bookings: 0 },
+      ],
+    });
+    expect(booked).toEqual({ text: 'Enquiries were 3, up from 0.', title: null });
 
     expect(
       socialAnalyticsSentence({
@@ -222,5 +197,21 @@ describe('social analytics', () => {
       text: 'Views were 20, up from 5. 3 enquiries did not become a booking.',
       title: null,
     });
+  });
+
+  it('adds shares and average watch time for the posts of each period', () => {
+    const row = (shares: number | null, watchMs: number | null): Parameters<typeof postTiles>[0][number] => ({
+      views: 1,
+      likes: null,
+      comments: null,
+      saves: null,
+      shares,
+      watchMs,
+    });
+    expect(postTiles([row(3, 6000), row(4, 9000), row(null, null)], [row(2, 5000)])).toEqual({
+      shares: { value: 7, previous: 2 },
+      watchSeconds: { value: 8, previous: 5 },
+    });
+    expect(postTiles([row(null, null)], [row(2, 5000)])).toEqual({ shares: null, watchSeconds: null });
   });
 });

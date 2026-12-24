@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { SocialAnalytics } from "./SocialAnalytics";
 import { SocialBoard } from "./SocialBoard";
 import { SocialCheckUp } from "./SocialCheckUp";
+import { SocialNext } from "./SocialNext";
 import { SocialSchedule } from "./SocialSchedule";
 import {
   binDaysLeft,
@@ -38,6 +39,8 @@ export function SocialClient({
   const [tab, setTab] = useState<SocialTab>("content");
   const [openCardId, setOpenCardId] = useState<string | null>(opened ?? null);
   const [boardRevision, setBoardRevision] = useState(0);
+  const [planRevision, setPlanRevision] = useState(0);
+  const [workedShown, setWorkedShown] = useState(false);
 
   useEffect(() => {
     if (!opened) return;
@@ -127,9 +130,19 @@ export function SocialClient({
           aria-labelledby="social-tab-analytics"
           className="min-h-0 flex-1 overflow-y-auto"
         >
-          <SocialCheckUp token={token} />
+          <SocialCheckUp token={token} onPlanSaved={() => setPlanRevision((current) => current + 1)} />
+          <SocialNext
+            token={token}
+            planRevision={planRevision}
+            onWorked={setWorkedShown}
+            onOpen={(id) => {
+              setOpenCardId(id);
+              setTab("content");
+            }}
+          />
           <SocialAnalytics
             token={token}
+            hideBest={workedShown}
             onUsed={(id) => {
               setOpenCardId(id);
               setTab("content");

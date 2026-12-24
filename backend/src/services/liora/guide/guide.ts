@@ -256,7 +256,7 @@ const extras: Record<
     offered: true,
   },
   '/dashboard/social': {
-    about: 'The Social board is where cards move through Ideas, Chosen, Making, and Ready. AxoAid can explain the board. She does not write or post a card in this version. Social needs Creator. On Clinic it opens locked, with a sample or the doctor\'s own posts, and nothing can be changed. Locked posts are kept, and timed ones are not sent.',
+    about: 'The Social board is where cards move through Ideas, Chosen, Making, and Ready. AxoAid adds ideas to it each week, from the plan. She never posts. Social needs Creator. On Clinic it opens locked, with a sample or the doctor\'s own posts, and nothing can be changed. Locked posts are kept, and timed ones are not sent.',
     reach: 'Sidebar, Social.',
     settings: [
       { label: 'Ideas', changes: 'Cards the doctor is still thinking about.' },
@@ -264,7 +264,7 @@ const extras: Record<
       { label: 'Making', changes: 'Cards being made.' },
       { label: 'Ready', changes: 'Cards ready to post.' },
       { label: 'Your Instagram check-up', changes: 'Top of Analytics. What to fix on the doctor\'s page, and a new bio to copy. Needs Instagram connected.' },
-      { label: 'Your plan', changes: 'Under the check-up. Topics, audience, language, posts a week, a series. AxoAid can suggest it.' },
+      { label: 'Your plan', changes: 'Under the check-up. Topics, audience, language, posts a week, a series, and AxoAid\'s weekly ideas on or off.' },
     ],
     offered: true,
   },

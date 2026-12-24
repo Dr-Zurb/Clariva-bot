@@ -58,6 +58,7 @@ import {
   startSocialCardNudgeWorker,
   type SocialCardNudgeWorkerHandle,
 } from './workers/social-card-nudge-cron';
+import { startSocialIdeasWorker, type SocialIdeasWorkerHandle } from './workers/social-ideas-cron';
 import {
   startSocialInsightsWorker,
   type SocialInsightsWorkerHandle,
@@ -524,6 +525,7 @@ let socialCardPublishWorker: SocialCardPublishWorkerHandle | null = null;
 let socialCardNudgeWorker: SocialCardNudgeWorkerHandle | null = null;
 // Reads Instagram numbers into stored rows. Off in test. The tab does not call Instagram.
 let socialInsightsWorker: SocialInsightsWorkerHandle | null = null;
+let socialIdeasWorker: SocialIdeasWorkerHandle | null = null;
 let voiceTranscriptionWorker: VoiceTranscriptionWorkerHandle | null = null;
 // Deletes My notes pictures that are on no page any more. Production only.
 let notePictureCleanupWorker: NotePictureCleanupHandle | null = null;
@@ -568,6 +570,7 @@ initializeDatabase()
       socialCardPublishWorker = startSocialCardPublishWorker();
       socialCardNudgeWorker = startSocialCardNudgeWorker();
       socialInsightsWorker = startSocialInsightsWorker();
+      socialIdeasWorker = startSocialIdeasWorker();
       // Post-consult transcript. Claim-first, so this is safe next to
       // POST /cron/voice-transcription. Off when VOICE_TRANSCRIPTION_ENABLED is false.
       voiceTranscriptionWorker = startVoiceTranscriptionWorker();
@@ -644,6 +647,10 @@ const gracefulShutdown = (signal: string) => {
       if (socialInsightsWorker) {
         socialInsightsWorker.stop();
         socialInsightsWorker = null;
+      }
+      if (socialIdeasWorker) {
+        socialIdeasWorker.stop();
+        socialIdeasWorker = null;
       }
       if (voiceTranscriptionWorker) {
         voiceTranscriptionWorker.stop();

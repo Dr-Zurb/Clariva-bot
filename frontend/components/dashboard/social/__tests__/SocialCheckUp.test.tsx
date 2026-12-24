@@ -61,6 +61,7 @@ const PLAN: PostingPlan = {
   language: "Hindi and English",
   postsPerWeek: 2,
   series: "",
+  weeklyIdeas: true,
   paceSince: "2026-12-24T06:00:00.000Z",
   updatedAt: "2026-12-24T06:00:00.000Z",
 };
@@ -185,5 +186,17 @@ describe("the plan", () => {
     render(<SocialCheckUp token="token" />);
     expect(await screen.findByRole("button", { name: "Use this plan" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /AxoAid/ })).not.toBeInTheDocument();
+  });
+
+  it("saves the weekly ideas switch, and tells the page", async () => {
+    const onPlanSaved = vi.fn();
+    planMock.mockResolvedValue(PLAN);
+    saveMock.mockResolvedValue({ ...PLAN, weeklyIdeas: false });
+    render(<SocialCheckUp token="token" onPlanSaved={onPlanSaved} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change plan" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /AxoAid adds 3 ideas to my board each week/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Use this plan" }));
+    await waitFor(() => expect(onPlanSaved).toHaveBeenCalledTimes(1));
+    expect(saveMock).toHaveBeenCalledWith("token", expect.objectContaining({ weeklyIdeas: false, postsPerWeek: 2 }));
   });
 });

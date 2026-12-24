@@ -244,9 +244,12 @@ function AnalyticsSkeleton({
 
 export function SocialAnalytics({
   token,
+  hideBest = false,
   onUsed,
 }: {
   token: string;
+  /** What worked, above, already shows the best posts. */
+  hideBest?: boolean;
   onUsed: (id: string) => void;
 }): JSX.Element {
   const [days, setDays] = useState<InsightsRangeDays>(30);
@@ -376,12 +379,16 @@ export function SocialAnalytics({
           {report.instagram.tiles.reach ? <Tile label="Reach" pair={report.instagram.tiles.reach} /> : null}
           {report.instagram.tiles.interactions ? <Tile label="Interactions" pair={report.instagram.tiles.interactions} /> : null}
           {report.instagram.tiles.followers ? <Tile label="Followers gained" pair={report.instagram.tiles.followers} /> : null}
+          {report.instagram.tiles.watchSeconds ? (
+            <Tile label="Average watch time" pair={report.instagram.tiles.watchSeconds} suffix=" sec" />
+          ) : null}
+          {report.instagram.tiles.shares ? <Tile label="Shares" pair={report.instagram.tiles.shares} /> : null}
         </div>
       ) : null}
 
       {report.days.length > 0 ? <Chart days={report.days} showViews={showInstagram} /> : null}
 
-      {report.best.length > 0 ? (
+      {report.best.length > 0 && !hideBest ? (
         <section className="space-y-2" aria-label="Best posts">
           <p className="text-sm font-medium text-foreground">Best posts</p>
           <ul className="grid gap-3 md:grid-cols-3">

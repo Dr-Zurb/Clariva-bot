@@ -14,6 +14,10 @@ describe('postingPlanSchema', () => {
     expect(postingPlanSchema.parse(PLAN)).toEqual({ ...PLAN, topics: ['Acne'], audience: 'Young adults' });
   });
 
+  it('takes the weekly ideas switch', () => {
+    expect(postingPlanSchema.parse({ ...PLAN, weeklyIdeas: false }).weeklyIdeas).toBe(false);
+  });
+
   it.each([
     ['no topic', { ...PLAN, topics: ['  '] }],
     ['four topics', { ...PLAN, topics: ['a', 'b', 'c', 'd'] }],
