@@ -35,6 +35,14 @@ const clinicReady: OnboardingStatus = {
 };
 
 describe("buildGoLiveChecklist", () => {
+  it("leaves Connect socials out on a plan without Social", () => {
+    const clinic = { ...clinicReady, socialInPlan: false };
+    const ids = buildGoLiveChecklist(clinic, "verified").map((step) => step.id);
+    expect(ids).not.toContain("instagram");
+    expect(ids).toContain("availability");
+    expect(isGoLiveComplete(clinic, "verified")).toBe(true);
+  });
+
   it("puts Get verified first, then the four setup steps", () => {
     const steps = buildGoLiveChecklist(incompleteSetup, "unverified");
     expect(steps.map((s) => s.id)).toEqual([

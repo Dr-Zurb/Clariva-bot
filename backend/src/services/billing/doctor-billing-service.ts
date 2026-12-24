@@ -11,8 +11,12 @@ import {
 } from '../../config/billing-levels';
 import { logger } from '../../config/logger';
 import { InternalError } from '../../utils/errors';
-import { billingPeriodFor } from './usage-ledger-service';
-import { billForSubscription, ensureSubscription } from './subscription-service';
+import { billingPeriodFor, isTeleconsult } from './usage-ledger-service';
+import {
+  billForSubscription,
+  ensureSubscription,
+  subscriptionInPeriod,
+} from './subscription-service';
 
 export interface DoctorLedgerLine {
   id: string;
@@ -40,6 +44,12 @@ export interface DoctorBillingSnapshot {
   subscription: {
     planKind: string;
     status: string;
+    /** The monthly price before GST, whether or not it is waived now. */
+    monthlyMinor: number;
+    /** In the plan on Clinic, fair use on Creator. Never a limit. */
+    includedConsults: number;
+    /** 0 on the flat plans. */
+    perConsultMinor: number;
     baseWaivedUntil: string | null;
     levelsLockedUntil: string | null;
     baseWaivedThisPeriod: boolean;
@@ -78,7 +88,10 @@ export async function getDoctorBillingSnapshot(
   }
 
   const period = billingPeriod ?? billingPeriodFor(new Date());
-  const subscription = await ensureSubscription(doctorId, correlationId);
+  const subscription = subscriptionInPeriod(
+    await ensureSubscription(doctorId, correlationId),
+    period
+  );
 
   const { data: ledger, error: ledgerError } = await admin
     .from('billable_consults')
@@ -104,7 +117,7 @@ export async function getDoctorBillingSnapshot(
     throw new InternalError('Failed to load billing snapshot');
   }
 
-  const rows = ledger ?? [];
+  const rows = (ledger ?? []).filter(isTeleconsult);
   const billableCount = rows.filter((r) => r.status === 'billable').length;
   const notBilledCount = rows.filter((r) => r.status !== 'billable').length;
   const bill = billForSubscription(billableCount, subscription, period);
@@ -120,6 +133,9 @@ export async function getDoctorBillingSnapshot(
     subscription: {
       planKind: subscription.planKind,
       status: subscription.status,
+      monthlyMinor: subscription.baseMinor,
+      includedConsults: subscription.includedConsults,
+      perConsultMinor: subscription.perConsultMinor,
       baseWaivedUntil: subscription.baseWaivedUntil,
       levelsLockedUntil: subscription.levelsLockedUntil,
       baseWaivedThisPeriod: bill.baseMinor === 0 && subscription.baseWaivedUntil != null,

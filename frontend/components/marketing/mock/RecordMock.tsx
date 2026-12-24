@@ -51,7 +51,7 @@ export function RecordMock() {
               className="h-3.5 w-3.5 text-[hsl(var(--halo-blue))]"
               aria-hidden
             />
-            Sent to patient
+            Ready to print
           </span>
         </div>
       </div>

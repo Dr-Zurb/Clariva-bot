@@ -126,6 +126,7 @@ async function main(): Promise<void> {
     zone: async () => 'Asia/Kolkata',
     enabled: true,
     dailyLimit: 80,
+    isPaying: async () => true,
     earlierLimit: 6,
     modelName: model,
     audit: async () => undefined,

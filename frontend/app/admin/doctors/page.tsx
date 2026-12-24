@@ -49,7 +49,7 @@ export default async function AdminDoctorsPage({
     <div>
       <AdminPageHeader
         title="Doctors"
-        description="Self-serve signups — open verification when a doctor submits credentials."
+        description="Everyone who signed up. Check a doctor’s registration, change their plan, or give free months."
       />
       <Suspense
         fallback={

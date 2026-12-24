@@ -1,21 +1,27 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Check } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { FinalCtaBand } from "@/components/marketing/FinalCtaBand";
 import { MarketingFooter } from "@/components/marketing/MarketingFooter";
 import { MarketingNav } from "@/components/marketing/MarketingNav";
+import { PlanCard } from "@/components/marketing/PlanCard";
+import { DEMO_HREF } from "@/components/marketing/constants";
 import {
-  DEMO_HREF,
-  SIGNUP_HREF,
-  haloPrimaryButton,
-} from "@/components/marketing/constants";
+  CLINIC_PLAN,
+  CLINIC_TELECONSULTS,
+  CREATOR_FAIR_USE,
+  CREATOR_PLAN,
+  STARTS_ON_CLINIC,
+  WHATSAPP_MONTHLY_MESSAGES,
+  WHATSAPP_PACK_MESSAGES,
+  WHATSAPP_PACK_PRICE,
+} from "@/components/marketing/plans";
+import { formatCurrencyINR, formatNumber } from "@/lib/format-date";
 
-const TITLE =
-  "Axolem pricing — ₹999 a month covers the clinic, ₹49 a teleconsult, never more than ₹12,499";
+const TITLE = `Axolem pricing: Clinic ${formatCurrencyINR(CLINIC_PLAN.monthly)}, Creator ${formatCurrencyINR(CREATOR_PLAN.monthly)} a month`;
 const DESCRIPTION =
-  "₹999 a month covers every in-clinic visit and your first 20 teleconsults. ₹49 per teleconsult after that. The bill can never exceed ₹12,499.";
+  "Two plans, one flat price each. In-clinic visits are unlimited, front desk logins are free, and we never charge per patient.";
 
 export const metadata: Metadata = {
   title: { absolute: TITLE },
@@ -35,21 +41,33 @@ export const metadata: Metadata = {
   },
 };
 
-const NEVER_BILLED = [
-  "In-clinic visits — every one, unlimited",
-  "No-shows and cancellations — a teleconsult bills only when it happened",
-  "Documentation — prescriptions, notes, records",
-  "Reconnects — one teleconsult, not two",
-  "A message back to a patient you already saw",
-] as const;
-
-const EXAMPLES = [
-  { month: "In-clinic only", bill: "₹999", paid: "₹1,179" },
-  { month: "20 teleconsults", bill: "₹999", paid: "₹1,179" },
-  { month: "60 teleconsults", bill: "₹2,959", paid: "₹3,492" },
-  { month: "100 teleconsults", bill: "₹4,919", paid: "₹5,804" },
-  { month: "200 teleconsults", bill: "₹9,819", paid: "₹11,586" },
-  { month: "255+ teleconsults", bill: "₹12,499", paid: "₹14,749" },
+const GOOD_TO_KNOW = [
+  {
+    question: `What if I do more than ${CLINIC_TELECONSULTS} teleconsults on Clinic?`,
+    answer: `Nothing stops, and there is no extra charge. If you go above ${CLINIC_TELECONSULTS} two months in a row, you move to Creator from the next month. We tell you first.`,
+  },
+  {
+    question: "What does fair use mean on Creator?",
+    answer: `About ${CREATOR_FAIR_USE} teleconsults a month. If you stay above that for two months, we call you and agree a price. Nothing shuts off.`,
+  },
+  {
+    question: "What if I need more WhatsApp messages?",
+    answer: `${formatNumber(WHATSAPP_MONTHLY_MESSAGES)} a month is enough for about 30 patients a day. After that, ${formatNumber(WHATSAPP_PACK_MESSAGES)} extra messages cost ${formatCurrencyINR(WHATSAPP_PACK_PRICE)}, and they don't expire. WhatsApp is coming soon.`,
+  },
+  {
+    question: "Do you take a share of my fee?",
+    answer:
+      "No. Patients pay into your own account, and we never take a cut.",
+  },
+  {
+    question: "What if my clinic has more than one doctor?",
+    answer:
+      "The price is for each doctor. Front desk logins are free.",
+  },
+  {
+    question: "Am I locked in?",
+    answer: "No. The monthly plan has no lock-in.",
+  },
 ] as const;
 
 export default function PricingPage() {
@@ -62,130 +80,65 @@ export default function PricingPage() {
             aria-hidden
             className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-b from-[hsl(var(--halo-mist))] to-white"
           />
-          <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
-            <p className="text-sm font-medium text-[hsl(var(--halo-blue))]">
-              One plan. Clinic included.
-            </p>
-            <h1 className="mt-3 max-w-3xl text-4xl font-bold leading-[1.1] tracking-tight text-[hsl(var(--halo-navy))] sm:text-5xl">
-              One place for the posts and the practice.
+          <div className="mx-auto max-w-5xl px-4 pb-10 pt-14 text-center sm:px-6 sm:pt-20">
+            <h1 className="mx-auto max-w-3xl text-4xl font-bold leading-[1.1] tracking-tight text-[hsl(var(--halo-navy))] sm:text-5xl">
+              One flat price. Never per patient.
             </h1>
-            <p className="mt-5 max-w-2xl text-lg text-[hsl(var(--halo-ink))]/70">
-              ₹999 a month covers your clinic — every in-clinic visit,
-              unlimited — plus your first 20 teleconsults. ₹49 per teleconsult
-              after that. Patient doesn&apos;t show — you pay nothing. Your
-              bill can never cross ₹12,499.
+            <p className="mx-auto mt-5 max-w-2xl text-lg text-[hsl(var(--halo-ink))]/70">
+              Pick the plan that fits how you practise. See as many patients in
+              your clinic as you like, and the price stays the same.
             </p>
-            <p className="mt-3 max-w-2xl text-sm text-[hsl(var(--halo-ink))]/55">
-              Medical services are GST-exempt, so you cannot claim input credit.
-              The numbers you actually pay: ₹1,179 · ₹58 per teleconsult ·
-              ₹14,749 maximum. Invoices stay standard — ex-GST plus an 18% GST
-              line.
-            </p>
-            <div className="mt-8 flex flex-wrap items-center gap-3">
-              <Button asChild size="lg" className={haloPrimaryButton}>
-                <Link href={DEMO_HREF}>Book a demo</Link>
-              </Button>
-              <Button
-                asChild
-                size="lg"
-                variant="outline"
-                className="border-[hsl(var(--halo-blue))]/30 text-[hsl(var(--halo-navy))] hover:bg-[hsl(var(--halo-mist))] hover:text-[hsl(var(--halo-navy))]"
-              >
-                <Link href={SIGNUP_HREF}>Get started</Link>
-              </Button>
+          </div>
+          <div className="mx-auto max-w-5xl px-4 pb-16 sm:px-6">
+            <div className="grid gap-6 md:grid-cols-2">
+              <PlanCard plan={CLINIC_PLAN} />
+              <PlanCard plan={CREATOR_PLAN} highlight />
             </div>
+            <p className="mt-6 text-center text-sm text-[hsl(var(--halo-ink))]/70">
+              Prices are for one doctor and exclude GST. {STARTS_ON_CLINIC}
+            </p>
           </div>
         </section>
 
-        <section className="mx-auto max-w-6xl px-4 pb-8 sm:px-6">
-          <div className="overflow-hidden rounded-2xl border border-black/5 bg-white shadow-sm">
-            <div className="border-b border-black/5 px-6 py-4">
-              <h2 className="text-lg font-semibold text-[hsl(var(--halo-navy))]">
-                What a month looks like
+        <section className="bg-[hsl(var(--halo-mist))] py-14">
+          <div className="mx-auto flex max-w-5xl flex-col gap-6 px-4 sm:px-6 md:flex-row md:items-center md:justify-between md:gap-12">
+            <div className="max-w-2xl">
+              <h2 className="text-2xl font-bold tracking-tight text-[hsl(var(--halo-navy))]">
+                The first ten doctors get three months free.
               </h2>
-              <p className="mt-1 text-sm text-[hsl(var(--halo-ink))]/60">
-                ₹999 per doctor. Desk logins are free. No lock-in. In-clinic
-                volume is not in this table.
+              <p className="mt-3 leading-relaxed text-[hsl(var(--halo-ink))]/75">
+                After that, your price stays the same until the end of your
+                first year. In return, we ask for a case study and two
+                introductions to doctors you know.
               </p>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-[hsl(var(--halo-mist))]/60 text-[hsl(var(--halo-ink))]/70">
-                  <tr>
-                    <th className="px-6 py-3 font-medium">Your month</th>
-                    <th className="px-6 py-3 font-medium">Invoice (ex-GST)</th>
-                    <th className="px-6 py-3 font-medium">
-                      You pay (incl. GST)
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {EXAMPLES.map((row) => (
-                    <tr key={row.month} className="border-t border-black/5">
-                      <td className="px-6 py-3 font-medium text-[hsl(var(--halo-navy))]">
-                        {row.month}
-                      </td>
-                      <td className="px-6 py-3">{row.bill}</td>
-                      <td className="px-6 py-3">{row.paid}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="border-t border-black/5 px-6 py-4">
-              <p className="text-sm leading-relaxed text-[hsl(var(--halo-ink))]/60">
-                <span className="font-medium text-[hsl(var(--halo-navy))]">
-                  A new teleconsult follow-up counts. A message to someone you
-                  already saw does not.
-                </span>{" "}
-                In-clinic follow-ups stay in the ₹999. Text, voice, and video
-                are the same ₹49 — we never look at what you charge the
-                patient. The 20 included each month and the ₹12,499 ceiling
-                are what leave room for it.
-              </p>
-            </div>
+            <Button
+              asChild
+              size="lg"
+              variant="outline"
+              className="shrink-0 border-[hsl(var(--halo-blue))]/30 bg-white text-[hsl(var(--halo-navy))] hover:bg-white/70 hover:text-[hsl(var(--halo-navy))]"
+            >
+              <Link href={DEMO_HREF}>Book a demo</Link>
+            </Button>
           </div>
         </section>
 
-        <section className="mx-auto grid max-w-6xl gap-6 px-4 py-12 sm:px-6 lg:grid-cols-2">
-          <div className="rounded-2xl border border-black/5 bg-white p-6">
-            <h2 className="text-lg font-semibold text-[hsl(var(--halo-navy))]">
-              Never billed
-            </h2>
-            <ul className="mt-4 space-y-3">
-              {NEVER_BILLED.map((item) => (
-                <li
-                  key={item}
-                  className="flex items-start gap-3 text-sm text-[hsl(var(--halo-ink))]/80"
-                >
-                  <span
-                    aria-hidden
-                    className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[hsl(var(--halo-blue))]/10 text-[hsl(var(--halo-blue))]"
-                  >
-                    <Check className="h-3.5 w-3.5" />
-                  </span>
-                  {item}
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="rounded-2xl border border-black/5 bg-white p-6">
-            <h2 className="text-lg font-semibold text-[hsl(var(--halo-navy))]">
-              Founding ten
-            </h2>
-            <p className="mt-4 text-sm leading-relaxed text-[hsl(var(--halo-ink))]/75">
-              The first ten doctors get the ₹999 base waived for three months —
-              in-clinic stays included, you pay only ₹49 per completed
-              teleconsult, and the cap still applies. That price is locked for
-              twelve months. In exchange: a case study and two warm
-              introductions. After ten, the offer is gone.
-            </p>
-            <p className="mt-4 text-sm leading-relaxed text-[hsl(var(--halo-ink))]/75">
-              Above 500 teleconsults a month we quote a committed-volume plan —
-              same shape, billed separately. We reach out first. Nothing shuts
-              off.
-            </p>
-          </div>
+        <section className="mx-auto max-w-5xl px-4 pt-16 sm:px-6">
+          <h2 className="text-2xl font-bold tracking-tight text-[hsl(var(--halo-navy))] sm:text-3xl">
+            Good to know
+          </h2>
+          <dl className="mt-8 grid gap-x-12 gap-y-8 md:grid-cols-2">
+            {GOOD_TO_KNOW.map((item) => (
+              <div key={item.question}>
+                <dt className="font-semibold text-[hsl(var(--halo-navy))]">
+                  {item.question}
+                </dt>
+                <dd className="mt-2 text-sm leading-relaxed text-[hsl(var(--halo-ink))]/75">
+                  {item.answer}
+                </dd>
+              </div>
+            ))}
+          </dl>
         </section>
 
         <FinalCtaBand />

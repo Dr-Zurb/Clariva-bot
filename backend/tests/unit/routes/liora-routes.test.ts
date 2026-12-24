@@ -14,7 +14,7 @@ describe('Halo Sense routes', () => {
     expect(route).toContain("router.patch('/profile', authenticateToken, lioraProfileUpdate)");
     expect(route).toContain("router.delete('/profile', authenticateToken, lioraProfileClear)");
     expect(route).toContain(
-      "router.post('/idea-titles', authenticateToken, lioraAskLimiter, lioraIdeaTitles)"
+      "router.post('/idea-titles', authenticateToken, requireSocialPlan, lioraAskLimiter, lioraIdeaTitles)"
     );
     expect(route).toContain("router.post('/ask', authenticateToken, lioraAskLimiter, lioraAsk)");
     expect(route).toContain("router.post('/ratings', authenticateToken, lioraRatingSet)");

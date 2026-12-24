@@ -12,6 +12,25 @@ function op(section: string, value: Record<string, unknown>) {
 describe('catalog trace', () => {
   const catalogs = defaultNameCatalogs();
 
+  it('keeps a change that came without its source, and still drops one the doctor did not say', () => {
+    const azithro = {
+      op: 'add',
+      section: 'medicines',
+      value: { name: 'Azithromycin', strengthValue: 500, durationValue: 5, durationUnit: 'days' },
+    };
+    const said = 'make it 5 days\nazithro 500 OD x 3 days';
+    expect(traceChartOperations([azithro], said, catalogs)).toEqual([
+      expect.objectContaining({ source: 'doctor', value: expect.objectContaining({ durationValue: 5 }) }),
+    ]);
+    expect(traceChartOperations([azithro], 'fever 2 days', catalogs)).toEqual([]);
+  });
+
+  it.each(['chest xray', 'Chest X ray', 'chest x-ray'])('writes "%s" as the listed Chest X-ray', (label) => {
+    expect(traceChartOperations([op('investigations', { label })], label, catalogs)).toEqual([
+      expect.objectContaining({ value: { label: 'Chest X-ray' } }),
+    ]);
+  });
+
   it('traces Dolo 650 to Paracetamol 650 mg', () => {
     const traced = traceChartOperations(
       [op('medicines', { name: 'Paracetamol', strengthValue: 650, strengthUnit: 'mg' })],

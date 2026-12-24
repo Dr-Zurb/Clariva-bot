@@ -111,6 +111,15 @@ export class DoctorNotVerifiedError extends ForbiddenError {
   }
 }
 
+/** The doctor's plan does not include Social. They can still look at their own posts. */
+export class SocialLockedError extends ForbiddenError {
+  constructor(
+    message: string = 'Social is part of the Creator plan. Open Social to try it or to move to Creator.'
+  ) {
+    super(message);
+  }
+}
+
 /**
  * rec-11 / REC-D4: doctor has not accepted the active recording-attestation
  * version. Doctor-facing start-consult paths only — never a patient join.

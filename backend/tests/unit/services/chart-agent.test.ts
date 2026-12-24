@@ -54,6 +54,7 @@ describe('chart question router', () => {
     expect(routeChartQuestion('hey how are you?')).toBe('documentation');
     expect(routeChartQuestion('what have I written so far?')).toBe('documentation');
     expect(routeChartQuestion('is 500 enough?')).toBe('clinical');
+    expect(routeChartQuestion('what do the guidelines say')).toBe('clinical');
   });
 });
 
@@ -314,6 +315,7 @@ describe('chart mode wall', () => {
           audit: async () => undefined,
           enabled: false,
           dailyLimit: 50,
+          isPaying: async () => true,
           earlierLimit: 6,
           patientNames: async () => ({ names: [], cueNames: [], available: true }),
           modelName: 'gpt-4o-mini',
@@ -348,7 +350,7 @@ describe('model-first visit', () => {
         audit: async () => undefined,
         enabled: true,
         dailyLimit: 50,
-        visitDailyLimit: 400,
+        isPaying: async () => true,
         earlierLimit: 6,
         patientNames: async () => ({ names: [], cueNames: [], available: true }),
         modelName: 'gpt-4o-mini',

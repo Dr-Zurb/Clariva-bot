@@ -47,7 +47,9 @@ export interface LioraStore {
     tokensSent: number,
     tokensReceived: number
   ): Promise<void>;
-  /** Visit asks. Separate from Today's AxoAid. */
+  /** Every question so far, visits included. The free start has a total. */
+  getAsksEver(doctorId: string): Promise<number>;
+  /** Visit asks. Kept apart from the other pages. The daily limit adds the two. */
   getVisitAsks(doctorId: string, day: string): Promise<number>;
   countVisitAsk(
     doctorId: string,
@@ -124,6 +126,12 @@ export function createMemoryLioraStore(): LioraStore {
           tokensReceived: current.tokensReceived + Math.max(0, tokensReceived),
         });
       });
+    },
+    async getAsksEver(doctorId): Promise<number> {
+      return [usage, visitUsage]
+        .flatMap((days) => [...days])
+        .filter(([key]) => key.startsWith(`${doctorId}:`))
+        .reduce((total, [, row]) => total + row.asks, 0);
     },
     async getVisitAsks(doctorId, day): Promise<number> {
       return visitUsage.get(`${doctorId}:${day}`)?.asks ?? 0;
@@ -301,6 +309,16 @@ export function createSupabaseLioraStore(): LioraStore {
         p_tokens_received: tokensReceived,
       });
       if (error) throw new ServiceUnavailableError('AxoAid is not available right now.');
+    },
+    async getAsksEver(doctorId): Promise<number> {
+      const totals = await Promise.all(
+        ['liora_daily_usage', 'clinical_ai_daily_usage'].map(async (table) => {
+          const { data, error } = await admin().from(table).select('asks').eq('doctor_id', doctorId);
+          if (error) throw new ServiceUnavailableError('AxoAid is not available right now.');
+          return (data ?? []).reduce((total, row) => total + (Number(row.asks) || 0), 0);
+        })
+      );
+      return totals.reduce((total, asks) => total + asks, 0);
     },
     async getVisitAsks(doctorId, day): Promise<number> {
       const { data, error } = await admin()

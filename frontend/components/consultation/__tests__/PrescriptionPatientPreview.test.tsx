@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import PrescriptionPatientPreview, {
   letterheadPreviewModelFromRx,
 } from "@/components/consultation/PrescriptionPatientPreview";
-import type { PatientRxViewModel } from "@/components/ehr/PatientRxView";
+import type { PatientRxViewModel } from "@/components/ehr/patient-rx-view-model";
 import { RX_ALSO_PRINT_STORAGE_KEY } from "@/lib/cockpit/rx-also-print";
 
 class ResizeObserverMock {

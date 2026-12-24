@@ -7,6 +7,7 @@ import { Router } from 'express';
 import { authenticateToken } from '../../../middleware/auth';
 import { allowEditorSession } from '../../../middleware/allow-editor';
 import { resolveEditorSeat } from '../../../middleware/resolve-editor';
+import { requireSocialPlanToChange } from '../../../middleware/require-social-plan';
 import {
   addEditorTurnHandler,
   addEditorChangeHandler,
@@ -36,6 +37,7 @@ router.patch(
   allowEditorSession,
   authenticateToken,
   resolveEditorSeat,
+  requireSocialPlanToChange,
   patchEditorSettingsHandler
 );
 
@@ -44,6 +46,7 @@ router.get(
   allowEditorSession,
   authenticateToken,
   resolveEditorSeat,
+  requireSocialPlanToChange,
   listEditorCardsHandler
 );
 router.get(
@@ -51,6 +54,7 @@ router.get(
   allowEditorSession,
   authenticateToken,
   resolveEditorSeat,
+  requireSocialPlanToChange,
   getEditorCardFileHandler
 );
 router.post(
@@ -58,6 +62,7 @@ router.post(
   allowEditorSession,
   authenticateToken,
   resolveEditorSeat,
+  requireSocialPlanToChange,
   uploadEditorFileHandler
 );
 router.post(
@@ -65,6 +70,7 @@ router.post(
   allowEditorSession,
   authenticateToken,
   resolveEditorSeat,
+  requireSocialPlanToChange,
   attachEditorFileHandler
 );
 router.get(
@@ -72,6 +78,7 @@ router.get(
   allowEditorSession,
   authenticateToken,
   resolveEditorSeat,
+  requireSocialPlanToChange,
   getEditorCardFrameHandler
 );
 router.get(
@@ -79,6 +86,7 @@ router.get(
   allowEditorSession,
   authenticateToken,
   resolveEditorSeat,
+  requireSocialPlanToChange,
   getEditorCardScrapHandler
 );
 router.get(
@@ -86,6 +94,7 @@ router.get(
   allowEditorSession,
   authenticateToken,
   resolveEditorSeat,
+  requireSocialPlanToChange,
   listEditorTimelineHandler
 );
 router.get(
@@ -93,6 +102,7 @@ router.get(
   allowEditorSession,
   authenticateToken,
   resolveEditorSeat,
+  requireSocialPlanToChange,
   listEditorTurnsHandler
 );
 router.post(
@@ -100,6 +110,7 @@ router.post(
   allowEditorSession,
   authenticateToken,
   resolveEditorSeat,
+  requireSocialPlanToChange,
   addEditorTurnHandler
 );
 router.patch(
@@ -107,6 +118,7 @@ router.patch(
   allowEditorSession,
   authenticateToken,
   resolveEditorSeat,
+  requireSocialPlanToChange,
   updateEditorFrameMarksHandler
 );
 router.get(
@@ -114,6 +126,7 @@ router.get(
   allowEditorSession,
   authenticateToken,
   resolveEditorSeat,
+  requireSocialPlanToChange,
   listEditorChangesHandler
 );
 router.post(
@@ -121,6 +134,7 @@ router.post(
   allowEditorSession,
   authenticateToken,
   resolveEditorSeat,
+  requireSocialPlanToChange,
   addEditorChangeHandler
 );
 router.patch(
@@ -128,6 +142,7 @@ router.patch(
   allowEditorSession,
   authenticateToken,
   resolveEditorSeat,
+  requireSocialPlanToChange,
   patchEditorChangeHandler
 );
 router.delete(
@@ -135,6 +150,7 @@ router.delete(
   allowEditorSession,
   authenticateToken,
   resolveEditorSeat,
+  requireSocialPlanToChange,
   removeEditorChangeHandler
 );
 router.post(
@@ -142,6 +158,7 @@ router.post(
   allowEditorSession,
   authenticateToken,
   resolveEditorSeat,
+  requireSocialPlanToChange,
   markEditorReadHandler
 );
 router.post(
@@ -149,6 +166,7 @@ router.post(
   allowEditorSession,
   authenticateToken,
   resolveEditorSeat,
+  requireSocialPlanToChange,
   uploadEditorStillHandler
 );
 router.patch(
@@ -156,6 +174,7 @@ router.patch(
   allowEditorSession,
   authenticateToken,
   resolveEditorSeat,
+  requireSocialPlanToChange,
   saveEditorCardHandler
 );
 router.get(
@@ -163,6 +182,7 @@ router.get(
   allowEditorSession,
   authenticateToken,
   resolveEditorSeat,
+  requireSocialPlanToChange,
   getEditorCardHandler
 );
 

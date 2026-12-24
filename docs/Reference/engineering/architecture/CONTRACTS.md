@@ -891,6 +891,34 @@ Text on these paths is kept as typed. The app-wide `sanitizeInput` skips them, s
 
 ---
 
+## Help requests (migration 309)
+
+What a clinic sends to the Axolem team, and the answers. Text on these paths is kept as typed. The app-wide `sanitizeInput` skips them, so the client must show it as text, never as HTML.
+
+**The clinic.** The doctor and any active front desk seat, under `/api/v1/support`. Each person gets only what they sent. Another person's request is 404.
+
+A request is `{ id, kind, urgency, text, screen, hasPhoto, status, unread, createdAt, messages }`. `kind` is `problem`, `question`, `idea`, `complaint`, `person` or `account`. `urgency` is `normal`, `stuck`, `wrong_record` or `other_clinic`, and only a `problem` can be anything but `normal`. `status` is `sent`, `seen` or `done`. A message is `{ id, fromTeam, text, createdAt }`.
+
+- `GET /requests` returns `{ requests, urgentPhone }`, the last 50, last asked first. `urgentPhone` is null when the server has none.
+- `POST /requests` with `{ id, kind, urgency, text, screen, device, version }` returns `{ request }`, 201. The client makes the `id`. The same `id` twice keeps the first. `text` is up to 4000. `screen` is a name, never an address.
+- `POST /requests/read` marks every answer as read and returns the same as `GET /requests`.
+- `POST /requests/:id/messages` with `{ id, text }` returns `{ request }`. It goes back to `sent`, also when it was done.
+- `PUT /requests/:id/photo` with the file as the whole body, `image/jpeg`, `image/png` or `image/webp`, up to 4 MB. The server goes by the file's first bytes. Sending it again puts the new one in its place. 400 when the urgency is `other_clinic`.
+- `POST /crashes` with `{ screen, kind, place, version }` returns `{ recorded: true }`, 201. `kind` is letters only. `place` is null, `digest:…`, or a file of ours under `_next/` with its line and column. Anything else is 400. Never send the error's message.
+
+40 sends in 15 minutes and 10 crashes a minute for each person, then 429.
+
+**The Axolem team.** An admin's own sign-in, under `/api/v1/admin/support`. The shared ops secret does not work here.
+
+- `GET /?view=open|done` returns `{ requests, bugs }`. A request also has `practice` (null when the clinic has no name), `fromDesk`, `device`, `version`, `askedAt` and `bugId`, and has no `unread` or `messages`. A bug is `{ id, title, details, source, screen, errorKind, place, version, times, lastSeenAt, openedAt, fixed, clinics, seenOn }`. `done` gives the last 100 of each.
+- `POST /requests/:id/open` returns `{ request }` with `email`, `photoUrl` (works for 10 minutes) and `messages`, and makes it `seen`. The next three return the same.
+- `POST /requests/:id/messages` with `{ id, text }` answers it. The answer also goes to that person by email.
+- `PUT /requests/:id/done` with `{ done }`.
+- `PUT /requests/:id/bug` with `{ bugId }`, which can be null, or `{ title, details }` for a new bug. 409 when that bug is marked fixed.
+- `PUT /bugs/:id/fixed` with `{ fixed }` returns `{ told }`. `true` answers every open request under the bug, marks it done, and emails each person once.
+
+---
+
 ## Dashboard counts
 
 `GET /api/v1/dashboard/counts`
@@ -932,15 +960,17 @@ No route stores or logs the question or the answer.
     "enabled": true,
     "agreed": false,
     "agreementVersion": "2026-11-29",
-    "asksLeft": 50,
-    "asksLimit": 50,
+    "asksLeft": 100,
+    "asksLimit": 100,
+    "freeLeft": null,
+    "freeLimit": 300,
     "resetsAt": "2026-11-18T18:30:00.000Z",
     "earlierLimit": 6
   }
 }
 ```
 
-`resetsAt` is the next local midnight in the practice timezone, or null when she is off. `asksLeft` on this status is how many Today's AxoAid asks remain. A visit reply's `asksLeft` is the visit allowance left, not this one.
+`resetsAt` is the next local midnight in the practice timezone, or null when she is off. `asksLeft` is how many AxoAid questions remain today, on every page and on visits together. A reply's `asksLeft` is the same count. `freeLeft` is how many a doctor on the free start has left in total, out of `freeLimit` (`LIORA_FREE_QUESTIONS`, default 300); it is null for a paying doctor. For a free doctor `asksLeft` is the smaller of today's and the total.
 
 ### `POST /api/v1/liora/agreement`
 
@@ -1013,7 +1043,7 @@ Deletes every note for this doctor. Agreement is not required. The profile stays
 
 The model receives the instructions first, then each earlier line as its own turn, then the question. Every line is masked, then redacted, before it is sent. The mask hides a person, a contact, a place smaller than the doctor's city, an exact date, and an ID. Age, sex, and the condition stay. When a rare-list condition is in the line, the age becomes a ten-year band and a place smaller than the doctor's city is dropped. The doctor's city stays. If the line named a smaller place, that place is replaced by the city.
 
-A one-patient page key other than the visit page `/dashboard/appointments/:id`, including an unknown key, returns 403 `AxoAid is not on this page.` before the switch, the agreement, and the model. The visit page is the chart exception. It uses the clinical switch, the clinical agreement, and consent. It does not use `LIORA_ENABLED` or the Social agreement. A missing appointment or patient id returns 400 `Open a visit before asking.` Clinical AI off returns 403 `Clinical AI is off.` No current clinical agreement returns 403 `Agree to clinical AI before asking on a visit.` A withdrawal returns 403 `Clinical AI is paused for this patient.` Social pages still require `LIORA_ENABLED` and the Social agreement. No agreement, or an older wording version, returns 403 `Agree before asking AxoAid.` Over Today's daily limit (`LIORA_DAILY_ASKS`, default 50) returns 429 `AxoAid is done for today. Asks reset at {time}.` Over the visit allowance (`CLINICAL_AI_DAILY_ASKS`, default 400, provisional) returns 429 `AxoAid has reached today's visit limit. It resets at {time}.` Either refusal sends nothing to the model and counts nothing. The two counters are separate. A model failure returns 503 `AxoAid could not answer just now.` That ask is counted on the counter for the page that was asked. An ask that never reaches the model is not counted.
+A one-patient page key other than the visit page `/dashboard/appointments/:id`, including an unknown key, returns 403 `AxoAid is not on this page.` before the switch, the agreement, and the model. The visit page is the chart exception. It uses the clinical switch, the clinical agreement, and consent. It does not use `LIORA_ENABLED` or the Social agreement. A missing appointment or patient id returns 400 `Open a visit before asking.` Clinical AI off returns 403 `Clinical AI is off.` No current clinical agreement returns 403 `Agree to clinical AI before asking on a visit.` A withdrawal returns 403 `Clinical AI is paused for this patient.` Social pages still require `LIORA_ENABLED` and the Social agreement. No agreement, or an older wording version, returns 403 `Agree before asking AxoAid.` Over the daily limit (`LIORA_DAILY_ASKS`, default 100) returns 429 `You have used today's 100 AxoAid questions. They start again at midnight.` The refusal sends nothing to the model and counts nothing. A doctor on the free start who has used the total gets 429 `You have used your 300 free AxoAid questions. The rest of the app works as before. To keep using AxoAid, write to founder@axolem.com.` The total does not refill. There is one daily limit for every page and every plan: a visit ask and any other ask both use it. They are stored in two tables so visit use can be measured, and the server adds the two. A model failure returns 503 `AxoAid could not answer just now.` That ask is counted. An ask that never reaches the model is not counted.
 
 ```json
 {
@@ -1031,7 +1061,9 @@ A one-patient page key other than the visit page `/dashboard/appointments/:id`, 
 }
 ```
 
-On a visit reply, `asksLeft` is how many visit asks remain today (`CLINICAL_AI_DAILY_ASKS`). On every other page it is how many Today's asks remain (`LIORA_DAILY_ASKS`). `resetsAt` is the next local midnight in the practice timezone for both.
+`asksLeft` is how many questions remain today on every page together (`LIORA_DAILY_ASKS`). For a doctor on the free start, the reply, the title list, and the `end` and `error` events also carry `freeLeft`, the number left in total. It is left out for a paying doctor. `resetsAt` is the next local midnight in the practice timezone.
+
+The model depends on the job: a visit uses `CLINICAL_AI_MODEL` (default `gpt-6.1-terra`), a question about using the app uses `OPENAI_LIORA_HELP_MODEL` (default `gpt-6-luna`), and Social uses `OPENAI_LIORA_MODEL`.
 
 `sentAs` is present only when the question that was sent differs from what the doctor typed. It is that masked question, and it goes back only on this response. It is omitted when nothing in the question was masked. It is not stored and not written to the audit. The audit records counts (`mask_person`, `mask_contact`, `mask_email`, `mask_place`, `mask_date`, `mask_id`, `mask_handle`, `mask_link`, `mask_rare`) and `mask_list_ready`. The count keys do not use the words name or phone, so the audit writer can store them. Never a name, a number, or the masked text.
 
@@ -1063,7 +1095,7 @@ The stream is `text/event-stream`. Each event is one `event` line and one JSON `
 - `reply` — `{ "reply": { "kind": "link", "text": "Fees are on Pricing.", "pageKey": "/dashboard/settings/practice-setup/services-catalog", "pageName": "Practice setup → Pricing" }, "replaced": true }`. `reply` is the checked reply, the same shape as the JSON body. On a visit it includes the checked words and any changes. `replaced` is present only when that text differs from the words already sent. The panel then shows this text instead.
 - `end` — `{ "asksLeft": 49, "resetsAt": "2026-11-18T18:30:00.000Z" }`.
 
-Order for a coach reply: `start`, zero or more `text`, `reply`, `end`. The visit page uses the same order, with each `text` event a checked sentence. A stopped call, after the model was called, is `start`, the `text` already sent, then `end`. It is counted. The audit outcome is `stopped`. A stopped visit ask counts on the visit allowance and carries no changes. A refusal before the model is one `error` and is not counted.
+Order for a coach reply: `start`, zero or more `text`, `reply`, `end`. The visit page uses the same order, with each `text` event a checked sentence. A stopped call, after the model was called, is `start`, the `text` already sent, then `end`. It is counted. The audit outcome is `stopped`. A stopped visit ask is counted and carries no changes. A refusal before the model is one `error` and is not counted.
 
 ### `POST /api/v1/liora/idea-titles`
 
@@ -1204,6 +1236,52 @@ Not in this payload: family history, social history, past surgical history, cust
 ```
 
 Complaint `name` is at most 80 characters. It is the doctor's own words in the doctor's own language, without the duration; the server puts those words back when the model rewords them. Medicine `name` is at most 120. Diagnosis and investigation labels are at most 200 and 120. Advice, examination, referral, and clinical notes are at most 4000. Vitals must sit in a clinical range (heart rate 20–300, temperature 30–45 °C, and the same kind of bound for the other keys). At most 40 operations.
+
+---
+
+## Terms and privacy agreement
+
+Doctor auth. A `receptionist` or `editor` login gets 403. The doctor comes from the token. All three return `{ agreed, documents: [{ document, version, agreedAt }], laterUntil, canChooseLater }`. `document` is `terms` or `privacy`, and `version` is the date on that page. No other route checks this: a doctor who has not agreed is asked on screen, never during a visit.
+
+### `GET /api/v1/agreements`
+
+What is agreed at the versions in force.
+
+### `POST /api/v1/agreements`
+
+Body `{ documents: [{ document, version }] }`: every document in force, at the version the website showed. Any other version, or a missing document, is 409 and saves nothing. Agreeing twice changes nothing.
+
+### `POST /api/v1/agreements/later`
+
+"Later". It works for 14 days from the first time (`laterUntil`). Choosing it again adds no days.
+
+---
+
+## Doctor plan and Social
+
+The plan decides whether Social is open. Every call returns `DoctorPlan`:
+
+```ts
+{
+  plan: 'clinic' | 'creator' | 'standard' | 'custom';
+  monthlyMinor: number;            // before GST, in paise
+  socialOpen: boolean;             // false = Social can be read and not changed
+  next: { plan: 'clinic' | 'creator'; from: 'YYYY-MM-01' } | null;
+  freeUntil: 'YYYY-MM-01' | null;  // the last free month
+  canChange: boolean;              // false on an agreed price
+  paying: boolean;                 // false on the free start
+}
+```
+
+| Call | Body | What it does |
+|---|---|---|
+| `GET /api/v1/billing/plan` | none | The signed-in doctor's plan |
+| `POST /api/v1/billing/plan` | `{ plan: 'clinic' \| 'creator' }` | Creator starts at once. Clinic starts on the first of next month. Creator again cancels a waiting move. 409 on an agreed price |
+| `PATCH /api/v1/admin/doctors/:doctorId/plan` | `{ plan?, freeUntil?: 'YYYY-MM-01' \| null, paying? }` | Admin only. Starts at once. Only this sets `paying`. Refuses a staff login |
+
+`GET /api/v1/admin/doctors` rows carry `isStaff` and `plan: DoctorPlan | null`. `GET` onboarding status carries `socialInPlan`; when it is false, `instagramRequired` is false.
+
+**While Social is locked** the reads still work and every change is 403 `SocialLockedError`. That covers social cards and columns, an editor's cards (by the doctor's plan), adding an editor, connecting Instagram or Facebook, and post ideas from AxoAid. Timed posts are not sent, and their time is cleared.
 
 ---
 

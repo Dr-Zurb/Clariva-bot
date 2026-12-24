@@ -2,7 +2,7 @@
  * Admin Doctors Directory Service (admin-console-v3 · acon3-01; auth-v2).
  *
  * Read-only aggregation: `auth.users` (spine) LEFT-joined with
- * `doctor_settings` + `doctor_verification`. Derives `funnelStatus` from
+ * `doctor_settings` + `doctor_verification`, and the plan. Derives `funnelStatus` from
  * verification only — invite/`password_set` signals retired with auth-v2.
  *
  * ## PII
@@ -22,6 +22,7 @@ import type {
 } from '../types/admin-doctor';
 import type { VerificationStatus } from '../types/doctor-verification';
 import { InternalError } from '../utils/errors';
+import { loadDoctorPlans } from './billing/plan-service';
 
 type AuthUserRow = {
   id: string;
@@ -31,6 +32,7 @@ type AuthUserRow = {
   user_metadata?: {
     full_name?: string;
   } & Record<string, unknown>;
+  app_metadata?: Record<string, unknown>;
 };
 
 function requireAdmin(): SupabaseClient {
@@ -136,6 +138,8 @@ export async function listAdminDoctors(
     }
   }
 
+  const plans = await loadDoctorPlans(ids, correlationId);
+
   const items: AdminDoctorListItem[] = withEmail.map((u) => {
     const settings = settingsById.get(u.id);
     const verification = verificationById.get(u.id);
@@ -156,6 +160,8 @@ export async function listAdminDoctors(
       verificationStatus,
       lastSignInAt: u.last_sign_in_at ?? null,
       createdAt: u.created_at ?? null,
+      isStaff: u.app_metadata?.role === 'receptionist' || u.app_metadata?.role === 'editor',
+      plan: plans.get(u.id) ?? null,
     };
   });
 

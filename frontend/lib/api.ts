@@ -3631,9 +3631,8 @@ export async function listPatientVisitDocuments(
 // ============================================================================
 
 /**
- * Mirror of the public prescription endpoint payload. Snake-case matches
- * the backend wire format; the page does the snake→camel projection
- * when building the <PatientRxView> view-model.
+ * Mirror of the public prescription endpoint payload. The page shows the PDF
+ * at `signed_pdf_url` and lists `advice_handouts`.
  */
 export interface PublicPrescriptionData {
   prescription: {
@@ -6629,6 +6628,8 @@ export async function getTelehealthQualityOverview(
 
 export interface OnboardingStatus {
   instagramConnected: boolean;
+  /** False on a plan without Social: no Instagram step. Absent means it is in the plan. */
+  socialInPlan?: boolean;
   /** Absent on older payloads — treat as required. */
   instagramRequired?: boolean;
   practiceInfoSet: boolean;
@@ -6969,6 +6970,10 @@ export interface AdminDoctorListItem {
   verificationStatus: VerificationStatus | null;
   lastSignInAt: string | null;
   createdAt: string | null;
+  /** A front desk or editor login. It has no plan. */
+  isStaff: boolean;
+  /** Null until the doctor first opens the app. */
+  plan: import("@/lib/api/plan").DoctorPlan | null;
 }
 
 /** GET /api/v1/admin/doctors?status=… (status optional) */

@@ -26,6 +26,7 @@ import {
   useSettledChartSets,
 } from "@/lib/cockpit/chart-change-store";
 import type { HaloSenseStreamEvent } from "@/lib/liora/api";
+import { questionsLeftLine, type QuestionsLeft } from "@/lib/liora/limits";
 import { useOptionalRxForm } from "@/components/cockpit/rx/RxFormContext";
 import { cn } from "@/lib/utils";
 
@@ -67,13 +68,14 @@ export function ChartSensePanel({ onUsePane }: { onUsePane?: () => void }): JSX.
   const [direct, setDirect] = useState(() => directChartApplyEnabled());
   const [sending, setSending] = useState(false);
   const [heard, setHeard] = useState(false);
-  const [asksLeft, setAsksLeft] = useState<number | null>(null);
+  const [left, setLeft] = useState<QuestionsLeft | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const [host, setHost] = useState<"sheet" | "pane">(chartHostPreference);
   const boxId = useId();
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const allowed = target?.allowed === true;
+  const leftLine = left ? questionsLeftLine(left) : null;
   const reason = target?.reason || "Clinical AI is off.";
 
   useEffect(() => {
@@ -141,6 +143,7 @@ export function ChartSensePanel({ onUsePane }: { onUsePane?: () => void }): JSX.
       earlier,
     };
     let assistantId = "";
+    let refused = "";
     const ensure = (): string => {
       if (!assistantId) assistantId = pushChartTurn({ role: "assistant", text: "" });
       return assistantId;
@@ -159,23 +162,30 @@ export function ChartSensePanel({ onUsePane }: { onUsePane?: () => void }): JSX.
         applyReply(ensure(), chartReplyFromEvent(event.reply), event.replaced === true);
         return;
       }
-      if (event.event === "end") setAsksLeft(event.asksLeft);
+      if (event.event === "error") {
+        refused = event.message;
+        if (event.asksLeft !== undefined) setLeft({ asksLeft: event.asksLeft, freeLeft: event.freeLeft });
+        return;
+      }
+      if (event.event === "end") setLeft({ asksLeft: event.asksLeft, freeLeft: event.freeLeft });
     };
     try {
       const outcome = await streamChartSense(target.token, body, controller.signal, onEvent);
       if (controller.signal.aborted) return;
       if (outcome === "streamed") {
-        if (existingId) patchChartTurn(existingId, { failed: false });
+        if (refused) patchChartTurn(doctorId, { failed: true, why: refused });
+        else if (existingId) patchChartTurn(existingId, { failed: false, why: undefined });
         return;
       }
       const reply = await askChartSense(target.token, body, controller.signal);
       if (controller.signal.aborted) return;
       setHeard(true);
-      if (existingId) patchChartTurn(existingId, { failed: false });
+      if (existingId) patchChartTurn(existingId, { failed: false, why: undefined });
       applyReply(ensure(), reply, true);
-    } catch {
+    } catch (error) {
       if (controller.signal.aborted) return;
-      patchChartTurn(doctorId, { failed: true });
+      const told = error instanceof Error && "status" in error ? error.message : undefined;
+      patchChartTurn(doctorId, { failed: true, why: told });
     } finally {
       if (assistantId) {
         const current = chartChatSnapshot().turns.find((turn) => turn.id === assistantId);
@@ -235,7 +245,7 @@ export function ChartSensePanel({ onUsePane }: { onUsePane?: () => void }): JSX.
               </HaloSenseDoctorBubble>
               {turn.failed ? (
                 <div className="flex max-w-[85%] flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground">
-                  <span>Didn&apos;t send</span>
+                  <span role="status">{turn.why ?? "Didn't send"}</span>
                   <button
                     type="button"
                     className="rounded border px-2 py-1 text-sm disabled:opacity-50"
@@ -278,9 +288,9 @@ export function ChartSensePanel({ onUsePane }: { onUsePane?: () => void }): JSX.
           onSend={() => void send()}
           onStop={stop}
         />
-        {asksLeft !== null && asksLeft <= 20 ? (
+        {leftLine ? (
           <p className="px-1 pt-1 text-xs text-muted-foreground" data-testid="chart-asks-left">
-            {asksLeft === 1 ? "1 ask left today" : `${asksLeft} asks left today`}
+            {leftLine}
           </p>
         ) : null}
         <p className="px-1 pt-1 text-xs text-muted-foreground">Stays on this visit. Not saved.</p>

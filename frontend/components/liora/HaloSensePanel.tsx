@@ -8,6 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useHaloSenseHandoffState } from "@/components/liora/HaloSenseHandoff";
 import { HaloSenseProfile } from "@/components/liora/HaloSenseProfile";
 import {
+  SOCIAL_STARTER_LOCKED,
   SOCIAL_STARTER_WAITING,
   socialStarterAsks,
   socialStarterLine,
@@ -29,6 +30,7 @@ import { HALO_SENSE_AGREEMENT_COPY } from "@/lib/liora/agreement";
 import { HaloSenseChipRow, HaloSenseDoctorBubble, HaloSenseMessageBox, HaloSenseReplyColumn, HaloSenseThinking } from "@/components/liora/chat-pieces";
 import { followUpsFor } from "@/components/liora/follow-ups";
 import { HaloSenseReplyText } from "@/components/liora/reply-text";
+import { questionsLeftLine, questionsUsedUpLine } from "@/lib/liora/limits";
 import { HALO_SENSE_NAME } from "@/lib/liora/name";
 import { readHaloSenseWide, writeHaloSenseWide } from "@/lib/liora/open-state";
 import type { HaloSensePageKind } from "@/lib/liora/page-map";
@@ -159,6 +161,8 @@ interface HaloSensePanelProps {
   ideaTitles?: string[];
   onAddIdeas?: (titles: string[]) => Promise<void>;
   boardCounts?: HaloSenseBoardCounts;
+  /** Social is not in the plan, so she explains it and offers no post ideas. */
+  socialLocked?: boolean;
   /** The shell holds this for the life of the tab. Closing the panel keeps it. */
   chat: HaloSenseChat;
   onChatChange: (next: SetStateAction<HaloSenseChat>) => void;
@@ -180,6 +184,7 @@ export function HaloSensePanel({
   ideaTitles,
   onAddIdeas,
   boardCounts,
+  socialLocked = false,
   chat,
   onChatChange,
 }: HaloSensePanelProps) {
@@ -436,14 +441,23 @@ export function HaloSensePanel({
           }
           if (event.event === "end") {
             setStatus((current) =>
-              current ? { ...current, asksLeft: event.asksLeft, resetsAt: event.resetsAt } : current,
+              current
+                ? { ...current, asksLeft: event.asksLeft, freeLeft: event.freeLeft ?? null, resetsAt: event.resetsAt }
+                : current,
             );
             return;
           }
+          // Questions asked on a visit share the count, so this panel's number can be old.
+          if (event.status === 429) setStatusTry((current) => current + 1);
           if (event.asksLeft !== undefined && event.resetsAt) {
             setStatus((current) =>
               current
-                ? { ...current, asksLeft: event.asksLeft ?? current.asksLeft, resetsAt: event.resetsAt ?? current.resetsAt }
+                ? {
+                    ...current,
+                    asksLeft: event.asksLeft ?? current.asksLeft,
+                    freeLeft: event.freeLeft ?? null,
+                    resetsAt: event.resetsAt ?? current.resetsAt,
+                  }
                 : current,
             );
           }
@@ -479,7 +493,12 @@ export function HaloSensePanel({
       });
       setStatus((current) =>
         current
-          ? { ...current, asksLeft: res.data.asksLeft, resetsAt: res.data.resetsAt }
+          ? {
+              ...current,
+              asksLeft: res.data.asksLeft,
+              freeLeft: res.data.freeLeft ?? null,
+              resetsAt: res.data.resetsAt,
+            }
           : current,
       );
       setSpoken(res.data.reply.text);
@@ -622,14 +641,19 @@ export function HaloSensePanel({
   }
 
   const overLimit = Boolean(status?.agreed && status.asksLeft <= 0);
-  const low = Boolean(status?.agreed && status.asksLeft > 0 && status.asksLeft <= 5);
+  const leftLine = status?.agreed ? questionsLeftLine(status) : null;
   const onSocialBoard = pageKey === "/dashboard/social";
-  const suggestions = onSocialBoard
+  const lockedHere = socialLocked && pageKey.startsWith("/dashboard/social");
+  const suggestions = lockedHere
+    ? SOCIAL_STARTER_LOCKED
+    : onSocialBoard
     ? boardCounts
       ? socialStarterAsks(boardCounts)
       : SOCIAL_STARTER_WAITING
     : startersFor(pageKey);
-  const intro = onSocialBoard
+  const intro = lockedHere
+    ? "Social is locked on your plan. I can tell you what it does."
+    : onSocialBoard
     ? boardCounts
       ? socialStarterLine(boardCounts)
       : "I can look at the board with you."
@@ -877,7 +901,13 @@ export function HaloSensePanel({
               )}
               {turn.state && editing?.id !== turn.id ? (
                 <div className="flex max-w-[85%] flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground">
-                  <span>{turn.state === "stopped" ? "Stopped." : turn.error ?? `${HALO_SENSE_NAME} could not answer just now.`}</span>
+                  <span>
+                    {turn.state === "stopped"
+                      ? "Stopped."
+                      : overLimit
+                        ? "Not sent."
+                        : turn.error ?? `${HALO_SENSE_NAME} could not answer just now.`}
+                  </span>
                   <Button
                     type="button"
                     size="sm"
@@ -1194,13 +1224,14 @@ export function HaloSensePanel({
               </Button>
             </div>
           ) : null}
-          {low ? (
-            <p className="mb-2 px-1 text-xs text-muted-foreground">{status.asksLeft} asks left today.</p>
+          {leftLine ? (
+            <p className="mb-2 px-1 text-xs text-muted-foreground">
+              {leftLine}
+            </p>
           ) : null}
           {overLimit ? (
             <p className="mb-2 px-1 text-xs text-muted-foreground">
-              {HALO_SENSE_NAME} is done for today.
-              {status.resetsAt ? ` Asks reset at ${new Date(status.resetsAt).toLocaleString()}.` : ""}
+              {questionsUsedUpLine(status)}
             </p>
           ) : null}
           <HaloSenseMessageBox

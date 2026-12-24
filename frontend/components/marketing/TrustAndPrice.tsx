@@ -1,8 +1,17 @@
 import Link from "next/link";
-import { ArrowRight, Check, Lock, ShieldCheck, Wallet } from "lucide-react";
+import { ArrowRight, Lock, ShieldCheck, Wallet } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { formatCurrencyINR } from "@/lib/format-date";
+
 import { haloPrimaryButton, SIGNUP_HREF } from "./constants";
+import { PlanFeatureList } from "./PlanCard";
+import {
+  CLINIC_PLAN,
+  CREATOR_PLAN,
+  STARTS_ON_CLINIC,
+  type PlanFeature,
+} from "./plans";
 
 const ROWS = [
   {
@@ -22,12 +31,13 @@ const ROWS = [
   },
 ] as const;
 
-const CHECKS = [
-  "₹49 per teleconsult after that",
-  "A no-show costs you nothing",
-  "Desk logins are free",
-  "Your bill can never cross ₹12,499",
-] as const;
+/** The home page speaks to doctors on social media, so it leads with Creator. */
+const HIGHLIGHTS: readonly PlanFeature[] = [
+  { text: "Your content board, and a login for your editor" },
+  { text: "Bookings counted on the post they came from" },
+  { text: "In-clinic visits and teleconsults, never charged per patient" },
+  { text: "Charts, prescriptions, and free front desk logins" },
+];
 
 const linkClass =
   "font-medium text-[hsl(var(--halo-blue))] underline-offset-4 hover:underline";
@@ -83,35 +93,26 @@ export function TrustAndPrice() {
 
         <div className="rounded-3xl border border-[hsl(var(--halo-navy))]/10 bg-white p-8 shadow-[0_30px_70px_-28px_hsl(var(--halo-navy)_/_0.45)]">
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[hsl(var(--halo-blue))]">
-            One plan. Clinic included.
+            Creator plan
           </p>
           <p className="mt-4 flex items-end gap-2">
             <span className="text-5xl font-bold tracking-tight text-[hsl(var(--halo-navy))]">
-              ₹999
+              {formatCurrencyINR(CREATOR_PLAN.monthly)}
             </span>
             <span className="mb-1 text-base text-[hsl(var(--halo-ink))]/70">
               / month
             </span>
           </p>
           <p className="mt-3 text-base text-[hsl(var(--halo-ink))]/70">
-            Covers every in-clinic visit and your first 20 teleconsults.
+            One flat price for the posts and the practice.
           </p>
-          <ul className="mt-6 space-y-3">
-            {CHECKS.map((item) => (
-              <li
-                key={item}
-                className="flex items-start gap-2 text-sm text-[hsl(var(--halo-navy))]"
-              >
-                <Check
-                  className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--halo-blue))]"
-                  aria-hidden
-                />
-                {item}
-              </li>
-            ))}
-          </ul>
-          <p className="mt-4 text-xs text-[hsl(var(--halo-ink))]/55">
-            Prices exclude GST.
+          <div className="mt-6">
+            <PlanFeatureList features={HIGHLIGHTS} />
+          </div>
+          <p className="mt-5 border-t border-black/5 pt-5 text-sm text-[hsl(var(--halo-ink))]/70">
+            Not on social media? The Clinic plan is{" "}
+            {formatCurrencyINR(CLINIC_PLAN.monthly)} a month. Prices exclude
+            GST. {STARTS_ON_CLINIC}
           </p>
           <Button
             asChild
@@ -125,7 +126,7 @@ export function TrustAndPrice() {
           </Button>
           <p className="mt-3 text-center">
             <Link href="/pricing" className={linkClass}>
-              See pricing
+              Compare both plans
             </Link>
           </p>
         </div>

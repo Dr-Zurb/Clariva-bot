@@ -77,6 +77,8 @@ describe('listDoctorsHandler', () => {
         verificationStatus: null,
         lastSignInAt: null,
         createdAt: '2026-07-22T00:00:00Z',
+        isStaff: false,
+        plan: null,
       },
     ]);
     const req = {

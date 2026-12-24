@@ -36,7 +36,7 @@ import {
   doctorSettingsQueryOptions,
   patientAllergiesQueryOptions,
 } from "@/lib/query/options";
-import type { PatientRxViewModel } from "@/components/ehr/PatientRxView";
+import type { PatientRxViewModel } from "@/components/ehr/patient-rx-view-model";
 import { sanitizeCustomSubsectionsForOutput } from "@/lib/cockpit/custom-subsections";
 import { resolveFollowUpForOutput } from "@/lib/cockpit/follow-up-format";
 import {

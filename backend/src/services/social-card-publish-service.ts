@@ -8,6 +8,7 @@ import { loadImage } from 'canvas';
 import { randomUUID } from 'crypto';
 import { getSupabaseAdminClient } from '../config/database';
 import { logger } from '../config/logger';
+import { loadDoctorPlans } from './billing/plan-service';
 import { feedRatio, stillToReel, toInstagramJpeg } from './instagram-media';
 import { rememberSentPost, updateSocialCard } from './social-card-service';
 
@@ -691,6 +692,29 @@ async function sendCard(card: DueCard, correlationId: string): Promise<'posted' 
   }
 }
 
+/**
+ * Doctors whose plan has Social locked cannot open a card to stop it, so their
+ * timed posts are not sent. The time is cleared, so opening Social again later
+ * does not send old posts all at once. The card stays in Ready.
+ */
+async function holdLockedCards(due: DueCard[], correlationId: string): Promise<DueCard[]> {
+  if (due.length === 0) return due;
+  const plans = await loadDoctorPlans([...new Set(due.map((card) => card.doctor_id))], correlationId);
+  const locked = due.filter((card) => plans.get(card.doctor_id)?.socialOpen === false);
+  if (locked.length === 0) return due;
+  const admin = getSupabaseAdminClient();
+  const { error } = await admin!
+    .from('social_cards')
+    .update({ scheduled_at: null })
+    .in('id', locked.map((card) => card.id))
+    .eq('stage', 'ready');
+  logger.info(
+    { correlationId, held: locked.length, errorCode: error?.code },
+    'social card publish: held, Social is locked'
+  );
+  return due.filter((card) => !locked.includes(card));
+}
+
 export async function runSocialCardPublishJob(
   correlationId: string
 ): Promise<SocialCardPublishResult> {
@@ -722,7 +746,17 @@ export async function runSocialCardPublishJob(
   });
   result.due = due.length;
 
-  for (const card of due) {
+  let sendable: DueCard[];
+  try {
+    sendable = await holdLockedCards(due, correlationId);
+  } catch {
+    logger.warn({ correlationId }, 'social card publish: plans not read, trying again next time');
+    result.skipped = due.length;
+    return result;
+  }
+  result.skipped = due.length - sendable.length;
+
+  for (const card of sendable) {
     const outcome = await sendCard(card, correlationId);
     if (outcome === 'posted') result.posted += 1;
     else if (outcome === 'failed') result.failed += 1;

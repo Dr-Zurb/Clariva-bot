@@ -15,6 +15,8 @@ import { useVerificationStatusQuery } from "@/hooks/queries/useVerificationStatu
 interface InstagramConnectProps {
   /** Access token from the server page (ver-05 soft-block). */
   token: string;
+  /** The plan has no Social, so Instagram can be disconnected and not connected. */
+  socialLocked?: boolean;
 }
 
 /**
@@ -23,7 +25,10 @@ interface InstagramConnectProps {
  * ver-05: Connect is soft-blocked until license verification clears.
  * @see e-task-5; FRONTEND_STANDARDS (loading, error, a11y); FRONTEND_COMPLIANCE (no PII in logs)
  */
-export default function InstagramConnect({ token }: InstagramConnectProps) {
+export default function InstagramConnect({
+  token,
+  socialLocked = false,
+}: InstagramConnectProps) {
   const [status, setStatus] = useState<InstagramStatusData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -266,7 +271,17 @@ export default function InstagramConnect({ token }: InstagramConnectProps) {
         ) : (
           <>
             <p className="text-gray-600">Not connected</p>
-            {mustVerifyFirst ? (
+            {socialLocked ? (
+              <p className="mt-2 text-sm text-gray-600">
+                Instagram comes with Creator.{" "}
+                <Link
+                  href="/dashboard/social"
+                  className="font-medium text-blue-700 underline-offset-4 hover:underline"
+                >
+                  See what Creator adds
+                </Link>
+              </p>
+            ) : mustVerifyFirst ? (
               <div className="mt-2 space-y-2">
                 <p className="text-sm text-amber-800" role="status">
                   Verify your medical registration before connecting Instagram.

@@ -15,9 +15,8 @@ jest.mock('../../../../src/config/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), debug: jest.fn(), error: jest.fn() },
 }));
 jest.mock('../../../../src/services/billing/subscription-service', () => ({
+  ...jest.requireActual('../../../../src/services/billing/subscription-service'),
   ensureSubscription: jest.fn(),
-  billForSubscription: jest.requireActual('../../../../src/services/billing/subscription-service')
-    .billForSubscription,
 }));
 
 const mockedDb = database as jest.Mocked<typeof database>;
@@ -95,6 +94,56 @@ describe('doctor-billing-service', () => {
     expect(snap.consults[0]).not.toHaveProperty('patient_id');
     expect(JSON.stringify(snap)).not.toMatch(/follow-?up|commission/i);
     expect(snap.capReachedCopy).toBeNull();
+  });
+
+  it('shows a flat plan with its price, and leaves in-clinic visits out of the count', async () => {
+    mockedSub.ensureSubscription.mockResolvedValue({
+      doctorId: 'doc-1',
+      status: 'active',
+      planKind: 'clinic',
+      baseMinor: 199_900,
+      includedConsults: 20,
+      perConsultMinor: 0,
+      capMinor: 199_900,
+      baseWaivedUntil: null,
+      levelsLockedUntil: null,
+    });
+    const row = (id: string, modality: string) => ({
+      id,
+      appointment_id: `apt-${id}`,
+      occurred_at: '2026-12-10T10:00:00.000Z',
+      modality,
+      source: 'doctor_wrapup',
+      status: 'billable',
+      void_reason: null,
+    });
+    const rows = [
+      row('v1', 'video'),
+      row('t1', 'text'),
+      ...Array.from({ length: 300 }, (_, i) => row(`c${i}`, 'in_person')),
+    ];
+    const from = jest.fn((table: string) => ({
+      select: jest.fn().mockReturnThis(),
+      eq: jest.fn().mockReturnThis(),
+      neq: jest.fn().mockReturnThis(),
+      order: jest.fn().mockResolvedValue({
+        data: table === 'billable_consults' ? rows : [],
+        error: null,
+      }),
+    }));
+    mockedDb.getSupabaseAdminClient.mockReturnValue({ from } as never);
+
+    const snap = await getDoctorBillingSnapshot('doc-1', 'corr', '2026-12-01');
+    expect(snap.subscription).toMatchObject({
+      planKind: 'clinic',
+      monthlyMinor: 199_900,
+      includedConsults: 20,
+      perConsultMinor: 0,
+    });
+    expect(snap.billableCount).toBe(2);
+    expect(snap.consults.map((c) => c.id)).toEqual(['v1', 't1']);
+    expect(snap.bill.cappedMinor).toBe(199_900);
+    expect(snap.capReached).toBe(false);
   });
 
   it('surfaces the cap sentence at 255 consults', async () => {

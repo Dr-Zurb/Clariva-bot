@@ -156,7 +156,8 @@ function recordingAttestationStepView(accepted: boolean | undefined): ChecklistS
 /**
  * Full go-live checklist: verify first, then attestation (skippable), then
  * setup. With `recordingOff` (browser-recording bvr-06) the attestation
- * step is left out: consults are not recorded.
+ * step is left out: consults are not recorded. Connect socials is left out on
+ * a plan without Social.
  */
 export function buildGoLiveChecklist(
   onboarding: OnboardingStatus,
@@ -167,7 +168,10 @@ export function buildGoLiveChecklist(
   const verify = verifyStepView(verificationStatus);
   const attestation = recordingAttestationStepView(recordingAttested);
   const instagramRequired = onboarding.instagramRequired !== false;
-  const setup = ONBOARDING_STEPS.map((step) => {
+  const steps = ONBOARDING_STEPS.filter(
+    (step) => step.id !== "instagram" || onboarding.socialInPlan !== false,
+  );
+  const setup = steps.map((step) => {
     const optional = step.id === "instagram" && !instagramRequired;
     return {
       id: step.id,

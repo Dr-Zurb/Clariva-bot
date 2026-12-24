@@ -57,6 +57,7 @@ Set in hosting dashboard or `.env.production` (never commit). See `backend/.env.
 - Spike watch: schedule Render Cron `POST /cron/outbound-spike` every 10 minutes (`CRON_SECRET`). Emails `DEFAULT_DOCTOR_EMAIL` and auto-pauses that doctor's receptionist at 8 attributed send failures / 15 minutes. Set `OUTBOUND_SPIKE_AUTO_PAUSE=false` for email-only.
 - Payment: `RAZORPAY_*`, `PAYPAL_*` (live keys in prod), `PAYPAL_MODE=live`
 - Notifications: `RESEND_API_KEY`, `DEFAULT_DOCTOR_EMAIL`, and `EMAIL_FROM_ADDRESS=no-reply@axolem.com` once axolem.com is verified in Resend. Without the address, emails reach only the owner of the Resend account. An address at a domain that is not verified stops every email.
+- Help requests: `SUPPORT_EMAIL` is where the team is told about them (`DEFAULT_DOCTOR_EMAIL` when unset; with neither, nobody is emailed). `SUPPORT_URGENT_PHONE` is the number a clinic sees when it is stuck; unset shows none. It cannot be the WhatsApp number. The two are server settings only, never in this repo.
 - Optional: `REDIS_URL` (webhook queue), `OPENAI_API_KEY`
 
 ---

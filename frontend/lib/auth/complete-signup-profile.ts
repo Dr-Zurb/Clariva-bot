@@ -1,65 +1,73 @@
 /**
- * Email-signup profile stamp (auth-password · AP-D14).
- * After OTP + password, write name + profile_completed and optional settings
- * so the email path can skip `/complete-profile`.
+ * Saves the second sign-up screen (`/complete-profile`), for doctors who came
+ * with email or with Google. The form does not get here without the "I agree"
+ * tick, so the agreement is saved here.
  */
 
 import { patchDoctorSettings } from "@/lib/api";
+import { agreeToTerms } from "@/lib/api/agreements";
 import { formatDoctorDisplayName } from "@/lib/auth/doctor-name";
-import type { AuthResult } from "@/lib/auth/methods";
 import { createClient } from "@/lib/supabase/client";
 
-export type CompleteSignupProfileInput = {
+export type SignupProfile = {
   fullName: string;
-  practiceName?: string;
-  specialty?: string;
+  specialty: string;
+  practiceName: string;
 };
 
-export async function completeEmailSignupProfile(
-  input: CompleteSignupProfileInput
-): Promise<AuthResult> {
-  const formatted = formatDoctorDisplayName(input.fullName);
-  if (!formatted) {
-    return { ok: false, message: "Please enter your full name." };
-  }
+export type SignupProfileResult =
+  | { ok: true }
+  | { ok: false; message: string; signedOut?: true };
 
+const NOT_SAVED = "Could not save your details. Please try again.";
+
+export async function completeSignupProfile(
+  input: SignupProfile
+): Promise<SignupProfileResult> {
   try {
     const supabase = createClient();
-    const { data, error } = await supabase.auth.updateUser({
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    const token = session?.access_token;
+    if (!token) {
+      return {
+        ok: false,
+        message: "Your session expired. Please sign in again.",
+        signedOut: true,
+      };
+    }
+
+    // First, and it must work: the booking link is made from the clinic name
+    // on the first save, and a later name does not change it.
+    try {
+      await patchDoctorSettings(token, {
+        practice_name: input.practiceName.trim(),
+        specialty: input.specialty.trim(),
+        // Everyone starts on Clinic, so Instagram is not asked for.
+        social_enquiries: "not_yet",
+      });
+    } catch {
+      return { ok: false, message: NOT_SAVED };
+    }
+
+    try {
+      await agreeToTerms(token);
+    } catch {
+      // Not saved, so the dashboard asks again.
+    }
+
+    // Last, because this opens the app.
+    const { error } = await supabase.auth.updateUser({
       data: {
-        full_name: formatted,
+        full_name: formatDoctorDisplayName(input.fullName),
         profile_completed: true,
+        // Migration 310 moves finished doctors without this to Creator.
+        plan_choice: "clinic",
       },
     });
-    if (error) {
-      return { ok: false, message: "Could not save your profile. Please try again." };
-    }
-
-    const practice = (input.practiceName ?? "").trim();
-    const specialty = (input.specialty ?? "").trim();
-    if (practice || specialty) {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (token) {
-        try {
-          await patchDoctorSettings(token, {
-            ...(practice ? { practice_name: practice } : {}),
-            ...(specialty ? { specialty } : {}),
-          });
-        } catch {
-          // Account + flag already saved; settings can be filled in practice setup.
-        }
-      }
-    }
-
-    return { ok: true, user: data.user ?? undefined };
-  } catch (err) {
-    const message =
-      err instanceof Error && err.message.startsWith("Supabase is not configured")
-        ? err.message
-        : "Something went wrong. Please try again.";
-    return { ok: false, message };
+    return error ? { ok: false, message: NOT_SAVED } : { ok: true };
+  } catch {
+    return { ok: false, message: "Something went wrong. Please try again." };
   }
 }

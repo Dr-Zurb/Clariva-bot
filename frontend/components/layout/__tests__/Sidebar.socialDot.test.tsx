@@ -62,4 +62,13 @@ describe("Sidebar social dot", () => {
       expect(social.querySelector("[data-social-unread]")).toBeTruthy();
     });
   });
+
+  it("shows a lock and no dot on a plan without Social, and still opens", () => {
+    loadSocialBoard.mockResolvedValue([{ id: "1", unread: 2 }]);
+    render(<Sidebar token="token" socialLocked />);
+    const social = screen.getByRole("link", { name: /social\s*, locked/i });
+    expect(social).toHaveAttribute("href", "/dashboard/social");
+    expect(social.querySelector("[data-social-unread]")).toBeNull();
+    expect(loadSocialBoard).not.toHaveBeenCalled();
+  });
 });

@@ -245,6 +245,20 @@ describe('Halo Sense skill slot', () => {
     expect(finalizeReply(skill(), parseModelReply(''))).toEqual({ kind: 'text', text: LIORA_CANNOT_HELP });
   });
 
+  it('never shows reply code that came after the words, or was cut off', () => {
+    const code = '{"kind":"link","text":"Go there","pageKey":"/dashboard/settings"}';
+    expect(parseModelReply(`Open Settings.\n${code}`)).toEqual({
+      kind: 'link',
+      text: 'Go there',
+      pageKey: '/dashboard/settings',
+    });
+    expect(parseModelReply('Open Settings. {"kind":"link","text":"Go')).toEqual({ kind: 'text', text: 'Open Settings.' });
+    expect(finalizeReply(skill(), parseModelReply('{"kind":"text","text":"Open Set'))).toEqual({
+      kind: 'text',
+      text: LIORA_CANNOT_HELP,
+    });
+  });
+
   it('hands board state only to a skill that declares it, and skips a failed read', () => {
     const declared = prepareLioraAsk({
       skills: [skill({ dataClasses: ['app', 'board'] })],

@@ -30,6 +30,7 @@ import dashboardInsightsRoutes from './dashboard-insights';
 import dashboardOnboardingRoutes from './dashboard-onboarding';
 import verificationRoutes from './verification';
 import recordingAttestationRoutes from './recording-attestation';
+import agreementRoutes from './agreements';
 import adminVerificationRoutes from './admin-verifications';
 import adminConsultVoiceRoutes from './admin-consult-voice';
 import adminDoctorsRoutes from './admin-doctors';
@@ -58,6 +59,8 @@ import clinicalAiRoutes from './clinical-ai';
 import publicClinicalAiRoutes from './public-clinical-ai';
 import socialCardRoutes from './social-cards';
 import editorCardRoutes from './editor-cards';
+import supportRoutes from './support';
+import adminSupportRoutes from './admin-support';
 import socialColumnRoutes from './social-columns';
 import socialAnalyticsRoutes from './social-analytics';
 
@@ -179,6 +182,7 @@ router.use('/dashboard/onboarding', dashboardOnboardingRoutes);
 // (POST /verification/upload-url, /submit; GET /verification/status).
 router.use('/verification', verificationRoutes);
 router.use('/recording-attestation', recordingAttestationRoutes);
+router.use('/agreements', agreementRoutes);
 
 // doctor-verification-v1 · ver-04: ops/admin review endpoints, gated by
 // CRON_SECRET (GET/POST /admin/verifications...). The generic /admin router
@@ -197,6 +201,10 @@ router.use('/admin/doctors', adminDoctorsRoutes);
 
 // receptionist-portal RQ1 — admin clinic-staff directory
 router.use('/admin/clinic-staff', adminClinicStaffRoutes);
+
+// Help requests: the clinic's side, and the team's side
+router.use('/support', supportRoutes);
+router.use('/admin/support', adminSupportRoutes);
 
 // billing P1.7 / P2a: founder rollup + issue + PDF (GET/POST /admin/billing/...)
 router.use('/admin/billing', billingRoutes);

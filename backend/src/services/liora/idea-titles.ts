@@ -10,7 +10,7 @@ import { logger } from '../../config/logger';
 import { getOpenAIClient, getOpenAILioraConfig, lioraChatRequest } from '../../config/openai';
 import { getDoctorTimezone } from '../doctor-settings-service';
 import { logAuditEvent } from '../../utils/audit-logger';
-import { ForbiddenError, ServiceUnavailableError, TooManyRequestsError } from '../../utils/errors';
+import { ForbiddenError, ServiceUnavailableError } from '../../utils/errors';
 import { redactPhiForAI } from '../ai-service';
 import { HALO_SENSE_AGREEMENT_VERSION } from './agreement';
 import { nextLocalMidnight, practiceDay } from './day';
@@ -28,6 +28,8 @@ import {
   readIdeaTitles,
 } from './skills/idea-titles';
 import { createSupabaseLioraStore, type LioraStore } from './store';
+import { isPayingDoctor } from '../billing/plan-service';
+import { afterOneQuestion, questionsLeft, requireQuestionLeft, type AllowanceDeps, type QuestionsLeft } from './allowance';
 import {
   HALO_SENSE_AGREE,
   HALO_SENSE_MODEL_FAILED,
@@ -35,16 +37,14 @@ import {
   HALO_SENSE_UNAVAILABLE,
 } from './ask';
 
-export interface IdeaTitleResult {
+export interface IdeaTitleResult extends QuestionsLeft {
   titles: string[];
-  asksLeft: number;
   resetsAt: string;
   capped: boolean;
   sentAs?: string;
 }
 
-export interface IdeaTitleDeps {
-  store: LioraStore;
+export interface IdeaTitleDeps extends AllowanceDeps {
   now: () => Date;
   zone: (doctorId: string) => Promise<string>;
   profile: (doctorId: string) => Promise<string | null>;
@@ -60,7 +60,6 @@ export interface IdeaTitleDeps {
     correlationId: string
   ) => Promise<void>;
   enabled: boolean;
-  dailyLimit: number;
   earlierLimit: number;
   modelName: string;
   patientNames: (doctorId: string, correlationId: string) => Promise<PatientNameBook>;
@@ -79,6 +78,8 @@ function defaultDeps(): IdeaTitleDeps {
     audit: writeAudit,
     enabled: env.LIORA_ENABLED,
     dailyLimit: env.LIORA_DAILY_ASKS,
+    freeTotal: env.LIORA_FREE_QUESTIONS,
+    isPaying: isPayingDoctor,
     earlierLimit: env.LIORA_EARLIER_MESSAGES,
     modelName: getOpenAILioraConfig().model,
     patientNames: readDoctorPatientNames,
@@ -160,10 +161,8 @@ export async function suggestIdeaTitles(
   const now = full.now();
   const day = practiceDay(now, zone);
   const reset = nextLocalMidnight(now, zone).toISOString();
-  const used = await full.store.getAsks(input.doctorId, day);
-  if (used >= full.dailyLimit) {
-    throw new TooManyRequestsError(`AxoAid is done for today. Asks reset at ${reset}.`);
-  }
+  const left = await questionsLeft(full, input.doctorId, day, input.correlationId);
+  requireQuestionLeft(left, full);
   if (ideaSteerIsClinical(input.steer) || ideaSteerIsClinical(input.question ?? '')) {
     throw new ForbiddenError(CLINICAL_LINE);
   }
@@ -276,7 +275,7 @@ export async function suggestIdeaTitles(
   );
   return {
     titles,
-    asksLeft: Math.max(0, full.dailyLimit - (used + 1)),
+    ...afterOneQuestion(left),
     resetsAt: reset,
     capped: input.capped === true,
     ...(masked.sentAs ? { sentAs: masked.sentAs } : {}),

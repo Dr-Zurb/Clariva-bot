@@ -32,6 +32,7 @@ import {
 } from "@/lib/patient-profile/v3/useCockpitLayoutPresets";
 import { ChartSenseOpenButton } from "@/components/clinical-ai/ChartSenseOpenButton";
 import { VisitHandoutsButton } from "@/components/cockpit/rx/plan/VisitHandoutsButton";
+import { HelpButton } from "@/components/help/HelpButton";
 import { MyNotesButton } from "@/components/my-notes/MyNotesButton";
 import { toastOnCapRejection } from "@/lib/patient-profile/v3/cockpit-cap-toast";
 import { layoutUxToast } from "@/lib/patient-profile/layout-ux-toast";
@@ -447,6 +448,14 @@ export default function CockpitPalette({
           )}
         />
         <MyNotesButton
+          className={cn(
+            "inline-flex h-7 items-center gap-1 rounded px-1.5 text-xs font-medium transition-colors",
+            "bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground",
+            "focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
+          )}
+          labelClassName="hidden sm:inline"
+        />
+        <HelpButton
           className={cn(
             "inline-flex h-7 items-center gap-1 rounded px-1.5 text-xs font-medium transition-colors",
             "bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground",

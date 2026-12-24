@@ -9,6 +9,7 @@
 
 import { Router } from 'express';
 import { authenticateToken } from '../../../../middleware/auth';
+import { requireSocialPlan } from '../../../../middleware/require-social-plan';
 import {
   facebookStatusHandler,
   facebookConnectHandler,
@@ -19,7 +20,7 @@ import {
 const router = Router();
 
 router.get('/status', authenticateToken, facebookStatusHandler);
-router.get('/connect', authenticateToken, facebookConnectHandler);
+router.get('/connect', authenticateToken, requireSocialPlan, facebookConnectHandler);
 router.get('/callback', facebookCallbackHandler);
 router.delete('/disconnect', authenticateToken, facebookDisconnectHandler);
 

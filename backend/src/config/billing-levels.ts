@@ -1,14 +1,49 @@
 /**
- * Locked Halo Aid pricing sheet (P1-D4).
- * Product constants — not env. Nothing else hardcodes these rupees.
+ * Axolem plans and the monthly bill.
+ * Product constants — not env. The public site shows the same prices from
+ * frontend/components/marketing/plans.ts. Change both.
  *
- * @see docs/Reference/business/PRICING_MODEL_DECISIONS.md
+ * Both plans are flat: no charge per consult, so the maximum is the price.
+ * includedConsults is a guide, never a limit. On Clinic it is the number in
+ * the plan. On Creator it is fair use, above which we call the doctor.
+ *
+ * A doctor keeps the levels copied onto their own row. An older or custom row
+ * can still carry a per-consult rate and a maximum, so the maths below stays.
+ *
+ * @see docs/Reference/business/NOTE-2026-12-14-price-sheet.md
  */
 
-export const BASE_MINOR = 99_900;
-export const INCLUDED_CONSULTS = 20;
-export const PER_CONSULT_MINOR = 4_900;
-export const CAP_MINOR = 1_249_900;
+export interface PlanLevels {
+  baseMinor: number;
+  includedConsults: number;
+  perConsultMinor: number;
+  capMinor: number;
+}
+
+export type PlanKind = 'clinic' | 'creator';
+
+export const PLANS: Record<PlanKind, PlanLevels> = {
+  clinic: {
+    baseMinor: 199_900,
+    includedConsults: 20,
+    perConsultMinor: 0,
+    capMinor: 199_900,
+  },
+  creator: {
+    baseMinor: 349_900,
+    includedConsults: 150,
+    perConsultMinor: 0,
+    capMinor: 349_900,
+  },
+};
+
+/** Every new doctor starts here. */
+export const DEFAULT_PLAN: PlanKind = 'clinic';
+
+export function isPlanKind(value: unknown): value is PlanKind {
+  return value === 'clinic' || value === 'creator';
+}
+
 export const GST_PERCENT = 18;
 
 /** P1.6 — previous same-day consult shorter than this voids the continuation. */
@@ -19,12 +54,9 @@ export const BILLING_TZ = 'Asia/Kolkata';
 export const CAP_REACHED_COPY =
   'You have hit the monthly maximum. Every further consult this month is free.';
 
-export interface MonthlyBillInput {
+/** Levels are required, so no doctor is billed on somebody else's plan. */
+export interface MonthlyBillInput extends PlanLevels {
   billableCount: number;
-  baseMinor?: number;
-  includedConsults?: number;
-  perConsultMinor?: number;
-  capMinor?: number;
 }
 
 export interface MonthlyBill {
@@ -39,11 +71,8 @@ export interface MonthlyBill {
 
 export function computeMonthlyBill(input: MonthlyBillInput): MonthlyBill {
   const billableCount = Math.max(0, Math.floor(input.billableCount));
-  const included = input.includedConsults ?? INCLUDED_CONSULTS;
-  const baseMinor = input.baseMinor ?? BASE_MINOR;
-  const perConsultMinor = input.perConsultMinor ?? PER_CONSULT_MINOR;
-  const capMinor = input.capMinor ?? CAP_MINOR;
-  const meteredCount = Math.max(0, billableCount - included);
+  const { baseMinor, includedConsults, perConsultMinor, capMinor } = input;
+  const meteredCount = Math.max(0, billableCount - includedConsults);
   const meteredMinor = meteredCount * perConsultMinor;
   const subtotalMinor = baseMinor + meteredMinor;
   const capReached = subtotalMinor > capMinor;
@@ -66,21 +95,19 @@ export function isBaseWaived(billingPeriod: string, waivedUntil: string | null |
   return billingPeriod <= waivedUntil;
 }
 
-/** GST-inclusive rupees doctors hear (B7): ₹1,179 · ₹58 · ₹14,749. */
+/** Whole rupees with GST added. */
 export function gstInclusiveRupees(exGstMinor: number): number {
   return Math.round((exGstMinor / 100) * (1 + GST_PERCENT / 100));
 }
 
-export function consultsUntilCap(
-  billableCount: number,
-  levels?: Omit<MonthlyBillInput, 'billableCount'>
-): number {
-  const opts = levels ?? {};
+/** 0 on a flat plan: nothing counts towards a maximum. */
+export function consultsUntilCap(billableCount: number, levels: PlanLevels): number {
+  if (levels.perConsultMinor === 0) return 0;
   const start = Math.max(0, Math.floor(billableCount));
-  if (computeMonthlyBill({ billableCount: start, ...opts }).capReached) return 0;
+  if (computeMonthlyBill({ billableCount: start, ...levels }).capReached) return 0;
   let n = start;
   const guard = start + 5000;
-  while (!computeMonthlyBill({ billableCount: n + 1, ...opts }).capReached) {
+  while (!computeMonthlyBill({ billableCount: n + 1, ...levels }).capReached) {
     n += 1;
     if (n >= guard) return 0;
   }

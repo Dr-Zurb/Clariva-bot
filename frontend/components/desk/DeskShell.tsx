@@ -16,7 +16,9 @@ import type { LucideProps } from "lucide-react";
 
 import { DeskHeaderStatus } from "@/components/desk/DeskHeaderStatus";
 import { DeskTabBar } from "@/components/desk/DeskTabBar";
-import { Button } from "@/components/ui/button";
+import { HelpButton } from "@/components/help/HelpButton";
+import { HelpProvider } from "@/components/help/HelpProvider";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -159,6 +161,7 @@ export function DeskShell({
   }
 
   return (
+    <HelpProvider token={token}>
     <TooltipProvider delayDuration={300}>
       <div className="flex h-screen flex-col overflow-hidden bg-background text-foreground">
         <header
@@ -195,6 +198,10 @@ export function DeskShell({
 
           <div className="flex min-w-0 items-center gap-3">
             {token ? <DeskHeaderStatus token={token} /> : null}
+            <HelpButton
+              className={buttonVariants({ variant: "ghost", size: "sm" })}
+              labelClassName="hidden sm:inline"
+            />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="icon" aria-label="Open profile menu">
@@ -335,5 +342,6 @@ export function DeskShell({
         ) : null}
       </div>
     </TooltipProvider>
+    </HelpProvider>
   );
 }

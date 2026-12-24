@@ -658,6 +658,20 @@ Private bucket. Path `{doctor_id}/logo.{png|jpg}`. Doctors get SELECT-own on the
 
 ---
 
+## What a doctor agreed to (migration 311)
+
+- `doctor_agreements` and `doctor_agreement_later`: row security on, no policy. Only the server reads and writes, for the doctor in the token. Staff logins are refused.
+
+---
+
+## Help requests (migration 309)
+
+- `support_requests`, `support_messages` and `support_bugs`: row security on, no policy. Only the server reads and writes, and it checks who is asking: a person gets what they sent, an admin gets all.
+- `record_app_crash()`: only the service role can run it.
+- Storage bucket `support-photos`: private, no storage policy. The server saves each photo and makes each link.
+
+---
+
 ## `consult_voice_captures` (migration 296)
 
 **RLS Enabled:** ✅ Yes. Applied by the owner on 6 Dec 2026. A read-only check that day: the anon key reads 0 rows and lists 0 objects. A doctor-token check waits for the first real row.

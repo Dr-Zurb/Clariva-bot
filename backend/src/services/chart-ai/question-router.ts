@@ -17,7 +17,7 @@ const GREETING =
 const READBACK =
   /\b(?:what have i written|written so far|summarize(?: this visit)?|read (?:it |this |that )?back)\b/i;
 const CLINICAL =
-  /\b(what should|should i|which (?:antibiotic|medicine|drug|dose|test|painkiller)|likely|probable|diagnos\w*|is this|could (?:this|it) be|do i need|what do you think|what would you|what dose|anything (?:else|missing)|guideline|recommend|interpret|next step|dose right|is \d+|is (?:that|the dose|bd) enough|best (?:drug|medicine|test|antibiotic)|what (?:medicine|drug|dose|antibiotic) (?:should|to give)|can i give)\b/i;
+  /\b(what should|should i|which (?:antibiotic|medicine|drug|dose|test|painkiller)|likely|probable|diagnos\w*|is this|could (?:this|it) be|do i need|what do you think|what would you|what dose|anything (?:else|missing)|guidelines?|recommend|interpret|next step|dose right|is \d+|is (?:that|the dose|bd) enough|best (?:drug|medicine|test|antibiotic)|what (?:medicine|drug|dose|antibiotic) (?:should|to give)|can i give)\b/i;
 const DOCUMENT =
   /\b(fever|bukhar|bukhaar|cough|khansi|headache|head ache|sir dard|sar dard|body ?ache|badan dard|vomiting|ulti|loose motions|pain|pcm|paracetamol|crocin|dolo|calpol|metformin|cbc|dengue|review in|follow[- ]?up|same as last|the usual|change |remove |make it)\b/i;
 
@@ -48,6 +48,18 @@ export function routeChartQuestion(question: string): ChartQuestionKind {
 function modelSaysClinical(turnType: string | null | undefined): boolean {
   const turn = (turnType ?? '').trim().toLowerCase().replace(/[_-]+/g, ' ');
   return turn === 'clinical' || turn === 'clinical question';
+}
+
+const GENERAL =
+  /^\s*(?:what(?:'s| is| are)|what does|what do|explain|define|tell me about|how does|how do)\s+(?:an?\s+|the\s+)?(.+?)(?:\s+(?:mean|do|work|used for|for))?\s*[?.!]*\s*$/i;
+
+/**
+ * The subject of "what is HbA1c?" or "explain metformin", or null.
+ * The caller checks that the subject is only a medicine or a test, so "what is the diagnosis?" is not one.
+ */
+export function generalQuestionSubject(question: string): string | null {
+  if (clinicalCue(question)) return null;
+  return GENERAL.exec(question)?.[1]?.trim() || null;
 }
 
 /** Either the router or the model's turn type. One clinical signal is enough. */

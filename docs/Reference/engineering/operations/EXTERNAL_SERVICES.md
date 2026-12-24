@@ -321,6 +321,7 @@ export const createAppointment = asyncHandler(async (req, res) => {
 **Patterns:**
 - Use `config/email.ts` sendEmail helper; when RESEND_API_KEY is not set, no-op (log and skip, don't block flows)
 - Inline templates for Phase 0; no PII in logs (only metadata: correlationId, emailId)
+- **Prescription email (23 Dec 2026):** `utils/prescription-email.ts` only says that the prescription is attached; there is no link in it. The prescription PDF and the visit's guides and files are attached, the files up to 15 MB in all (`services/prescription-email-files.ts`). Videos, pasted links and what does not fit are not sent, and the email tells the patient to ask the clinic. The share page (`/r/[id]`, 24 hours) is only WhatsApp's fallback; it draws the PDF itself, so the patient sees the same A4 pages. No medicine, diagnosis, test or advice goes in the subject or the text. Without a PDF, no email is sent and the doctor sees that it was not sent.
 - Notification failures must not block booking or payment (fire-and-forget with catch log)
 
 **Config:** RESEND_API_KEY (optional); EMAIL_FROM_ADDRESS (live server only: the sender, at a domain verified in Resend; unset means Resend's test address, which reaches only the owner of the Resend account); DEFAULT_DOCTOR_EMAIL (optional fallback when doctor not in auth)

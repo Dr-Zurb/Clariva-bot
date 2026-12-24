@@ -4,8 +4,8 @@
  * readers (prescription PDF composer + document template + notification service)
  * do NOT reference `assessment_note` / `assessment_acuity` (snake or camel).
  *
- * plan-p1: clinical notes stay doctor-private on the patient PDF document and
- * SMS summary (composer may still accept `clinical_notes` on the source row).
+ * plan-p1: clinical notes stay doctor-private on the patient PDF document
+ * (composer may still accept `clinical_notes` on the source row).
  *
  * assessment-tab · asmt-02 · plan-p1
  */
@@ -18,6 +18,7 @@ const PATIENT_OUTPUT_SOURCES = [
   '../../../src/services/prescription-pdf-composer.ts',
   '../../../src/templates/prescription-pdf/PrescriptionDocument.tsx',
   '../../../src/services/notification-service.ts',
+  '../../../src/utils/prescription-email.ts',
 ];
 
 const FORBIDDEN = [
@@ -44,7 +45,7 @@ describe('Assessment impression/acuity privacy (ASMT-D5)', () => {
   }
 });
 
-describe('Clinical notes privacy on patient document + SMS (plan-p1)', () => {
+describe('Clinical notes privacy on patient document (plan-p1)', () => {
   it('PrescriptionDocument does not render a Clinical notes section', () => {
     const src = readFileSync(
       resolve(__dirname, '../../../src/templates/prescription-pdf/PrescriptionDocument.tsx'),
@@ -52,17 +53,5 @@ describe('Clinical notes privacy on patient document + SMS (plan-p1)', () => {
     );
     expect(src).not.toContain('label="Clinical notes"');
     expect(src).not.toContain('body.clinicalNotes');
-  });
-
-  it('SMS summary builder does not read clinical notes', () => {
-    const src = readFileSync(
-      resolve(__dirname, '../../../src/services/notification-service.ts'),
-      'utf8',
-    );
-    const start = src.indexOf('export function buildPrescriptionTextSummary');
-    const end = src.indexOf('export async function sendPrescriptionToPatient', start);
-    const summarySrc = src.slice(start, end > start ? end : undefined);
-    expect(summarySrc).not.toContain('clinical_notes');
-    expect(summarySrc).not.toContain('clinicalNotes');
   });
 });

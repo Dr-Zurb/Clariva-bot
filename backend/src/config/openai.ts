@@ -416,14 +416,21 @@ export function getOpenAILioraConfig(): LioraOpenAIConfig {
 }
 
 /**
- * Visit agent settings. Unset fields use Halo Sense's current ones.
+ * Questions about using the app. A cheaper model, with AxoAid's token limit and effort.
+ */
+export function getOpenAILioraHelpConfig(): LioraOpenAIConfig {
+  return { ...getOpenAILioraConfig(), model: env.OPENAI_LIORA_HELP_MODEL };
+}
+
+/**
+ * Visit agent settings. The model and the token cap are its own. An unset effort uses AxoAid's.
  * A change of model, effort, or token cap reruns the live visit eval before merge.
  */
 export function getOpenAIClinicalAiConfig(): LioraOpenAIConfig {
   const shared = getOpenAILioraConfig();
   return {
-    model: env.CLINICAL_AI_MODEL?.trim() || shared.model,
-    maxTokens: env.CLINICAL_AI_MAX_TOKENS ?? shared.maxTokens,
+    model: env.CLINICAL_AI_MODEL,
+    maxTokens: env.CLINICAL_AI_MAX_TOKENS,
     reasoningEffort: env.CLINICAL_AI_REASONING_EFFORT ?? shared.reasoningEffort,
   };
 }

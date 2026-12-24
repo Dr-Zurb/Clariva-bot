@@ -15,15 +15,18 @@ import {
 import * as database from '../../../src/config/database';
 import * as doctorSettings from '../../../src/services/doctor-settings-service';
 import * as igConnect from '../../../src/services/instagram-connect-service';
+import { isSocialOpen } from '../../../src/services/billing/plan-service';
 import type { DoctorSettingsRow } from '../../../src/types/doctor-settings';
 
 jest.mock('../../../src/config/database');
 jest.mock('../../../src/services/doctor-settings-service');
 jest.mock('../../../src/services/instagram-connect-service');
+jest.mock('../../../src/services/billing/plan-service', () => ({ isSocialOpen: jest.fn() }));
 
 const mockedDb = database as jest.Mocked<typeof database>;
 const mockedSettings = doctorSettings as jest.Mocked<typeof doctorSettings>;
 const mockedIg = igConnect as jest.Mocked<typeof igConnect>;
+const mockedSocialOpen = isSocialOpen as jest.MockedFunction<typeof isSocialOpen>;
 
 const doctorId = '550e8400-e29b-41d4-a716-446655440000';
 const correlationId = 'corr-onboarding';
@@ -93,6 +96,7 @@ beforeEach(() => {
   mockedDb.getSupabaseAdminClient.mockReturnValue(
     admin as unknown as ReturnType<typeof database.getSupabaseAdminClient>
   );
+  mockedSocialOpen.mockResolvedValue(true);
 });
 
 describe('isPracticeInfoSet / isPricingSet helpers', () => {
@@ -133,6 +137,7 @@ describe('getOnboardingStatus', () => {
     const status = await getOnboardingStatus({ doctorId, correlationId });
     expect(status).toEqual({
       instagramConnected: false,
+      socialInPlan: true,
       instagramRequired: true,
       practiceInfoSet: false,
       pricingSet: false,
@@ -206,6 +211,7 @@ describe('getOnboardingStatus', () => {
     const status = await getOnboardingStatus({ doctorId, correlationId });
     expect(status).toEqual({
       instagramConnected: true,
+      socialInPlan: true,
       instagramRequired: true,
       practiceInfoSet: true,
       pricingSet: true,
@@ -251,5 +257,27 @@ describe('getOnboardingStatus', () => {
     const status = await getOnboardingStatus({ doctorId, correlationId });
     expect(status.instagramRequired).toBe(true);
     expect(status.complete).toBe(false);
+  });
+
+  it('leaves Instagram out on a plan without Social', async () => {
+    mockedSocialOpen.mockResolvedValue(false);
+    mockedSettings.getDoctorSettings.mockResolvedValue(
+      baseSettings({
+        practice_name: 'Halo Clinic',
+        catalog_mode: 'single_fee',
+        appointment_fee_minor: 50000,
+        social_enquiries: 'yes',
+      })
+    );
+    const { admin } = makeAvailabilityAdmin([{ id: 'av-1' }]);
+    mockedDb.getSupabaseAdminClient.mockReturnValue(
+      admin as unknown as ReturnType<typeof database.getSupabaseAdminClient>
+    );
+    const status = await getOnboardingStatus({ doctorId, correlationId });
+    expect(status).toMatchObject({
+      socialInPlan: false,
+      instagramRequired: false,
+      complete: true,
+    });
   });
 });

@@ -17,6 +17,17 @@ export interface MaskFieldInput {
   cueNames?: readonly string[];
   doctorCity?: string | null;
   now?: Date;
+  /** Visit only. Keeps clinical words out of the name and place rules. */
+  clinical?: ClinicalShield;
+}
+
+/** A skill hands this in, so the core does not import the chart. */
+export interface ClinicalShield {
+  /** `known` holds the doctor's patient names, in lower case. */
+  shield: (text: string, known: ReadonlySet<string>) => { text: string; slots: readonly string[] };
+  restore: (text: string, slots: readonly string[]) => string;
+  /** Takes clinical words out of the doctor's name list. */
+  names: (names: readonly string[]) => readonly string[];
 }
 
 export interface MaskedFields {
@@ -33,19 +44,27 @@ export interface MaskedFields {
 export function maskHaloSenseFields(input: MaskFieldInput): MaskedFields {
   const counts = emptyMaskCounts();
   let labeled: string[] = [];
+  const clinical = input.clinical;
+  const patientNames = clinical ? clinical.names(input.patientNames ?? []) : input.patientNames;
+  const cueNames = clinical ? clinical.names(input.cueNames ?? []) : input.cueNames;
+  const known = new Set(
+    clinical ? [...(input.patientNames ?? []), ...(input.cueNames ?? [])].map((name) => name.trim().toLowerCase()) : []
+  );
   const apply = (text: string): string => {
-    const result = maskText(text, {
+    const shielded = clinical ? clinical.shield(text, known) : { text, slots: [] };
+    const result = maskText(shielded.text, {
       now: input.now,
       doctorCity: input.doctorCity,
-      patientNames: input.patientNames,
-      cueNames: input.cueNames,
+      patientNames,
+      cueNames,
       labeled,
+      ...(clinical ? { rareSource: text } : {}),
     });
     labeled = result.labeled;
     for (const kind of Object.keys(counts) as MaskKind[]) {
       counts[kind] += result.counts[kind];
     }
-    return result.text;
+    return clinical ? clinical.restore(result.text, shielded.slots) : result.text;
   };
 
   const earlier = (input.earlier ?? []).map((message) => ({

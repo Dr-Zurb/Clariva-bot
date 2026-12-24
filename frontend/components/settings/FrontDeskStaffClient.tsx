@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SettingsPageShell } from "@/components/settings/SettingsPageShell";
 import { cn } from "@/lib/utils";
+import { useMyPlanQuery } from "@/hooks/queries/useMyPlanQuery";
 import { useSessionAccessToken } from "@/hooks/useSessionAccessToken";
 import {
   deleteDoctorClinicStaff,
@@ -166,6 +167,9 @@ function CapabilityChecks({
 
 export function FrontDeskStaffClient() {
   const { token, isLoading: tokenLoading } = useSessionAccessToken();
+  // An editor works on Social posts, so the form is left out while Social is locked.
+  const { data: plan } = useMyPlanQuery(token ?? "");
+  const socialLocked = plan?.socialOpen === false;
   const queryClient = useQueryClient();
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -583,46 +587,48 @@ export function FrontDeskStaffClient() {
           </div>
         ) : null}
 
-        <form
-          onSubmit={onEditorSubmit}
-          className="space-y-5 rounded-2xl border border-border bg-card p-5"
-        >
-          <div>
-            <p className="text-sm font-medium text-foreground">Add editor</p>
-            <p className="mt-0.5 text-sm text-muted-foreground">
-              They sign in and see Content cards. This is not a desk login.
-            </p>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="editor-email">Email</Label>
-              <Input
-                id="editor-email"
-                type="email"
-                autoComplete="off"
-                value={editorEmail}
-                onChange={(event) => setEditorEmail(event.target.value)}
+        {socialLocked ? null : (
+          <form
+            onSubmit={onEditorSubmit}
+            className="space-y-5 rounded-2xl border border-border bg-card p-5"
+          >
+            <div>
+              <p className="text-sm font-medium text-foreground">Add editor</p>
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                They sign in and see Content cards. This is not a desk login.
+              </p>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="editor-email">Email</Label>
+                <Input
+                  id="editor-email"
+                  type="email"
+                  autoComplete="off"
+                  value={editorEmail}
+                  onChange={(event) => setEditorEmail(event.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="editor-name">Display name</Label>
+                <Input
+                  id="editor-name"
+                  value={editorName}
+                  onChange={(event) => setEditorName(event.target.value)}
+                maxLength={80}
               />
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="editor-name">Display name</Label>
-              <Input
-                id="editor-name"
-                value={editorName}
-                onChange={(event) => setEditorName(event.target.value)}
-              maxLength={80}
-            />
           </div>
-        </div>
-        <EditorPowerChecks
-          idPrefix="editor-add"
-          value={editorPowers}
-          onChange={setEditorPowers}
-        />
-        <Button type="submit" disabled={provisionEditor.isPending}>
-            {provisionEditor.isPending ? "Saving…" : "Create login"}
-          </Button>
-        </form>
+          <EditorPowerChecks
+            idPrefix="editor-add"
+            value={editorPowers}
+            onChange={setEditorPowers}
+          />
+          <Button type="submit" disabled={provisionEditor.isPending}>
+              {provisionEditor.isPending ? "Saving…" : "Create login"}
+            </Button>
+          </form>
+        )}
 
         {editorPassword ? (
           <div

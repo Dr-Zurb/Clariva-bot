@@ -57,6 +57,10 @@ export const queryKeys = {
       [...queryKeys.dashboard.all, "verification-status"] as const,
     recordingAttestation: () =>
       [...queryKeys.dashboard.all, "recording-attestation"] as const,
+    /** The doctor's plan, and whether Social is open. */
+    plan: () => [...queryKeys.dashboard.all, "plan"] as const,
+    /** AxoAid questions left on the free start. A number, never what was asked. */
+    axoAidQuestions: () => [...queryKeys.dashboard.all, "axoaid-questions"] as const,
   },
   /** admin-console-v1 · verification review (no PHI in keys — status filter only). */
   admin: {
@@ -68,6 +72,10 @@ export const queryKeys = {
     doctors: (status: string) =>
       [...queryKeys.admin.all, "doctors", status] as const,
     clinicStaff: () => [...queryKeys.admin.all, "clinic-staff"] as const,
+    support: (view?: "open" | "done") =>
+      view
+        ? ([...queryKeys.admin.all, "support", view] as const)
+        : ([...queryKeys.admin.all, "support"] as const),
   },
   patients: {
     all: ["patients"] as const,

@@ -1,5 +1,6 @@
 import { LegalShell } from "@/components/legal/LegalShell";
 import Link from "next/link";
+import { legalDate, TERMS_VERSION } from "@/lib/legal/versions";
 
 export const metadata = {
   title: "Terms of Service",
@@ -12,7 +13,7 @@ export default function TermsPage() {
       <h1 className="text-3xl font-bold tracking-tight text-foreground">
         Terms of Service
       </h1>
-      <p className="mt-2 text-sm text-muted-foreground">Last updated: October 2026</p>
+      <p className="mt-2 text-sm text-muted-foreground">Last updated: {legalDate(TERMS_VERSION)}</p>
 
       <div className="mt-8 space-y-8 text-foreground/80">
         <section className="space-y-3">
@@ -130,8 +131,8 @@ export default function TermsPage() {
             </li>
             <li>
               You obtain your patients&apos; consent to the consultation and to the
-              use of this software. We provide the consent flow in-product; using it
-              is your responsibility
+              use of this software. We give you a consent step for online booking.
+              For patients you add at the front desk, you must ask them yourself
             </li>
             <li>
               Patient records belong to you. We process them only to provide the

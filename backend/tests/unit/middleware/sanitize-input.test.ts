@@ -1,4 +1,4 @@
-/** What the global clean-up does to typed text, and the one place it leaves alone. */
+/** What the global clean-up does to typed text, and the places it leaves alone. */
 
 import { describe, expect, it, jest } from '@jest/globals';
 import type { Request, Response } from 'express';
@@ -26,8 +26,15 @@ describe('sanitizeInput', () => {
     expect(clean('/api/v1/doctors/me/own-notes/pages/p1')).toBe(TYPED);
   });
 
+  it('keeps help requests and their answers exactly as typed', () => {
+    expect(clean('/api/v1/support/requests')).toBe(TYPED);
+    expect(clean('/api/v1/admin/support/requests/r1/messages')).toBe(TYPED);
+  });
+
   it('still cleans every other path', () => {
     expect(clean('/api/v1/doctors/me/settings')).not.toBe(TYPED);
     expect(clean('/api/v1/doctors/me/own-notes-other')).not.toBe(TYPED);
+    expect(clean('/api/v1/support-other')).not.toBe(TYPED);
+    expect(clean('/api/v1/admin/doctors')).not.toBe(TYPED);
   });
 });

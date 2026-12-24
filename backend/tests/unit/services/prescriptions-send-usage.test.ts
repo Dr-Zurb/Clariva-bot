@@ -28,13 +28,20 @@ jest.mock('../../../src/services/doctor-settings-service', () => ({
   } as never),
 }));
 jest.mock('../../../src/services/prescription-pdf-service', () => ({
-  generatePrescriptionPdf: jest.fn().mockRejectedValue(new Error('pdf skipped in test') as never),
+  generatePrescriptionPdf: jest.fn().mockResolvedValue({
+    storagePath: 'prescription-pdfs/doc/rx.pdf',
+    signedUrl: 'https://storage.test/rx.pdf',
+    bytes: Buffer.from('pdf'),
+  } as never),
 }));
 jest.mock('../../../src/services/prescription-pdf-cache', () => ({
   invalidatePrescriptionPdfCache: jest.fn(),
 }));
 jest.mock('../../../src/services/prescription-attachment-service', () => ({
   createAttachmentSignedUrlForDelivery: jest.fn(),
+}));
+jest.mock('../../../src/services/prescription-email-files', () => ({
+  loadPrescriptionEmailFiles: jest.fn().mockResolvedValue({ attachments: [], leftOut: 0 } as never),
 }));
 jest.mock('../../../src/utils/audit-logger', () => ({
   logAuditEvent: jest.fn().mockResolvedValue(undefined as never),

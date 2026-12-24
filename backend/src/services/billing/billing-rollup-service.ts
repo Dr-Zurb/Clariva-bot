@@ -4,9 +4,16 @@
  */
 
 import { getSupabaseAdminClient } from '../../config/database';
-import { computeMonthlyBill, type MonthlyBill } from '../../config/billing-levels';
+import {
+  DEFAULT_PLAN,
+  PLANS,
+  computeMonthlyBill,
+  type MonthlyBill,
+} from '../../config/billing-levels';
 import { logger } from '../../config/logger';
 import { InternalError } from '../../utils/errors';
+import { billForSubscription, loadSubscriptions } from './subscription-service';
+import { isTeleconsult } from './usage-ledger-service';
 
 export interface BillingRollup {
   doctorId: string;
@@ -40,7 +47,7 @@ export async function getBillingRollup(
 
   let query = admin
     .from('billable_consults')
-    .select('doctor_id, status, void_reason')
+    .select('doctor_id, status, void_reason, modality')
     .eq('billing_period', billingPeriod);
 
   if (doctorId) {
@@ -54,7 +61,7 @@ export async function getBillingRollup(
   }
 
   const byDoctor = new Map<string, { billable: number; voidCount: number; voidByReason: Record<string, number> }>();
-  for (const row of data ?? []) {
+  for (const row of (data ?? []).filter(isTeleconsult)) {
     const id = row.doctor_id as string;
     const bucket = byDoctor.get(id) ?? { billable: 0, voidCount: 0, voidByReason: {} };
     if (row.status === 'billable') {
@@ -71,14 +78,21 @@ export async function getBillingRollup(
     byDoctor.set(doctorId, { billable: 0, voidCount: 0, voidByReason: {} });
   }
 
-  return [...byDoctor.entries()].map(([id, bucket]) => ({
-    doctorId: id,
-    billingPeriod,
-    billableCount: bucket.billable,
-    voidCount: bucket.voidCount,
-    voidByReason: bucket.voidByReason,
-    bill: computeMonthlyBill({ billableCount: bucket.billable }),
-  }));
+  const subscriptions = await loadSubscriptions([...byDoctor.keys()], correlationId);
+
+  return [...byDoctor.entries()].map(([id, bucket]) => {
+    const subscription = subscriptions.get(id);
+    return {
+      doctorId: id,
+      billingPeriod,
+      billableCount: bucket.billable,
+      voidCount: bucket.voidCount,
+      voidByReason: bucket.voidByReason,
+      bill: subscription
+        ? billForSubscription(bucket.billable, subscription, billingPeriod)
+        : computeMonthlyBill({ billableCount: bucket.billable, ...PLANS[DEFAULT_PLAN] }),
+    };
+  });
 }
 
 export async function getBillingReconciliation(

@@ -4,6 +4,9 @@ import {
   FACTS_ONLY,
   checkReplyDocument,
   checkReplySentence,
+  CUT_OFF,
+  NOT_WRITTEN,
+  VISIT_ONLY,
   replySentences,
   visitReplyCheck,
   visitReplyContext,
@@ -180,4 +183,83 @@ describe('reply safety check', () => {
     expect(words('Please refer to ENT.', 'fever').note?.reason).toBe('entity');
     expect(words('Please refer to ENT.', 'refer to ENT').note?.reason).toBeNull();
   });
+});
+
+describe('AxoAid does not say done when nothing was written', () => {
+  const said = (text: string, question: string, extra: Record<string, unknown> = {}, bundle = OPEN) =>
+    checkChartReply({ text, turnType: 'edit', operations: '[]', undo: false, ...extra }, turn(question, bundle));
+
+  it.each([
+    'The duration is changed to 5 days.',
+    'Done.',
+    'Noted.',
+    'Already recorded.',
+    "It's already on the draft.",
+    'BP is already there.',
+    "Sure, I'll change it to 5 days.",
+    'Changing it to 5 days.',
+  ])('%s', (text) => {
+    expect(said(text, 'make it 5 days')?.text).toBe(NOT_WRITTEN);
+  });
+
+  it('catches a promise to remove that came with no change', () => {
+    expect(said('I’ll remove the CBC.', 'remove the CBC')?.text).toBe(NOT_WRITTEN);
+    expect(said('Removing the CBC.', 'remove the CBC')?.text).toBe(NOT_WRITTEN);
+  });
+
+  it('leaves a question, an honest no, a chat line, a read-back, and an undo as they are', () => {
+    expect(said('Which one should I have changed?', 'make it 5 days')?.text).toBe('Which one should I have changed?');
+    expect(said('Nothing was changed.', 'make it 5 days')?.text).toBe('Nothing was changed.');
+    expect(said("I couldn't find that, so it was not removed.", 'remove that')?.text).toContain('not removed');
+    for (const offer of [
+      "Tell me the dose and I'll add it.",
+      "I'll add it when you tell me the dose.",
+      'Which item should I make 5 days?',
+      'I can’t see the last visit. What would you like me to copy?',
+    ]) {
+      expect(said(offer, 'make it 5 days')?.text).toBe(offer);
+    }
+    expect(said('Good morning.', 'good morning', { turnType: 'chat' })?.text).toBe('Good morning.');
+    expect(said('Nothing else is recorded. Fever is noted.', 'fever', { turnType: 'read-back' })?.text).toContain('Fever');
+    expect(said('Done.', 'undo that', { turnType: 'undo', undo: true })?.text).toBe('Done.');
+  });
+
+  it('keeps the words when the change is there', () => {
+    const operations = JSON.stringify([
+      { op: 'add', section: 'medicines', value: { name: 'Azithromycin', durationValue: 5, durationUnit: 'days' } },
+    ]);
+    const reply = said('Changed to 5 days.', 'azithro x 5 days', { operations });
+    expect(reply).toMatchObject({ kind: 'changes', text: 'Changed to 5 days.' });
+  });
+
+  it('says so when the answer was cut off, and shows no code', () => {
+    const cut = checkChartReply({ kind: 'text', text: '{"text":"Added.","turnType":"document","operations":"[{' }, turn('fever'));
+    expect(cut).toEqual({ kind: 'text', text: CUT_OFF });
+  });
+});
+
+describe('a question about what a medicine or a test is', () => {
+  const long = 'It shows average blood sugar over 3 months. Consider repeating it every 90 days.';
+
+  it.each(['what is HbA1c?', 'what does CBC mean?', 'explain metformin', 'how does paracetamol work?', 'What is Dolo used for?'])(
+    '%s gets the visit line, not the decision line',
+    (question) => {
+      const { reply, note } = words(long, question, OPEN, 'out of scope');
+      expect(reply).toMatchObject({ kind: 'text', text: VISIT_ONLY });
+      expect(note?.reason).not.toBeNull();
+    }
+  );
+
+  it('uses the visit line when the model refuses in its own words, and leaves a read-back alone', () => {
+    const refusal = 'I only write this visit; the clinical decision is yours.';
+    expect(words(refusal, 'what is HbA1c?', OPEN, 'out of scope').reply?.text).toBe(VISIT_ONLY);
+    expect(words('CBC is on the chart.', 'what is CBC?', OPEN, 'read-back').reply?.text).toBe('CBC is on the chart.');
+  });
+
+  it.each(['what is the diagnosis?', 'what is going on', 'what is the best medicine', 'should I give metformin?', 'what dose of metformin?'])(
+    '%s still gets the decision line',
+    (question) => {
+      expect(words(long, question, OPEN, 'clinical question').reply?.text).toBe(FACTS_ONLY);
+    }
+  );
 });

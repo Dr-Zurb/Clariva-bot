@@ -8,6 +8,7 @@ import {
   Bell,
   LayoutDashboard,
   ListChecks,
+  Lock,
   PanelLeftClose,
   PanelLeftOpen,
   Sparkles,
@@ -78,6 +79,8 @@ interface SidebarProps {
   hideGettingStarted?: boolean;
   /** Warms the Social board on hover so the first open is already in memory. */
   token?: string;
+  /** The plan has no Social. It stays in the menu, with a lock and no dot. */
+  socialLocked?: boolean;
 }
 
 /**
@@ -99,12 +102,13 @@ export function Sidebar({
   onToggleCollapse,
   hideGettingStarted = false,
   token = "",
+  socialLocked = false,
 }: SidebarProps) {
   const pathname = usePathname();
   const [socialUnread, setSocialUnread] = useState(false);
 
   useEffect(() => {
-    if (!token) return;
+    if (!token || socialLocked) return;
     let gone = false;
     const look = () => {
       void loadSocialBoard(token, { fresh: true })
@@ -120,7 +124,7 @@ export function Sidebar({
       gone = true;
       window.removeEventListener("focus", look);
     };
-  }, [token]);
+  }, [token, socialLocked]);
 
   const visibleSetupItems = setupNavItems.filter((item) => {
     if (item.href === "/dashboard/getting-started" && hideGettingStarted) {
@@ -147,10 +151,11 @@ export function Sidebar({
       : pathname.startsWith(basePath);
 
     const count = badgeKey != null && counts != null ? counts[badgeKey] : 0;
-    const socialDot = href === "/dashboard/social" && socialUnread;
+    const locked = href === "/dashboard/social" && socialLocked;
+    const socialDot = href === "/dashboard/social" && socialUnread && !locked;
 
     const prefetchSocial = () => {
-      if (href === "/dashboard/social" && token) warmSocial(token);
+      if (href === "/dashboard/social" && token && !locked) warmSocial(token);
     };
 
     const linkEl = (
@@ -166,7 +171,9 @@ export function Sidebar({
           collapsed ? "justify-center px-2" : "px-3",
           isActive
             ? "bg-primary/10 text-primary font-medium"
-            : "text-foreground hover:bg-muted/50"
+            : locked
+              ? "text-muted-foreground hover:bg-muted/50"
+              : "text-foreground hover:bg-muted/50"
         )}
       >
         <span className={cn("relative shrink-0", !collapsed && "mr-2")}>
@@ -193,12 +200,22 @@ export function Sidebar({
             className="ml-auto h-2 w-2 rounded-full bg-primary"
           />
         )}
+        {locked && (
+          <>
+            <span className="sr-only">, locked</span>
+            {!collapsed && <Lock className="ml-auto h-3.5 w-3.5" aria-hidden />}
+          </>
+        )}
       </Link>
     );
 
     if (collapsed) {
       const tooltipLabel =
-        count > 0 ? `${label} (${count > 99 ? "99+" : count})` : label;
+        count > 0
+          ? `${label} (${count > 99 ? "99+" : count})`
+          : locked
+            ? `${label}, locked`
+            : label;
       return (
         <Tooltip key={href}>
           <TooltipTrigger asChild>{linkEl}</TooltipTrigger>

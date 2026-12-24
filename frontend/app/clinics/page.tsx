@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { MarketingFooter } from "@/components/marketing/MarketingFooter";
 import { MarketingNav } from "@/components/marketing/MarketingNav";
+import { PlanCard } from "@/components/marketing/PlanCard";
 import { TrustBand } from "@/components/marketing/TrustBand";
 import {
   CLINIC_NAV_LINKS,
@@ -23,6 +24,7 @@ import {
   SIGNUP_HREF,
   haloPrimaryButton,
 } from "@/components/marketing/constants";
+import { CLINIC_PLAN } from "@/components/marketing/plans";
 
 const TITLE = "Axolem for clinics — patients, visits, and prescriptions";
 const DESCRIPTION =
@@ -88,7 +90,7 @@ const FEATURES = [
   {
     icon: ClipboardList,
     title: "Prescriptions",
-    body: "Templates, your letterhead, and the PDF emailed to the patient.",
+    body: "Templates for what you write often, printed on your letterhead.",
   },
   {
     icon: Wallet,
@@ -225,6 +227,33 @@ export default function ClinicsPage() {
                 );
               })}
             </div>
+          </div>
+        </section>
+
+        <section
+          id="pricing"
+          className="scroll-mt-20 bg-white py-20 sm:py-24"
+        >
+          <div className="mx-auto grid max-w-6xl items-center gap-10 px-4 sm:px-6 lg:grid-cols-2 lg:gap-16">
+            <div>
+              <h2 className="text-3xl font-bold tracking-tight text-[hsl(var(--halo-navy))] sm:text-4xl">
+                One flat price for the clinic.
+              </h2>
+              <p className="mt-4 max-w-md text-lg text-[hsl(var(--halo-ink))]/70">
+                See as many patients in your clinic as you like. The price
+                stays the same.
+              </p>
+              <p className="mt-6 text-sm text-[hsl(var(--halo-ink))]/70">
+                The price is for one doctor and excludes GST.{" "}
+                <Link
+                  href="/pricing"
+                  className="font-medium text-[hsl(var(--halo-blue))] underline-offset-4 hover:underline"
+                >
+                  Compare both plans
+                </Link>
+              </p>
+            </div>
+            <PlanCard plan={CLINIC_PLAN} highlight />
           </div>
         </section>
 

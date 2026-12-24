@@ -10,10 +10,8 @@
  *   - rxId in payload matches URL param (no swap-id-keep-token attack)
  *   - exp not in the past
  *
- * Returned shape mirrors what `<PatientRxView>` consumes (the shared
- * component used by both the doctor's preview modal AND the patient
- * `/r/[id]` page). The page does the snake→camel conversion on
- * receipt; the API stays in snake-case for parity with other
+ * The patient's `/r/[id]` page shows the PDF at `signed_pdf_url` and lists
+ * `advice_handouts`. The API stays in snake-case for parity with other
  * Postgres-shaped endpoints.
  *
  * Failure modes:
@@ -89,7 +87,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * Resolves the prescription, verifies ownership-via-token, mints a
  * fresh signed URL on every visit (avoids serving a stale URL when
  * the patient revisits the link the next morning), and returns a
- * minimal projection — only what `<PatientRxView>` needs.
+ * projection of the prescription.
  */
 export const getPublicPrescriptionHandler = asyncHandler(async (req: Request, res: Response) => {
   const correlationId = req.correlationId || 'unknown';

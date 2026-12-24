@@ -35,7 +35,7 @@ import SaveStatus from "./SaveStatus";
 import TemplatePicker from "@/components/ehr/TemplatePicker";
 import PrescriptionPatientPreview from "./PrescriptionPatientPreview";
 import PrescriptionPreSendCheck from "./PrescriptionPreSendCheck";
-import type { PatientRxViewModel } from "@/components/ehr/PatientRxView";
+import type { PatientRxViewModel } from "@/components/ehr/patient-rx-view-model";
 import { resolveFollowUpForOutput } from "@/lib/cockpit/follow-up-format";
 import { makeVisitDraft } from "@/lib/cockpit/visit-draft";
 import {
@@ -623,7 +623,7 @@ function PrescriptionFormBody({
   // ==========================================================================
 
   /**
-   * Build the <PatientRxView> view-model from current form state + the
+   * Build the print preview's view-model from current form state + the
    * cached doctor metadata. We do NOT round-trip through the API: the
    * preview is intentionally a "what is on the canvas right now"
    * surface, even before autosave flushes. Mirrors the form fields

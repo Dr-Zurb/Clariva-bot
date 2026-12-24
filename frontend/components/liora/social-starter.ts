@@ -18,6 +18,13 @@ const OFTEN = "How often should I post?";
 /** Shown until the board has reported its counts. */
 export const SOCIAL_STARTER_WAITING = [WEEK, OFTEN, "What are the columns on Social?"] as const;
 
+/** Shown while Social is not in the doctor's plan. */
+export const SOCIAL_STARTER_LOCKED = [
+  "What is Social for?",
+  "Where do I change my plan?",
+  "What are the columns on Social?",
+] as const;
+
 function daysWaited(updatedAt: string, now: Date): number {
   const then = Date.parse(updatedAt);
   if (Number.isNaN(then)) return 0;

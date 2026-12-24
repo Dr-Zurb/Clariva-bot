@@ -40,14 +40,15 @@ export function medicineFromDrug(row: DrugSearchResult): CatalogMedicine {
   return { name: row.generic_name.trim(), terms, strengths };
 }
 
-export async function loadVisitCatalogs(doctorId: string, correlationId: string): Promise<NameCatalogs> {
+/** No doctor id means no favourites. The live eval uses that, so it reads the shared drug list only. */
+export async function loadVisitCatalogs(doctorId: string | null, correlationId: string): Promise<NameCatalogs> {
   const base = defaultNameCatalogs();
   try {
     const drugs = await searchDrugs('');
     const medicines = mergeMedicines(base.medicines, drugs.map(medicineFromDrug));
     let favourites: string[] = [];
     try {
-      const rows = await listDoctorDrugFavorites(correlationId, doctorId);
+      const rows = doctorId ? await listDoctorDrugFavorites(correlationId, doctorId) : [];
       favourites = rows
         .map((row) => row.template.medicineName.trim() || row.name.trim())
         .filter((name) => name.length > 0);

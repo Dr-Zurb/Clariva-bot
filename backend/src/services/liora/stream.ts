@@ -7,6 +7,7 @@
 import type { Response } from 'express';
 
 import { AppError } from '../../utils/errors';
+import type { QuestionsLeft } from './allowance';
 import { answerHaloSense } from './answer';
 import {
   HALO_SENSE_MODEL_FAILED,
@@ -20,8 +21,8 @@ export type HaloSenseStreamEvent =
   | { event: 'start'; sentAs?: string }
   | { event: 'text'; text: string }
   | { event: 'reply'; reply: LioraReply; replaced?: boolean }
-  | { event: 'end'; asksLeft: number; resetsAt: string }
-  | { event: 'error'; message: string; status: number; asksLeft?: number; resetsAt?: string };
+  | ({ event: 'end'; resetsAt: string } & QuestionsLeft)
+  | ({ event: 'error'; message: string; status: number; resetsAt?: string } & Partial<QuestionsLeft>);
 
 export interface HaloSenseStreamInput {
   doctorId: string;
@@ -91,7 +92,7 @@ export async function* streamAnswerHaloSense(
       if (text) queue.push({ event: 'text', text });
     },
     onReply: (reply, replaced) => queue.push({ event: 'reply', reply, ...(replaced ? { replaced: true } : {}) }),
-    onEnd: (asksLeft, resetsAt) => queue.push({ event: 'end', asksLeft, resetsAt }),
+    onEnd: (left, resetsAt) => queue.push({ event: 'end', ...left, resetsAt }),
     onError: (error) => queue.push({ event: 'error', ...error }),
   };
   const run = answerHaloSense(input, { ...deps, streamModel: deps?.streamModel ?? streamLioraModel }, hooks).then(
@@ -115,10 +116,12 @@ function eventData(event: HaloSenseStreamEvent): Record<string, unknown> {
   if (event.event === 'reply') {
     return event.replaced ? { reply: event.reply, replaced: true } : { reply: event.reply };
   }
-  if (event.event === 'end') return { asksLeft: event.asksLeft, resetsAt: event.resetsAt };
+  const free = event.freeLeft === undefined ? {} : { freeLeft: event.freeLeft };
+  if (event.event === 'end') return { asksLeft: event.asksLeft, ...free, resetsAt: event.resetsAt };
   const body: Record<string, unknown> = { message: event.message, status: event.status };
   if (event.asksLeft !== undefined && event.resetsAt) {
     body.asksLeft = event.asksLeft;
+    Object.assign(body, free);
     body.resetsAt = event.resetsAt;
   }
   return body;

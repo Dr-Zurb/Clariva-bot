@@ -58,11 +58,8 @@ import { generatePrescriptionPdf } from './prescription-pdf-service';
 import { prescriptionPdfFilenameFromRow } from '../utils/prescription-pdf-filename';
 import { mintRxToken, buildShareUrl } from './prescription-token-service';
 import { incrementDoctorDrugUsageOnSend } from './doctor-drug-usage-service';
-import { serializeCustomSubsections } from '../utils/custom-subsections';
-import { resolveAdviceForOutput } from '../utils/advice-format';
-import { resolveFollowUpForOutput } from '../utils/follow-up-format';
-import { doseScheduleForDisplay, medicineNameWithForm, strengthBesideDose } from '../utils/medicine-display';
-import type { CustomSubsection, FollowUpUnit } from '../types/prescription';
+import { loadPrescriptionEmailFiles } from './prescription-email-files';
+import { buildPrescriptionEmail } from '../utils/prescription-email';
 import type { PrevisitNotifyStage } from '../utils/previsit-notify-stages';
 
 export type { PrevisitNotifyStage };
@@ -445,99 +442,7 @@ export interface SendPrescriptionResult {
 const PRESCRIPTION_SHARE_LINK_TTL_SECONDS = 24 * 60 * 60;
 
 /**
- * Build text summary for structured prescription.
- *
- * Exported for unit testing of the additive subj-22 custom-subsections block.
- */
-export function buildPrescriptionTextSummary(rx: {
-  provisional_diagnosis?: string | null;
-  // cockpit-v2 / migration 103: renamed from `investigations`.
-  // TODO(cv2-07): caller surfaces still pass through unchanged spread of
-  // the Prescription row, so the rename is transparent at the call site.
-  investigations_orders?: string | null;
-  follow_up?: string | null;
-  follow_up_value?: number | null;
-  follow_up_unit?: FollowUpUnit | null;
-  advice?: string | null;
-  referral?: string | null;
-  patient_education?: string | null;
-  // subj-22: doctor-defined custom subjective subsections (depth-2 JSONB).
-  custom_subsections?: CustomSubsection[] | null;
-  // assessment-plan-custom-sections: custom Assessment / Plan sections (depth-2 JSONB).
-  assessment_custom_sections?: CustomSubsection[] | null;
-  plan_custom_sections?: CustomSubsection[] | null;
-  prescription_medicines?: Array<{
-    medicine_name: string;
-    form?: string | null;
-    dosage?: string | null;
-    route?: string | null;
-    frequency?: string | null;
-    dose_qty?: number | null;
-    dose_unit?: string | null;
-    duration?: string | null;
-    instructions?: string | null;
-  }>;
-}, practiceName: string): string {
-  const lines: string[] = [`Your prescription from ${practiceName}:`];
-  if (rx.provisional_diagnosis) {
-    lines.push(`\n**Diagnosis:** ${rx.provisional_diagnosis}`);
-  }
-  const meds = rx.prescription_medicines ?? [];
-  if (meds.length > 0) {
-    lines.push('\n**Medications:**');
-    for (const m of meds) {
-      const parts = [medicineNameWithForm(m.medicine_name, m.form)];
-      const strength = strengthBesideDose(m.dosage, m.dose_qty, m.dose_unit);
-      if (strength) parts.push(strength);
-      if (m.route) parts.push(m.route);
-      if (m.frequency) parts.push(doseScheduleForDisplay(m.frequency, m.dose_qty, m.dose_unit));
-      if (m.duration) parts.push(m.duration);
-      if (m.instructions) parts.push(` (${m.instructions})`);
-      lines.push(parts.join(' '));
-    }
-  }
-  if (rx.investigations_orders) {
-    lines.push(`\n**Investigations:** ${rx.investigations_orders}`);
-  }
-  const advice = resolveAdviceForOutput(rx.advice, rx.patient_education);
-  if (advice) {
-    lines.push(`\n**Advice:** ${advice}`);
-  }
-  const followUp = resolveFollowUpForOutput(
-    rx.follow_up,
-    rx.follow_up_value,
-    rx.follow_up_unit,
-  );
-  if (followUp) {
-    lines.push(`\n**Follow-up:** ${followUp}`);
-  }
-  const referral = rx.referral?.trim();
-  if (referral) {
-    lines.push(`\n**Referral:** ${referral}`);
-  }
-  // assessment-plan-custom-sections: append custom Assessment sections (mirrors
-  // subjective customs). Empty sections/children are omitted by the serializer.
-  const assessmentCustomText = serializeCustomSubsections(rx.assessment_custom_sections);
-  if (assessmentCustomText) {
-    lines.push(`\n**Assessment notes:**\n${assessmentCustomText}`);
-  }
-  // assessment-plan-custom-sections: append custom Plan sections.
-  const planCustomText = serializeCustomSubsections(rx.plan_custom_sections);
-  if (planCustomText) {
-    lines.push(`\n**Plan notes:**\n${planCustomText}`);
-  }
-  // subj-22: append the custom-subsections mirror as an additive block.
-  // Empty sections/children are omitted by the serializer; nothing is added
-  // when no section survives. Does not touch cc/hopi (not read here anyway).
-  const customSubsectionsText = serializeCustomSubsections(rx.custom_subsections);
-  if (customSubsectionsText) {
-    lines.push(`\n**Additional notes:**\n${customSubsectionsText}`);
-  }
-  return lines.join('\n').slice(0, 1000);
-}
-
-/**
- * Send prescription to patient via Instagram DM and/or email.
+ * Send prescription to patient by email, and by WhatsApp when it is on.
  * Sets sent_to_patient_at on success.
  *
  * @param prescriptionId - Prescription ID
@@ -572,7 +477,7 @@ export async function sendPrescriptionToPatient(
       .select('id, patient_id, doctor_id, conversation_id')
       .eq('id', prescription.appointment_id)
       .single(),
-    admin.from('prescription_medicines').select('*').eq('prescription_id', prescriptionId).order('sort_order'),
+    admin.from('prescription_medicines').select('drug_master_id').eq('prescription_id', prescriptionId).order('sort_order'),
   ]);
 
   if (appResult.error || !appResult.data) {
@@ -580,16 +485,7 @@ export async function sendPrescriptionToPatient(
   }
   const appointment = appResult.data;
 
-  const medicines = (medResult.data ?? []) as Array<{
-    medicine_name: string;
-    drug_master_id?: string | null;
-    form?: string | null;
-    dosage?: string | null;
-    route?: string | null;
-    frequency?: string | null;
-    duration?: string | null;
-    instructions?: string | null;
-  }>;
+  const medicines = (medResult.data ?? []) as Array<{ drug_master_id?: string | null }>;
   const [doctorSettings, patientRow] = await Promise.all([
     getDoctorSettings(appointment.doctor_id),
     appointment.patient_id
@@ -615,16 +511,12 @@ export async function sendPrescriptionToPatient(
 
   let emailSent = false;
 
-  // Build text summary (always used for structured, fallback for photo)
-  const textSummary = buildPrescriptionTextSummary(
-    { ...prescription, prescription_medicines: medicines },
-    practiceName
-  );
-
   // ────────────────────────────────────────────────────────────────────
   // T3.17 / MCA-DL-1 — PDF + share link assembly (best-effort).
   //
-  // Email keeps the branded PDF + medicine summary and the share link.
+  // The email carries the PDF and the visit's files, with no link and no
+  // medical detail in its text. The share link is WhatsApp's fallback and
+  // the doctor's "Copy share link".
   // The prescription page is not sent on Instagram or Facebook.
   // ────────────────────────────────────────────────────────────────────
   let pdfStoragePath: string | undefined;
@@ -640,7 +532,7 @@ export async function sendPrescriptionToPatient(
   } catch (err) {
     logger.warn(
       { correlationId, prescriptionId, error: err instanceof Error ? err.message : String(err) },
-      'Prescription PDF generation failed; falling back to legacy text-only send',
+      'Prescription PDF generation failed',
     );
   }
 
@@ -673,7 +565,7 @@ export async function sendPrescriptionToPatient(
     } catch (err) {
       logger.warn(
         { correlationId, prescriptionId, error: err instanceof Error ? err.message : String(err) },
-        'PDF buffer download for email failed; email will fall back to link-only',
+        'PDF buffer download for email failed; no email will be sent',
       );
     }
   }
@@ -685,28 +577,32 @@ export async function sendPrescriptionToPatient(
   // ────────────────────────────────────────────────────────────────────
   const sendEmailChannel = async (): Promise<void> => {
     if (!patientEmail) return;
+    if (!pdfBuffer) {
+      logger.warn({ correlationId, prescriptionId }, 'Prescription email skipped: no PDF');
+      return;
+    }
     const subject = `Your prescription from ${practiceName}`;
-    const emailBody = publicLink
-      ? `${textSummary}\n\nView online: ${publicLink}`
-      : textSummary;
-    const emailAttachments = pdfBuffer
-      ? [
-          {
-            filename: prescriptionPdfFilenameFromRow(
-              prescription,
-              doctorSettings?.timezone
-            ),
-            content: pdfBuffer,
-            contentType: 'application/pdf',
-          },
-        ]
-      : undefined;
+    const files = await loadPrescriptionEmailFiles(prescriptionId, correlationId);
+    const { text, html } = buildPrescriptionEmail({
+      senderName: practiceName,
+      attachedFiles: files.attachments.length,
+      notAttached: files.leftOut,
+    });
+    const attachments = [
+      {
+        filename: prescriptionPdfFilenameFromRow(prescription, doctorSettings?.timezone),
+        content: pdfBuffer,
+        contentType: 'application/pdf',
+      },
+      ...files.attachments,
+    ];
     const sent = await sendEmail(
       patientEmail,
       subject,
-      emailBody,
+      text,
       correlationId,
-      emailAttachments,
+      attachments,
+      html,
     );
     if (sent) emailSent = true;
   };
