@@ -63,6 +63,7 @@ import supportRoutes from './support';
 import adminSupportRoutes from './admin-support';
 import socialColumnRoutes from './social-columns';
 import socialAnalyticsRoutes from './social-analytics';
+import socialCheckUpRoutes from './social-check-up';
 
 const router = Router();
 
@@ -260,6 +261,7 @@ router.use('/clinical-ai', clinicalAiRoutes);
 router.use('/social/cards', socialCardRoutes);
 router.use('/social/columns', socialColumnRoutes);
 router.use('/social/analytics', socialAnalyticsRoutes);
+router.use('/social/check-up', socialCheckUpRoutes);
 
 // social-assist · the editor's cards and review
 router.use('/editor', editorCardRoutes);

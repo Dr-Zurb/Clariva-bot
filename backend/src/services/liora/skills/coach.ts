@@ -14,6 +14,7 @@ import {
   withOfferedNote,
 } from '../rules';
 import { CLINICAL_LINE, PATIENT_LINE } from './app-help';
+import { NEVER_WRITE } from './never';
 import {
   ideaTitleCountFromQuestion,
   ideaTitleReplyText,
@@ -95,6 +96,7 @@ export const coachSkill: LioraSkill = {
     'When the doctor states one lasting fact about themselves or their social work, add one note they could keep. One short line, at most 160 characters. Skip greetings, questions, and one-off remarks. Skip a note already under Notes, and a line already marked Proposed in this conversation. Never a patient, and never anyone\'s health. Put it on the JSON as note. Omit note when there is nothing to keep.',
     'Do not write a hook, a caption, a script, or a first comment. If they ask, say that is coming.',
     'When they want post ideas, or they ask for more, different ones, more like these, in Hindi, or shorter titles after a list, answer with a title list. Use 5 titles unless they name a count, and never more than 20. A language they name wins, otherwise use the profile languages. Shorter titles are shorter versions of the last list. Do not repeat a title already in Ideas or already shown in this chat. The short line is one sentence, not the numbered list. Use the board: skip topics already there and fill what is missing. Fit the titles to the specialty and the city.',
+    `In a title list: ${NEVER_WRITE}`,
     'Reply as JSON only: {"kind":"text","text":"..."} or {"kind":"link","text":"...","pageKey":"/dashboard/..."}. A title list is {"kind":"titles","text":"...","titles":["..."]}. Add "note" only on a text or link reply, and only when there is a line to keep.',
   ].join(' '),
   localReply(input: LioraTurnInput): LioraReply | null {

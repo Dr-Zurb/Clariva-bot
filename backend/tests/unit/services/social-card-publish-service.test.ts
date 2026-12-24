@@ -20,11 +20,16 @@ jest.mock('../../../src/services/social-card-service', () => ({
 }));
 
 jest.mock('../../../src/services/billing/plan-service', () => ({ loadDoctorPlans: jest.fn() }));
+jest.mock('../../../src/services/social-registration-line-service', () => ({
+  ...jest.requireActual<object>('../../../src/services/social-registration-line-service'),
+  getRegistrationLine: jest.fn(),
+}));
 
 import { logger } from '../../../src/config/logger';
 import { loadDoctorPlans } from '../../../src/services/billing/plan-service';
 import * as database from '../../../src/config/database';
 import { rememberSentPost, updateSocialCard } from '../../../src/services/social-card-service';
+import { getRegistrationLine } from '../../../src/services/social-registration-line-service';
 import { runSocialCardPublishJob, sendSocialCardNow } from '../../../src/services/social-card-publish-service';
 
 const mockedDb = database as jest.Mocked<typeof database>;
@@ -32,6 +37,7 @@ const mockedAxios = axios as jest.Mocked<typeof axios>;
 const mockedUpdate = updateSocialCard as jest.MockedFunction<typeof updateSocialCard>;
 const mockedRemember = rememberSentPost as jest.MockedFunction<typeof rememberSentPost>;
 const mockedPlans = loadDoctorPlans as jest.MockedFunction<typeof loadDoctorPlans>;
+const mockedLine = getRegistrationLine as jest.MockedFunction<typeof getRegistrationLine>;
 const mockedWarn = logger.warn as jest.MockedFunction<typeof logger.warn>;
 
 const doctorId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -121,6 +127,7 @@ describe('social card publish', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockedPlans.mockResolvedValue(new Map());
+    mockedLine.mockResolvedValue({ line: null, status: 'not_verified' });
   });
 
   it('does not send when Social is locked, and clears the time', async () => {
@@ -1016,6 +1023,51 @@ describe('social card publish', () => {
       expect(result.posted).toBe(1);
       const storyOrder = mockedAxios.post.mock.invocationCallOrder[3] ?? Infinity;
       expect(storyOrder).toBeLessThan(mockedUpdate.mock.invocationCallOrder[0] ?? 0);
+    });
+
+    const registration = 'Dr Asha Verma, MBBS\nRegistered with Punjab Medical Council, Reg. No. 00000';
+
+    function sentCaption(): unknown {
+      const created = mockedAxios.post.mock.calls.find((call) => String(call[0]).endsWith('/media'));
+      return (created?.[2] as { params?: { caption?: string } } | undefined)?.params?.caption;
+    }
+
+    it('ends the caption with the registration line and keeps it out of the log', async () => {
+      mockedLine.mockResolvedValue({ line: registration, status: 'ready' });
+      connected(cardsChain([dueCard]), storageFor(widePhoto()));
+      photoPosts();
+
+      const result = await runSocialCardPublishJob('corr-line');
+
+      expect(result.posted).toBe(1);
+      expect(mockedLine).toHaveBeenCalledWith(doctorId, 'corr-line');
+      expect(sentCaption()).toBe(`What a first visit costs\n\n${registration}`);
+      const logged = JSON.stringify([mockedWarn.mock.calls, (logger.info as jest.Mock).mock.calls]);
+      expect(logged).not.toContain('Asha');
+      expect(logged).not.toContain('00000');
+    });
+
+    it('leaves the line off a post when the doctor took it off', async () => {
+      mockedLine.mockResolvedValue({ line: registration, status: 'ready' });
+      const card = { ...dueCard, words: { ...dueCard.words, noRegistrationLine: true } };
+      connected(cardsChain([card]), storageFor(widePhoto()));
+      photoPosts();
+
+      expect((await runSocialCardPublishJob('corr-line')).posted).toBe(1);
+      expect(sentCaption()).toBe('What a first visit costs');
+      expect(mockedLine).not.toHaveBeenCalled();
+    });
+
+    it('waits for the next run when the registration cannot be read', async () => {
+      mockedLine.mockRejectedValue(new Error('db'));
+      const cards = cardsChain([dueCard]);
+      connected(cards, storageFor(widePhoto()));
+
+      const result = await runSocialCardPublishJob('corr-line');
+
+      expect(result).toEqual({ due: 1, posted: 0, failed: 0, skipped: 1 });
+      expect(cards.update).not.toHaveBeenCalled();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
     });
 
     it('Post now sends just that card without scanning the board', async () => {

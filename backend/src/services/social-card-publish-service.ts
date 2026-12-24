@@ -11,6 +11,7 @@ import { logger } from '../config/logger';
 import { loadDoctorPlans } from './billing/plan-service';
 import { feedRatio, stillToReel, toInstagramJpeg } from './instagram-media';
 import { rememberSentPost, updateSocialCard } from './social-card-service';
+import { CAPTION_MAX, getRegistrationLine, withRegistrationLine } from './social-registration-line-service';
 
 const GRAPH = 'https://graph.instagram.com/v21.0';
 const BUCKET = 'social-card-files';
@@ -35,6 +36,8 @@ type DueCard = {
   file_path: string;
   publish_attempt_at: string | null;
   deleted_at: string | null;
+  /** Read just before the send. Not a column. */
+  registrationLine?: string | null;
 };
 
 export type SocialCardPublishResult = {
@@ -62,7 +65,7 @@ function feedTarget(words: DueCard['words'], width: number, height: number): num
 
 function captionFor(card: DueCard): string | undefined {
   if (card.format === 'story') return undefined;
-  return wordText(card.words, 'caption', 2200);
+  return withRegistrationLine(wordText(card.words, 'caption', CAPTION_MAX), card.registrationLine);
 }
 
 function wordText(words: DueCard['words'], key: string, max: number): string | undefined {
@@ -538,9 +541,26 @@ async function createSingle(
   return created.data.id;
 }
 
-async function sendCard(card: DueCard, correlationId: string): Promise<'posted' | 'failed' | 'skipped'> {
+/** Null when the post has no caption, or the doctor took the line off it. */
+async function registrationLineFor(card: DueCard, correlationId: string): Promise<string | null> {
+  if (card.format === 'story' || flagOn(card.words, 'noRegistrationLine')) return null;
+  return (await getRegistrationLine(card.doctor_id, correlationId)).line;
+}
+
+async function sendCard(due: DueCard, correlationId: string): Promise<'posted' | 'failed' | 'skipped'> {
   const admin = getSupabaseAdminClient();
   if (!admin) return 'skipped';
+  let card: DueCard;
+  try {
+    card = { ...due, registrationLine: await registrationLineFor(due, correlationId) };
+  } catch {
+    // Not claimed, so the next run tries again. It never goes out without the line by accident.
+    logger.warn(
+      { correlationId, cardId: due.id },
+      'social card publish: registration line not read, trying again next time'
+    );
+    return 'skipped';
+  }
   const [claimed, lookup] = await Promise.all([
     claim(card),
     admin

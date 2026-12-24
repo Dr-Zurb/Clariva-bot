@@ -5,9 +5,11 @@
  * The stage track moves the card. Chosen keeps the notebook. Ready needs a file.
  */
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { IdeaNoteHandoff } from "./IdeaNoteHandoff";
 import { MakingCardHandoff, type MakingField } from "./MakingCardHandoff";
+import { RegistrationLine, useRegistrationLine } from "./RegistrationLine";
+import { CAPTION_MAX, captionLimit, withRegistrationLine } from "./registration-line";
 import {
   DndContext,
   PointerSensor,
@@ -149,6 +151,11 @@ const SHELF = 64;
 const SHELF_ROOM = 192;
 const RESOURCES_OPEN = SHELF + SHELF_ROOM;
 const PREVIEW_WANT = 352;
+/** Below this the note and the preview do not fit side by side, so the card shows one at a time. */
+const NARROW = 900;
+const NARROW_MARGIN = 8;
+
+type CardPane = "note" | "preview" | "files";
 
 function lockedNote(viewport: number): number {
   if (viewport <= 0) return 640;
@@ -666,6 +673,25 @@ export function SocialCardPanel({
     } catch (err: unknown) {
       if (posterTicket.current !== ticket) return;
       setError(err instanceof Error ? err.message : "Could not save the card");
+    }
+  }
+
+  async function chooseRegistrationLine(off: boolean): Promise<void> {
+    if (editor || busy) return;
+    const previous = words.noRegistrationLine;
+    const next: SocialCardWords = { ...words, noRegistrationLine: off };
+    setWords(next);
+    if (card.stage !== "ready") return;
+    setBusy(true);
+    setError(null);
+    try {
+      await updateSocialCard(token, card.id, { words: wordsForFormat(format, withNote(next, note)) });
+      await onSaved();
+    } catch (err: unknown) {
+      setWords((current) => ({ ...current, noRegistrationLine: previous }));
+      setError(err instanceof Error ? err.message : "Could not save the card");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -1611,6 +1637,7 @@ export function SocialCardPanel({
         onWord={setWord}
         onFlag={setFlag}
         onByHand={(value) => void choosePoster(value)}
+        onRegistrationLine={(off) => void chooseRegistrationLine(off)}
         onMarkPosted={() => void markPosted()}
         onMove={onMove}
         onWarn={setError}
@@ -1929,6 +1956,8 @@ function WordFields({
   editorLocks,
   heldWord = null,
   onFocusField,
+  captionMax,
+  underCaption = null,
 }: {
   format: SocialCardFormat | "";
   words: SocialCardWords;
@@ -1945,6 +1974,8 @@ function WordFields({
   };
   heldWord?: { label: string; onLoad: () => void } | null;
   onFocusField?: (field: "hook" | "caption") => void;
+  captionMax?: number;
+  underCaption?: ReactNode;
 }): JSX.Element | null {
   const locked = postsByHand({ ...words, byHand: false });
   const byHand = postsByHand(words);
@@ -1998,8 +2029,10 @@ function WordFields({
           onLift={(value) => onWord("caption", value)}
           onBlur={(value) => editorLocks?.onBlur?.("caption", value)}
           onFocus={() => onFocusField?.("caption")}
+          max={captionMax}
         />
       )}
+      {underCaption}
       <div className={editorLocks ? "pointer-events-none opacity-60" : undefined}>
       {pinMore ? null : (
         <PostingChoice byHand={byHand} locked={locked} busy={busy} onChange={onByHand} />
@@ -2029,6 +2062,7 @@ function CaptionField({
   locked = false,
   onBlur,
   onFocus,
+  max = CAPTION_MAX,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -2036,8 +2070,9 @@ function CaptionField({
   locked?: boolean;
   onBlur?: (value: string) => void;
   onFocus?: () => void;
+  max?: number;
 }): JSX.Element {
-  const remaining = 2200 - value.length;
+  const remaining = max - value.length;
   const fieldRef = useFitField(value);
   return (
     <div className="block">
@@ -2053,7 +2088,7 @@ function CaptionField({
         aria-label="Caption"
         value={value}
         rows={1}
-        maxLength={2200}
+        maxLength={max}
         readOnly={locked}
         aria-disabled={locked || undefined}
         onBlur={locked ? undefined : (event) => onBlur?.(event.target.value)}
@@ -2069,7 +2104,7 @@ function CaptionField({
           const text = event.dataTransfer.getData(LIFT_DRAG);
           if (!text) return;
           event.preventDefault();
-          onLift(text.slice(0, 2200));
+          onLift(text.slice(0, max));
         }}
         className={`mt-1 w-full resize-none overflow-hidden rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground ${locked ? "opacity-60" : ""}`}
       />
@@ -3048,7 +3083,7 @@ function DateTimeFields({
 
   return (
         <div className="mx-auto mt-1.5 w-max max-w-full rounded-xl border border-border px-5 py-3">
-        <div className="grid grid-cols-2 items-start gap-x-8">
+        <div className="grid grid-cols-1 items-start gap-x-8 gap-y-4 sm:grid-cols-2">
         <div className="flex w-full justify-center">
         <div className="w-72">
           <p className="mb-1 text-center text-sm font-medium text-foreground">Date</p>
@@ -3394,7 +3429,7 @@ function ReleasePlan({
           <PostingChoice byHand={byHand} locked={handLocked} busy={busy || sending} onChange={onByHand} />
         </div>
         <DateTimeFields value={postAt} onChange={onPostAt} />
-        <div className="mt-1.5 grid w-full shrink-0 grid-cols-2 items-start gap-x-8">
+        <div className="mt-1.5 grid w-full shrink-0 grid-cols-1 items-start gap-x-8 gap-y-3 sm:grid-cols-2">
         <div>
           <p className="mb-1 min-h-10 text-xs leading-5 text-muted-foreground">
             {byHand
@@ -3522,6 +3557,7 @@ function wordsForFormat(format: SocialCardFormat | "", words: SocialCardWords): 
   if (words.shareToFeed) next.shareToFeed = true;
   if (words.shareToStory) next.shareToStory = true;
   if (words.commentsOff) next.commentsOff = true;
+  if (words.noRegistrationLine) next.noRegistrationLine = true;
   if (music) next.music = music;
   if (productTag) next.productTag = productTag;
   if (handNote) next.handNote = handNote;
@@ -4569,6 +4605,7 @@ function Composer({
   onWord,
   onFlag,
   onByHand,
+  onRegistrationLine,
   onMarkPosted,
   onMove,
   onWarn,
@@ -4653,6 +4690,7 @@ function Composer({
   onWord: (key: keyof SocialCardWords, value: string) => void;
   onFlag: (key: "aiGenerated" | "shareToFeed" | "shareToStory" | "commentsOff", value: boolean) => void;
   onByHand: (byHand: boolean) => void;
+  onRegistrationLine: (off: boolean) => void;
   onMarkPosted: () => void;
   onMove: (columnId: string) => void;
   onWarn: (message: string) => void;
@@ -4771,6 +4809,25 @@ function Composer({
   const cutRef = useRef<HTMLInputElement>(null);
   const { over, dropProps } = useSheetFileDrop((next) => onAddFiles(next, null));
   const release = card.stage === "ready";
+  const registration = useRegistrationLine(token, studio && viewer === "doctor");
+  const registrationLine = words.noRegistrationLine ? null : (registration.data?.line ?? null);
+  /** The words as they are posted, for the preview and the copy buttons. */
+  const postedWords: SocialCardWords =
+    format === "post" || format === "reel"
+      ? { ...words, caption: withRegistrationLine(words.caption ?? "", registrationLine) }
+      : words;
+  const registrationField =
+    format && viewer === "doctor" ? (
+      <RegistrationLine
+        load={registration}
+        format={format}
+        caption={words.caption ?? ""}
+        off={Boolean(words.noRegistrationLine)}
+        busy={busy}
+        inCaption={release}
+        onChange={onRegistrationLine}
+      />
+    ) : null;
   const [viewport, setViewport] = useState(0);
   const [portalOn, setPortalOn] = useState(false);
   const [heldNote, setHeldNote] = useState(!release);
@@ -4778,6 +4835,7 @@ function Composer({
   const [fade, setFade] = useState(release);
   const [present, setPresent] = useState(studio);
   const [revealed, setRevealed] = useState(studio);
+  const [pane, setPane] = useState<CardPane>(studio ? "preview" : "note");
   const [shelfOpen, setShelfOpen] = useState(() => files.length > 0 || links.length > 0);
   const glideOn = useRef(false);
   const reduce = reducedMotion();
@@ -4949,6 +5007,13 @@ function Composer({
   }
 
   const slim = made && !release;
+  const narrow = viewport > 0 && viewport < NARROW;
+  const side: CardPane = slim ? "preview" : pane === "preview" && !present ? "note" : pane;
+  const review = card.stage === "making" && Boolean(handedName || viewer === "editor") && screen === "review";
+  const noteHidden = narrow && side !== "note";
+  const previewHidden = narrow && side !== "preview";
+  const filesHidden = narrow && (review || side !== "files");
+  const shelfAway = !narrow && (slim || fade);
   const shelfWidth = slim || fade ? 0 : SHELF;
   const hang = shelfWidth > 0 && shelfOpen ? SHELF_ROOM : 0;
   const previewOpen = slim || release || revealed ? PREVIEW_WANT : 0;
@@ -4956,7 +5021,7 @@ function Composer({
   const noteWidth = slim ? 0 : laid.note;
   const cardWidth = slim ? previewOpen : laid.card;
   const left = slim ? placeCard(viewport, cardWidth) : laid.left;
-  const ease = glideOn.current && !reduce ? STAGE_GLIDE : "none";
+  const ease = glideOn.current && !reduce && !narrow ? STAGE_GLIDE : "none";
   const glide = ease === "none" ? "none" : `width ${ease}`;
   const curve = "cubic-bezier(0.22, 1, 0.36, 1)";
   const cover = ease === "none" ? "none" : `width 520ms ${curve} 200ms`;
@@ -4983,11 +5048,11 @@ function Composer({
   if (!portalOn) return null;
   return createPortal(
     <div
-      className="fixed inset-0 z-[60] flex items-center bg-black/50 p-4"
+      className={`fixed inset-0 z-[60] flex items-center bg-black/50 ${narrow ? "" : "p-4"}`}
       style={{
         justifyContent: "flex-start",
-        paddingLeft: left,
-        paddingRight: MARGIN,
+        paddingLeft: narrow ? NARROW_MARGIN : left,
+        paddingRight: narrow ? NARROW_MARGIN : MARGIN,
         transition: ease === "none" ? "none" : `padding-left ${ease}`,
       }}
       role="dialog"
@@ -4996,8 +5061,10 @@ function Composer({
     >
       <form
         aria-label={`Card ${card.title}`}
-        className="relative flex h-[calc(100vh-6rem)] shrink-0 items-stretch overflow-visible [filter:drop-shadow(0_24px_48px_rgba(0,0,0,0.28))]"
-        style={{ width: cardWidth, transition: glide }}
+        className={`relative flex shrink-0 items-stretch overflow-visible [filter:drop-shadow(0_24px_48px_rgba(0,0,0,0.28))] ${
+          narrow ? "h-[calc(100dvh-1rem)] flex-col" : "h-[calc(100vh-6rem)]"
+        }`}
+        style={{ width: narrow ? viewport - NARROW_MARGIN * 2 : cardWidth, transition: glide }}
         onMouseDown={(event) => event.stopPropagation()}
         onSubmit={(event) => {
           event.preventDefault();
@@ -5005,6 +5072,41 @@ function Composer({
         }}
         {...(viewer === "editor" ? {} : dropProps)}
       >
+        {narrow ? (
+          <div className="flex items-center gap-1 rounded-t-xl border-b border-border bg-card px-2 py-2">
+            {slim || review ? null : (
+              <div className="flex gap-1" role="group" aria-label="Show">
+                {(
+                  [
+                    { id: "note", label: release ? "Plan" : "Note" },
+                    ...(present ? [{ id: "preview", label: "Preview" }] : []),
+                    { id: "files", label: "Files" },
+                  ] as { id: CardPane; label: string }[]
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={side === item.id}
+                    onClick={() => setPane(item.id)}
+                    className={`h-9 rounded-md px-3 text-sm ${
+                      side === item.id ? "bg-primary text-primary-foreground" : "text-muted-foreground"
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={onClose}
+              className="ml-auto inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
         {viewer !== "editor" && (card.stage === "ready" || card.stage === "posted") ? (
           <RoundSummary
             token={token}
@@ -5029,20 +5131,20 @@ function Composer({
         ) : null}
         <>
         <div
-          className="relative z-0 h-full shrink-0"
-          style={{ width: slim || fade ? 0 : SHELF, transition: cover }}
-          aria-hidden={slim || fade ? true : undefined}
+          className={`relative z-0 ${narrow ? "min-h-0 flex-1" : "h-full shrink-0"} ${filesHidden ? "hidden" : ""}`}
+          style={narrow ? undefined : { width: shelfAway ? 0 : SHELF, transition: cover }}
+          aria-hidden={shelfAway ? true : undefined}
           ref={(node) => {
-            if (node) node.inert = slim || fade;
+            if (node) node.inert = shelfAway;
           }}
         >
           <div
-            className="absolute inset-y-0 right-0 overflow-hidden rounded-l-xl bg-card"
+            className={`absolute inset-y-0 right-0 overflow-hidden bg-card ${narrow ? "left-0 rounded-b-xl" : "rounded-l-xl"}`}
             style={{
-              opacity: slim || fade ? 0 : 1,
-              transform: slim || fade ? `translateX(${SHELF}px)` : undefined,
+              opacity: shelfAway ? 0 : 1,
+              transform: shelfAway ? `translateX(${SHELF}px)` : undefined,
               transition: shelfMotion,
-              pointerEvents: slim || fade ? "none" : undefined,
+              pointerEvents: shelfAway ? "none" : undefined,
             }}
           >
             {viewer === "editor" && !canCut ? (
@@ -5052,6 +5154,7 @@ function Composer({
             ) : null}
             <ScrapShelf
               folded={fade}
+              full={narrow}
               locked={viewer === "editor"}
               onExpanded={setShelfOpen}
               items={viewer === "editor" && !canCut ? [] : files}
@@ -5069,10 +5172,12 @@ function Composer({
           </div>
         </div>
         <div
-          className={`relative z-10 flex h-full min-w-0 flex-1 overflow-hidden bg-card rounded-r-xl ${fade ? "rounded-l-xl" : ""} ${over ? "ring-2 ring-primary" : ""}`}
+          className={`relative z-10 flex min-w-0 flex-1 overflow-hidden bg-card ${
+            narrow ? "min-h-0 rounded-b-xl" : `h-full rounded-r-xl ${fade ? "rounded-l-xl" : ""}`
+          } ${narrow && !filesHidden ? "hidden" : ""} ${over ? "ring-2 ring-primary" : ""}`}
           style={{ transition: ease === "none" ? "none" : `border-radius 520ms ${curve} 200ms` }}
         >
-          {card.stage === "making" && (handedName || viewer === "editor") && screen === "review" ? (
+          {review ? (
             <SocialCardReview
               token={token}
               viewer={viewer}
@@ -5103,15 +5208,22 @@ function Composer({
           ) : (
           <>
           <div
-            className="flex h-full shrink-0 flex-col overflow-hidden"
-            style={{ width: noteWidth, transition: cover }}
+            className={`flex h-full shrink-0 flex-col overflow-hidden ${noteHidden ? "hidden" : ""}`}
+            style={{ width: narrow ? "100%" : noteWidth, transition: cover }}
             aria-hidden={slim ? true : undefined}
             ref={(node) => {
               if (node) node.inert = slim;
             }}
           >
-            <div className="flex items-center gap-2 px-5 py-3">
-              <StageTrack columns={columns} currentId={currentColumnId} onPick={pickColumn} />
+            <div className={`flex items-center gap-2 py-3 ${narrow ? "flex-wrap px-3" : "px-5"}`}>
+              {narrow ? (
+                <div className="flex w-full min-w-0">
+                  {/* It measures itself when it mounts, so it waits until it can be seen. */}
+                  {noteHidden ? null : <StageTrack columns={columns} currentId={currentColumnId} onPick={pickColumn} />}
+                </div>
+              ) : (
+                <StageTrack columns={columns} currentId={currentColumnId} onPick={pickColumn} />
+              )}
               {card.stage === "making" && (handedName || viewer === "editor") ? (
                 <div className="ml-2 flex gap-1" role="group" aria-label="Card screen">
                   <button
@@ -5176,6 +5288,7 @@ function Composer({
                     {cutting ? "Uploading…" : "Next cut"}
                   </button>
                 ) : null}
+                {narrow ? null : (
                 <button
                   type="button"
                   aria-label="Close"
@@ -5184,6 +5297,7 @@ function Composer({
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
+                )}
               </div>
             </div>
             <div className="relative min-h-0 flex-1">
@@ -5408,16 +5522,18 @@ function Composer({
         <aside
           aria-label="Preview"
           aria-hidden={studio ? undefined : true}
-          className="h-full shrink-0 overflow-hidden"
-          style={{ width: previewOpen, transition: glide }}
+          className={`h-full shrink-0 overflow-hidden ${previewHidden ? "hidden" : ""}`}
+          style={{ width: narrow ? "100%" : previewOpen, transition: glide }}
           onDragOver={(event) => {
             if (Array.from(event.dataTransfer.types).includes(RESOURCE_DRAG)) event.preventDefault();
           }}
           onDrop={takeReference}
         >
           <div
-            className={`flex h-full flex-col bg-muted/20 ${slim ? "overflow-hidden rounded-xl border border-border bg-card" : "border-l border-border"}`}
-            style={{ width: PREVIEW_WANT }}
+            className={`flex h-full flex-col bg-muted/20 ${
+              slim ? "overflow-hidden rounded-xl border border-border bg-card" : narrow ? "" : "border-l border-border"
+            }`}
+            style={{ width: narrow ? "100%" : PREVIEW_WANT }}
           >
           {slim ? (
             <div className="px-3 pt-3">
@@ -5459,8 +5575,12 @@ function Composer({
             )}
           </div>
           )}
-          <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto px-3 py-3">
+          <div className={`flex min-h-0 flex-1 flex-col ${narrow ? "overflow-y-auto" : ""}`}>
+          <div
+            className={`flex min-w-0 flex-col gap-3 overflow-x-hidden px-3 py-3 ${
+              narrow ? "shrink-0" : "min-h-0 flex-1 overflow-y-auto"
+            }`}
+          >
             {uploading && !shown && !card.hasFile ? (
               <div
                 role="status"
@@ -5478,7 +5598,7 @@ function Composer({
             <div className="relative">
             <InstaPreview
               format={format}
-              words={words}
+              words={postedWords}
               preview={shown}
               video={shownVideo}
               hasFile={hasPictures}
@@ -5580,6 +5700,8 @@ function Composer({
                 onFlag={onFlag}
                 onByHand={onByHand}
                 pinMore
+                captionMax={captionLimit(words.caption ?? "", registrationLine)}
+                underCaption={registrationField}
                 editorLocks={
                   viewer === "editor"
                     ? { script: !canWrite, caption: !canSchedule, onBlur: onEditorWord }
@@ -5596,7 +5718,10 @@ function Composer({
               </div>
               ) : null}
               {release && !heldNote ? (
-                <CopyFields format={format} words={words} storyCount={format === "story" ? slides.length : 0} />
+                <div className="space-y-2">
+                  <CopyFields format={format} words={postedWords} storyCount={format === "story" ? slides.length : 0} />
+                  {registrationField}
+                </div>
               ) : null}
           </div>
           {card.stage === "making" ? (

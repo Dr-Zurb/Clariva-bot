@@ -16,6 +16,7 @@ import {
   deleteSocialCardHandler,
   duplicateSocialCardHandler,
   emptySocialBinHandler,
+  getRegistrationLineHandler,
   getSocialCardFileUrlHandler,
   getSocialCardFrameUrlHandler,
   getSocialCardScrapUrlHandler,
@@ -46,6 +47,7 @@ const router = Router();
 router.use(authenticateToken, requireSocialPlanToChange);
 
 router.get('/', listSocialCardsHandler);
+router.get('/registration-line', getRegistrationLineHandler);
 router.get('/bin', listBinnedSocialCardsHandler);
 router.delete('/bin', emptySocialBinHandler);
 router.delete('/bin/:id', purgeBinnedSocialCardHandler);

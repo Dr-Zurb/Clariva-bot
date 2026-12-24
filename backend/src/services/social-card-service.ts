@@ -159,6 +159,8 @@ export type SocialCardWords = {
   shareToStory?: boolean;
   /** Comments stay closed. Set after the photo is up. */
   commentsOff?: boolean;
+  /** The doctor took the registration line off this one post. */
+  noRegistrationLine?: boolean;
   music?: string;
   stickers?: string;
   productTag?: string;
@@ -395,6 +397,13 @@ function publicWords(words: SocialCardWords | null | undefined): SocialCardWords
   delete rest[FRAME_STORE];
   delete rest[FILE_ID];
   return rest as SocialCardWords;
+}
+
+/** A copy is a new post, so the registration line is back on. */
+function wordsForCopy(words: SocialCardWords | null | undefined): SocialCardWords {
+  const next = publicWords(words);
+  delete next.noRegistrationLine;
+  return next;
 }
 
 function withPictures(
@@ -1079,7 +1088,7 @@ export async function reuseSocialCard(
       stage: 'thoughts',
       format: current.format,
       topic: current.topic,
-      words: publicWords(current.words),
+      words: wordsForCopy(current.words),
       sourceUrl: current.source_url,
     },
     correlationId,
@@ -2436,7 +2445,7 @@ export async function duplicateSocialCard(
       stage,
       format: current.format,
       topic: current.topic,
-      words: publicWords(current.words),
+      words: wordsForCopy(current.words),
       sourceUrl: current.source_url,
     },
     correlationId,

@@ -709,6 +709,14 @@ Both go when the doctor's login is deleted. The versions in force are in `backen
 
 ---
 
+### `social_posting_plans` (migration 312)
+
+The plan a doctor makes for their Instagram page. One row per `doctor_id`: `topics` (one to three), `audience`, `language`, `posts_per_week` (1 to 7), `series`, `pace_since`, `created_at`, `updated_at`. `pace_since` moves only when `posts_per_week` changes, and the check-up judges the pace once it is four weeks old. The words are the doctor's own and are never logged. Nothing read from Instagram is stored here. The row goes when the doctor's login is deleted.
+
+**RLS:** on, with no policy. Only the server.
+
+---
+
 ### `support_requests`, `support_messages`, `support_bugs` (migration 309)
 
 Help: what a clinic sends to the Axolem team, the answers, and the bugs behind them.

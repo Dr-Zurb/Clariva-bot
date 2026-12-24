@@ -11,6 +11,7 @@ import {
   disconnectReasonCopy,
   type DisconnectReason,
 } from "@/lib/call/classify-disconnect";
+import { formatDoctorDisplayName } from "@/lib/auth/doctor-name";
 import { formatDate } from "@/lib/format-date";
 import RecordingPlaybackPlayer from "./RecordingPlaybackPlayer";
 import RecordingReplayPlayer from "./RecordingReplayPlayer";
@@ -232,7 +233,7 @@ export default function CallPostCallSummary({
     summary.counterparty.role === "doctor" ? "With" : "With";
   const counterpartyDisplay =
     summary.counterparty.role === "doctor"
-      ? `Dr. ${summary.counterparty.name.replace(/^Dr\.?\s*/i, "")}`
+      ? formatDoctorDisplayName(summary.counterparty.name)
       : summary.counterparty.name;
   // Caller is the OPPOSITE of the counterparty: counterparty=patient
   // means the caller is the doctor, and vice versa. The summary

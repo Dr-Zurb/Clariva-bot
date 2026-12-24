@@ -17,6 +17,7 @@ import {
   createSocialCard,
   prepareSocialCardFile,
   listSocialCards,
+  getRegistrationLine,
   getSocialAnalytics,
   getSocialCardScrapUrl,
   moveSocialCard,
@@ -57,6 +58,21 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+vi.mock("../social-check-up", async () => ({
+  ...(await vi.importActual<typeof import("../social-check-up")>("../social-check-up")),
+  getSocialCheckUp: vi.fn().mockResolvedValue({
+    instagram: "not_connected",
+    username: null,
+    postsRead: 0,
+    done: 0,
+    total: 0,
+    lines: [],
+    fixes: [],
+    checkedAt: null,
+  }),
+  getPostingPlan: vi.fn().mockResolvedValue(null),
+}));
+
 vi.mock("../social-cards", async () => {
   const actual = await vi.importActual<typeof import("../social-cards")>("../social-cards");
   return {
@@ -92,6 +108,7 @@ vi.mock("../social-cards", async () => {
   removeEditorCardChange: vi.fn(),
   sendSocialCardRound: vi.fn(),
   listSocialCardTimeline: vi.fn().mockResolvedValue([]),
+  getRegistrationLine: vi.fn().mockResolvedValue({ line: null, status: "not_verified" }),
   listEditorCardTimeline: vi.fn().mockResolvedValue([]),
   saveSocialCardFrameMarks: vi.fn(),
   watchSocialCardTurns: () => () => undefined,
@@ -1314,6 +1331,55 @@ describe("Social shell", () => {
     expect(within(place).getByRole("region", { name: "Copy into Instagram" })).toHaveTextContent("Clinic");
   });
 
+  it("ends a Ready caption with the registration line until it is taken off", async () => {
+    const line = "Dr Asha Verma, MBBS\nRegistered with Punjab Medical Council, Reg. No. 00000";
+    vi.mocked(getRegistrationLine).mockResolvedValueOnce({ line, status: "ready" });
+    const water = card({
+      id: "water",
+      title: "Water",
+      stage: "ready",
+      format: "post",
+      hasFile: true,
+      words: { caption: "Drink water" },
+    });
+    listMock.mockResolvedValue([water]);
+    updateMock.mockResolvedValue(water);
+
+    render(<SocialClient token="token" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Water" }));
+    const button = await screen.findByRole("button", { name: "Registration line" });
+    const copyList = screen.getByRole("region", { name: "Copy into Instagram" });
+    expect(copyList).toHaveTextContent("Drink water Dr Asha Verma, MBBS Registered with Punjab Medical Council, Reg. No. 00000");
+
+    // The finished caption shows the line, so the switch does not repeat it.
+    expect(screen.getByRole("group", { name: "Registration line" })).not.toHaveTextContent("Reg. No.");
+
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(updateMock).toHaveBeenCalledWith("token", "water", {
+        words: { caption: "Drink water", noRegistrationLine: true },
+      })
+    );
+    expect(copyList).not.toHaveTextContent("Reg. No.");
+    expect(button).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("puts the registration line back when taking it off is not saved", async () => {
+    vi.mocked(getRegistrationLine).mockResolvedValueOnce({ line: "Dr Asha Verma\nReg. No. 00000", status: "ready" });
+    listMock.mockResolvedValue([
+      card({ id: "water", title: "Water", stage: "ready", format: "post", hasFile: true, words: { caption: "Drink water" } }),
+    ]);
+    updateMock.mockRejectedValue(new Error("Could not save the card"));
+
+    render(<SocialClient token="token" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Water" }));
+    const button = await screen.findByRole("button", { name: "Registration line" });
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toHaveAttribute("aria-pressed", "false"));
+    await waitFor(() => expect(button).toHaveAttribute("aria-pressed", "true"));
+    expect(await screen.findByText("Could not save the card")).toBeInTheDocument();
+  });
+
   it("keeps a thought to a title", async () => {
     listMock.mockResolvedValue([card({ id: "1", title: "Fees", stage: "thoughts" })]);
 
@@ -1400,7 +1466,7 @@ describe("Social shell", () => {
   });
 
   it("saves a start-making time on Chosen and shows it on the week", async () => {
-    const when = "2026-11-12T03:30:00.000Z";
+    const when = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
     listMock.mockResolvedValue([card({ id: "1", title: "Fees", stage: "chosen" })]);
     updateMock.mockImplementation(async (_token, _id, patch) =>
       card({ id: "1", title: "Fees", stage: "chosen", makeAt: patch.makeAt ?? null })
@@ -1430,6 +1496,35 @@ describe("Social shell", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Schedule" }));
     fireEvent.click(await screen.findByRole("button", { name: "List" }));
     expect(await screen.findByRole("button", { name: /Start making/ })).toHaveTextContent("Fees");
+  });
+
+  it("shows one part of a card at a time on a phone", async () => {
+    const wide = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 375 });
+    try {
+      listMock.mockResolvedValue([card({ id: "1", title: "Fees", stage: "making", format: "post" })]);
+      render(<SocialClient token="token" />);
+      fireEvent.click(await screen.findByRole("button", { name: "Fees" }));
+
+      const views = await screen.findByRole("group", { name: "Show" });
+      const preview = screen.getByRole("complementary", { name: "Preview" });
+      const files = screen.getByRole("complementary", { name: "Resources", hidden: true }).parentElement?.parentElement;
+      expect(within(views).getByRole("button", { name: "Preview" })).toHaveAttribute("aria-pressed", "true");
+      expect(preview).not.toHaveClass("hidden");
+      expect(files).toHaveClass("hidden");
+
+      fireEvent.click(within(views).getByRole("button", { name: "Files" }));
+      expect(files).not.toHaveClass("hidden");
+      expect(preview.parentElement).toHaveClass("hidden");
+
+      fireEvent.click(within(views).getByRole("button", { name: "Note" }));
+      expect(preview).toHaveClass("hidden");
+      expect(screen.getByRole("navigation", { name: "Column" })).toBeInTheDocument();
+      expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(1);
+      expect(screen.getByRole("form", { name: "Card Fees" })).toHaveStyle({ width: "359px" });
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: wide });
+    }
   });
 
   it("shortlists a thought and does not post", async () => {
@@ -2407,7 +2502,8 @@ describe("Social shell", () => {
 
     const titles = await screen.findAllByRole("heading", { level: 3 });
     expect(titles.map((heading) => heading.textContent)).toEqual(["Newer post", "Older reel"]);
-    const firstDay = screen.getAllByRole("heading", { level: 2 })[0]?.closest("section");
+    const posts = within(screen.getByRole("region", { name: "Posts" }));
+    const firstDay = posts.getAllByRole("heading", { level: 2 })[0]?.closest("section");
     expect(firstDay).toHaveTextContent("Newer post");
     expect(firstDay).not.toHaveTextContent("Older reel");
     expect(screen.getByText("What a first visit costs")).toBeInTheDocument();

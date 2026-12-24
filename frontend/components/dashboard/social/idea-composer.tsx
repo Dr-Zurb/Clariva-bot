@@ -3792,6 +3792,7 @@ export function ScrapShelf({
   onRemoveLink,
   folded = false,
   locked = false,
+  full = false,
   onExpanded,
 }: {
   items: readonly ShelfFile[];
@@ -3810,12 +3811,14 @@ export function ScrapShelf({
   folded?: boolean;
   /** Hide add and remove. The files stay. */
   locked?: boolean;
+  /** Fill the space it is given and stay open. Used on a phone. */
+  full?: boolean;
   onExpanded?: (expanded: boolean) => void;
 }): JSX.Element {
   const [group, setGroup] = useState<ResourceGroup>("all");
   const [open, setOpen] = useState(() => items.length > 0 || links.length > 0);
   const known = useRef<Set<string> | null>(null);
-  const expanded = open && !folded;
+  const expanded = full || (open && !folded);
   const reportExpanded = useRef(onExpanded);
   reportExpanded.current = onExpanded;
   useEffect(() => {
@@ -3840,7 +3843,7 @@ export function ScrapShelf({
       {...(locked ? {} : dropProps)}
       className={`flex h-full shrink-0 flex-col overflow-hidden border-r transition-[width,background-color,box-shadow] ease-[cubic-bezier(0.22,1,0.36,1)] ${
         dropping ? "bg-card ring-2 ring-inset ring-primary" : "border-border bg-card"
-      } ${expanded ? "w-64 duration-500" : folded ? "w-16 duration-200" : "w-16 duration-500"}`}
+      } ${full ? "w-full" : expanded ? "w-64 duration-500" : folded ? "w-16 duration-200" : "w-16 duration-500"}`}
     >
       {expanded ? (
         <div className="border-b border-border px-3 pb-3 pt-3">
@@ -3945,6 +3948,7 @@ export function ScrapShelf({
           ) : null}
         </div>
       </div>
+      {full ? null : (
       <button
         type="button"
         aria-expanded={expanded}
@@ -3954,6 +3958,7 @@ export function ScrapShelf({
       >
         {expanded ? <ChevronRight className="h-4 w-4" aria-hidden="true" /> : <ChevronLeft className="h-4 w-4" aria-hidden="true" />}
       </button>
+      )}
     </aside>
   );
 }

@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { logger } from '../config/logger';
 import { asyncHandler } from '../utils/async-handler';
 import { successResponse } from '../utils/response';
+import { getRegistrationLine } from '../services/social-registration-line-service';
 import { UnauthorizedError } from '../utils/errors';
 import {
   addSocialCardFrame,
@@ -75,6 +76,7 @@ const wordsSchema = z
     shareToFeed: z.boolean().optional(),
     shareToStory: z.boolean().optional(),
     commentsOff: z.boolean().optional(),
+    noRegistrationLine: z.boolean().optional(),
     music: z.string().trim().min(1).max(200).optional(),
     stickers: z.string().trim().min(1).max(200).optional(),
     productTag: z.string().trim().min(1).max(200).optional(),
@@ -433,6 +435,13 @@ export const listSocialCardsHandler = asyncHandler(async (req: Request, res: Res
       req
     )
   );
+});
+
+/** The line the doctor's posts end with. It is the doctor's own record. */
+export const getRegistrationLineHandler = asyncHandler(async (req: Request, res: Response) => {
+  const doctorId = getUserId(req);
+  const registration = await getRegistrationLine(doctorId, req.correlationId || 'unknown');
+  res.status(200).json(successResponse(registration, req));
 });
 
 export const createSocialCardHandler = asyncHandler(async (req: Request, res: Response) => {

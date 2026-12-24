@@ -7,7 +7,7 @@
  * then asked to agree again (`docs/Legal/README.md`).
  */
 export const TERMS_VERSION = "2026-12-23";
-export const PRIVACY_VERSION = "2026-12-23";
+export const PRIVACY_VERSION = "2026-12-24";
 
 /** "2026-12-23" as "23 December 2026". */
 export function legalDate(version: string): string {

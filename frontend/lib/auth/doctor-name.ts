@@ -5,11 +5,12 @@
 
 /**
  * Strip a leading Dr / Dr. (case-insensitive) for the editable input.
+ * A dot or a space must follow, so Drishti and Drona stay whole.
  * Trailing spaces stay so a first and last name can be typed.
  * Callers that persist the name trim via `formatDoctorDisplayName`.
  */
 export function stripDoctorPrefix(raw: string): string {
-  return raw.replace(/^\s*dr\.?\s*/i, "").replace(/^\s+/, "");
+  return raw.replace(/^\s*dr(?:\.\s*|\s+)/i, "").replace(/^\s+/, "");
 }
 
 /**
@@ -18,6 +19,6 @@ export function stripDoctorPrefix(raw: string): string {
  */
 export function formatDoctorDisplayName(raw: string): string {
   const bare = stripDoctorPrefix(raw).trim();
-  if (!bare) return "";
+  if (!bare || /^dr$/i.test(bare)) return "";
   return `Dr. ${bare}`;
 }

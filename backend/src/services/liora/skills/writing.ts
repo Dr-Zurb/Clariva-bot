@@ -6,7 +6,7 @@
 
 import { withOfferedNote, type LioraReply, type LioraSkill, type LioraTurnInput } from '../rules';
 import { CLINICAL_LINE } from './app-help';
-import { neverClaim } from './never';
+import { NEVER_WRITE, neverClaim } from './never';
 
 export const MAKING_PAGE_KEY = '/dashboard/social/making';
 export const CAPTION_LIMIT = 2200;
@@ -116,7 +116,7 @@ export const writingSkill: LioraSkill = {
     'A Reel needs a hook and a caption. A Post needs a caption and no hook. A Story is not ready: reply with text "Not yet."',
     'The hook is one short line. The caption may use line breaks and stays within 2200 characters.',
     'Write in the languages listed in the profile, and match the doctor\'s wording in the note.',
-    'Never write a cure, a guarantee, 100 percent, best or number one, a before-and-after promise, a patient testimonial, a fear tactic, or a price.',
+    NEVER_WRITE,
     'Also leave out every line under Will not claim in the profile.',
     'No patient story, case, or testimonial. If asked, write a general version and say why in text.',
     'No dose, no drug name for a patient, and no diagnosis aimed at the reader.',
