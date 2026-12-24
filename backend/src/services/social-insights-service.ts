@@ -13,6 +13,8 @@ import { getDoctorTimezone } from './doctor-settings-service';
 const GRAPH = 'https://graph.instagram.com/v21.0';
 const HOUR_MS = 60 * 60 * 1000;
 const MEDIA_CAP = 15;
+/** Their own allowance, so cards that cannot be read never use it up. */
+const DIRECT_CAP = 10;
 /** As many posts as the check-up reads, so each one shown there can have its numbers. */
 const DIRECT_POSTS_READ = 50;
 const DIRECT_LOOK_BACK_MS = 180 * 24 * HOUR_MS;
@@ -396,6 +398,21 @@ async function readMedia(
   return { numbers, denied: false, answered: true, failure: {} };
 }
 
+/**
+ * Cards whose post Instagram would not measure, and when we asked. It was
+ * removed, or another page is connected now. Asking every hour would keep the
+ * other cards waiting, so each one waits a day. Lost on a restart, which is fine.
+ */
+const unreadable = new Map<string, number>();
+
+function waitsAfterRefusal(key: string): boolean {
+  const askedAt = unreadable.get(key);
+  if (askedAt === undefined) return false;
+  if (Date.now() - askedAt < 24 * HOUR_MS) return true;
+  unreadable.delete(key);
+  return false;
+}
+
 /** A post from before the account was professional, or one too few people saw. */
 function cannotBeMeasured(failure: GraphFailure): boolean {
   return failure.code === 100 || failure.code === 10;
@@ -424,14 +441,13 @@ async function refreshDirectPosts(input: {
   igUserId: string;
   token: string;
   onBoard: ReadonlySet<string>;
-  room: number;
   now: string;
   correlationId: string;
 }): Promise<{ denied: boolean; wrote: boolean }> {
   const { doctorId, token, now, correlationId } = input;
   const nothing = { denied: false, wrote: false };
   const admin = getSupabaseAdminClient();
-  if (!admin || input.room <= 0 || !(await isSocialOpen(doctorId, correlationId))) return nothing;
+  if (!admin || !(await isSocialOpen(doctorId, correlationId))) return nothing;
 
   const list = (fields: string): ReturnType<typeof graphGet> =>
     graphGet(`${input.igUserId}/media`, token, { fields, limit: DIRECT_POSTS_READ });
@@ -459,7 +475,7 @@ async function refreshDirectPosts(input: {
       return [{ id: row.id, format, postedAt }];
     })
     .filter((post) => directPostDue({ ...post, measuredAt: measured.get(post.id), now }))
-    .slice(0, input.room);
+    .slice(0, DIRECT_CAP);
 
   const rows: Record<string, unknown>[] = [];
   const asked: string[] = [];
@@ -690,7 +706,7 @@ async function refreshDoctor(
   }
   const now = new Date().toISOString();
   const due = cards
-    .filter((card) => card.instagram_media_id)
+    .filter((card) => card.instagram_media_id && !waitsAfterRefusal(`${igUserId}:${card.id}`))
     .filter((card) =>
       dueForRefresh({
         format: card.format,
@@ -711,6 +727,7 @@ async function refreshDoctor(
       return 'missing';
     }
     if (read.failure.code) {
+      if (cannotBeMeasured(read.failure)) unreadable.set(`${igUserId}:${card.id}`, Date.now());
       logger.warn({ correlationId, status: read.failure.status, graphCode: read.failure.code }, 'social insights: post skipped');
       continue;
     }
@@ -741,7 +758,6 @@ async function refreshDoctor(
     igUserId,
     token,
     onBoard: new Set(cards.flatMap((card) => card.instagram_media_id ?? [])),
-    room: MEDIA_CAP - due.length,
     now,
     correlationId,
   });

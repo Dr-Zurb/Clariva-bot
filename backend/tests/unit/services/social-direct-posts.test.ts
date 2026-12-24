@@ -96,10 +96,29 @@ describe('posts put up straight from Instagram', () => {
     expect(saved).toEqual([]);
   });
 
-  it('reads at most 15 posts in one run', async () => {
+  it('reads at most 10 posts in one run', async () => {
     media = Array.from({ length: 40 }, (_, at) => ({ id: `r${at}`, timestamp: ago(at + 1), media_type: 'IMAGE' }));
     await runSocialInsightsJob('c');
-    expect(saved).toHaveLength(15);
+    expect(saved).toHaveLength(10);
+  });
+
+  it('still reads them when no card can be read, and asks for those cards once a day', async () => {
+    db.social_cards = Array.from({ length: 20 }, (_, at) => ({
+      id: `old${at}`,
+      format: 'post',
+      instagram_media_id: `gone${at}`,
+      scheduled_at: ago(30),
+    }));
+    const numbers = insights('r1');
+    insights = (id) => (id.startsWith('gone') ? graphError(100) : numbers);
+    const cardsAsked = (): number => asked.filter((call) => call.path.startsWith('gone')).length;
+    await runSocialInsightsJob('c');
+    expect(saved.map((row) => row.media_id)).toEqual(['r1']);
+    expect(cardsAsked()).toBe(15);
+    await runSocialInsightsJob('c');
+    expect(cardsAsked()).toBe(20);
+    await runSocialInsightsJob('c');
+    expect(cardsAsked()).toBe(20);
   });
 
   it('asks nothing when Social is locked', async () => {
