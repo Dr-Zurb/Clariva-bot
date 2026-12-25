@@ -9,6 +9,7 @@ import { randomUUID } from 'crypto';
 import { getSupabaseAdminClient } from '../config/database';
 import { logger } from '../config/logger';
 import { loadDoctorPlans } from './billing/plan-service';
+import { isOwnerAccount } from './owner-account-service';
 import { feedRatio, stillToReel, toInstagramJpeg } from './instagram-media';
 import { rememberSentPost, updateSocialCard } from './social-card-service';
 import { CAPTION_MAX, getRegistrationLine, withRegistrationLine } from './social-registration-line-service';
@@ -720,7 +721,11 @@ async function sendCard(due: DueCard, correlationId: string): Promise<'posted' |
 async function holdLockedCards(due: DueCard[], correlationId: string): Promise<DueCard[]> {
   if (due.length === 0) return due;
   const plans = await loadDoctorPlans([...new Set(due.map((card) => card.doctor_id))], correlationId);
-  const locked = due.filter((card) => plans.get(card.doctor_id)?.socialOpen === false);
+  const lockedDoctors = new Set<string>();
+  for (const [doctorId, plan] of plans) {
+    if (!plan.socialOpen && !(await isOwnerAccount(doctorId, correlationId))) lockedDoctors.add(doctorId);
+  }
+  const locked = due.filter((card) => lockedDoctors.has(card.doctor_id));
   if (locked.length === 0) return due;
   const admin = getSupabaseAdminClient();
   const { error } = await admin!

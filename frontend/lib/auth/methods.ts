@@ -19,8 +19,8 @@ export type AuthResult =
   | {
       ok: false;
       message: string;
-      /** Set when the bot check failed, not the email or password. */
-      reason?: "bot_check";
+      /** What was refused, when a form has to tell the two apart. */
+      reason?: "bot_check" | "wrong_password";
     };
 
 /** Matches OQ-1 draft + Supabase min-length config (ap-04a). */
@@ -30,6 +30,16 @@ function isBotCheckError(error: { message?: string; code?: string }): boolean {
   return (
     error?.code === "captcha_failed" ||
     (error?.message ?? "").toLowerCase().includes("captcha")
+  );
+}
+
+function isWrongPasswordError(error: {
+  message?: string;
+  code?: string;
+}): boolean {
+  return (
+    error?.code === "invalid_credentials" ||
+    (error?.message ?? "").toLowerCase().includes("invalid login credentials")
   );
 }
 
@@ -44,10 +54,7 @@ export function authErrorMessage(error: {
   if (isBotCheckError(error)) {
     return "The security check didn't go through. Turn off any ad blocker for this page, reload it and try again.";
   }
-  if (
-    msg.includes("invalid login credentials") ||
-    code === "invalid_credentials"
-  ) {
+  if (isWrongPasswordError(error)) {
     // Known email already confirmed via AP-D18 preflight on password sign-in;
     // generic "email or password" would be security theater + confusing UX.
     return "Incorrect password — or use a code instead.";
@@ -128,9 +135,11 @@ export function authErrorMessage(error: {
 
 function authFailure(error: { message?: string; code?: string }): AuthResult {
   const message = authErrorMessage(error);
-  return isBotCheckError(error)
-    ? { ok: false, message, reason: "bot_check" }
-    : { ok: false, message };
+  if (isBotCheckError(error)) return { ok: false, message, reason: "bot_check" };
+  if (isWrongPasswordError(error)) {
+    return { ok: false, message, reason: "wrong_password" };
+  }
+  return { ok: false, message };
 }
 
 export type BotCheckedOptions = {
@@ -149,9 +158,22 @@ function configCatchMessage(err: unknown): string {
     : "Something went wrong. Please try again.";
 }
 
+/**
+ * The client, once it has finished with any sign-in already in the browser.
+ *
+ * An old sign-in the server has ended is cleared as the client starts. Clearing
+ * it deletes whatever a new sign-in has saved by then: Google's one-time key
+ * (the return then fails with `/login?error=oauth`), or the new session itself.
+ */
+async function clientForNewSignIn() {
+  const supabase = createClient();
+  await supabase.auth.initialize();
+  return supabase;
+}
+
 export async function signInWithGoogle(): Promise<AuthResult> {
   try {
-    const supabase = createClient();
+    const supabase = await clientForNewSignIn();
     const origin =
       typeof window !== "undefined" ? window.location.origin : "";
     const { error } = await supabase.auth.signInWithOAuth({
@@ -238,7 +260,11 @@ export async function verifyOtpThenSetPassword(
   try {
     const supabase = createClient();
     const { data, error } = await supabase.auth.updateUser({ password });
-    if (error) return { ok: false, message: authErrorMessage(error) };
+    // A doctor who left at the profile page and came back may type the same
+    // password again. It is already the one on the account.
+    if (error && error.code !== "same_password") {
+      return { ok: false, message: authErrorMessage(error) };
+    }
     return { ok: true, user: data.user ?? verified.user };
   } catch (err) {
     return { ok: false, message: configCatchMessage(err) };
@@ -258,7 +284,7 @@ export async function signInWithPassword(
     return { ok: false, message: "Please enter your password." };
   }
   try {
-    const supabase = createClient();
+    const supabase = await clientForNewSignIn();
     const { data, error } = await supabase.auth.signInWithPassword({
       email: trimmed,
       password,

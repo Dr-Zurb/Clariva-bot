@@ -15,13 +15,13 @@ describe("checkEmailStatus", () => {
         status: 200,
         json: async () => ({
           success: true,
-          data: { exists: true, confirmed: true },
+          data: { exists: true, confirmed: true, finished: true },
         }),
       })
     );
   });
 
-  it("posts email and returns exists + confirmed", async () => {
+  it("posts email and returns what the backend knows", async () => {
     const result = await checkEmailStatus("Doc@Example.com");
     expect(fetch).toHaveBeenCalledWith(
       "http://api.test/api/v1/auth/email-status",
@@ -30,7 +30,12 @@ describe("checkEmailStatus", () => {
         body: JSON.stringify({ email: "doc@example.com" }),
       })
     );
-    expect(result).toEqual({ ok: true, exists: true, confirmed: true });
+    expect(result).toEqual({
+      ok: true,
+      exists: true,
+      confirmed: true,
+      finished: true,
+    });
   });
 
   it("maps unconfirmed stub from backend", async () => {
@@ -41,7 +46,7 @@ describe("checkEmailStatus", () => {
         status: 200,
         json: async () => ({
           success: true,
-          data: { exists: true, confirmed: false },
+          data: { exists: true, confirmed: false, finished: false },
         }),
       })
     );
@@ -49,7 +54,25 @@ describe("checkEmailStatus", () => {
       ok: true,
       exists: true,
       confirmed: false,
+      finished: false,
     });
+  });
+
+  it("older backend without finished: goes by confirmed, as before", async () => {
+    for (const confirmed of [true, false]) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => ({ success: true, data: { exists: true, confirmed } }),
+        })
+      );
+      await expect(checkEmailStatus("doc@example.com")).resolves.toMatchObject({
+        confirmed,
+        finished: confirmed,
+      });
+    }
   });
 
   it("fail-closed: missing confirmed on an existing row → confirmed true", async () => {
@@ -65,6 +88,7 @@ describe("checkEmailStatus", () => {
       ok: true,
       exists: true,
       confirmed: true,
+      finished: true,
     });
   });
 

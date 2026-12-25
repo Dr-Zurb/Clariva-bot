@@ -12,6 +12,7 @@
 
 import { Request, Response } from 'express';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+import { isOwnerRequest } from '../services/owner-account-service';
 import { TooManyRequestsError } from '../utils/errors';
 import { errorResponse } from '../utils/response';
 import { logSecurityEvent } from '../utils/audit-logger';
@@ -252,6 +253,7 @@ export const publicAuthEmailStatusLimiter = rateLimit({
 export const clinicStaffProvisionLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 5,
+  skip: isOwnerRequest,
   keyGenerator: (req: Request) => {
     const userId = req.user?.id?.trim();
     if (userId) {
@@ -294,6 +296,7 @@ export const clinicStaffProvisionLimiter = rateLimit({
 export const visitNarrativeExtractLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 8,
+  skip: isOwnerRequest,
   keyGenerator: (req: Request) => {
     const userId = req.user?.id?.trim();
     const sessionId =
@@ -346,6 +349,7 @@ export const visitNarrativeExtractLimiter = rateLimit({
 export const labExtractLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 60,
+  skip: isOwnerRequest,
   keyGenerator: (req: Request) => {
     const userId = req.user?.id?.trim();
     const prescriptionId =
@@ -390,6 +394,7 @@ export const labExtractLimiter = rateLimit({
 export const lioraAskLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 10,
+  skip: isOwnerRequest,
   keyGenerator: (req: Request) => {
     const userId = req.user?.id?.trim();
     if (userId) return `liora:${userId}`;

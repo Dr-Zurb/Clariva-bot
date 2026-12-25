@@ -21,6 +21,9 @@ import { useEffect, useRef, useState } from "react";
 
 const RESEND_COOLDOWN_SEC = 30;
 
+const FINISH_CREATING =
+  "Finish creating your account — use Create account to get a new code.";
+
 type Step = "methods" | "otp";
 
 export type AuthMethodPickerProps = {
@@ -185,15 +188,15 @@ export function AuthMethodPicker({ mode }: AuthMethodPickerProps) {
     setLoading(true);
     try {
       if (mode === "signup") {
-        // AP-D17: refuse confirmed accounts only. Unconfirmed stubs (OTP email
-        // failed after Supabase created the row) may re-request a code.
+        // AP-D17: refuse finished accounts only. A doctor who left halfway
+        // gets a new code, which proves the email is theirs.
         const status = await checkEmailStatus(trimmed);
         if (!status.ok) {
           if (!status.unavailable) {
             setError(status.message);
             return;
           }
-        } else if (status.exists && status.confirmed) {
+        } else if (status.exists && status.finished) {
           setError("An account already exists — sign in instead.");
           return;
         }
@@ -225,9 +228,7 @@ export function AuthMethodPicker({ mode }: AuthMethodPickerProps) {
         setError("No account found — create one.");
         return;
       } else if (!status.confirmed) {
-        setError(
-          "Finish creating your account — use Create account to get a new code."
-        );
+        setError(FINISH_CREATING);
         return;
       }
 
@@ -236,7 +237,13 @@ export function AuthMethodPicker({ mode }: AuthMethodPickerProps) {
         captchaToken,
       });
       if (!result.ok) {
-        setError(result.message);
+        // Left before the code step, so no password was ever saved.
+        const leftHalfway = status.ok && !status.finished;
+        setError(
+          leftHalfway && result.reason === "wrong_password"
+            ? FINISH_CREATING
+            : result.message
+        );
         return;
       }
       routeAfterAuth(router, result.user ?? { user_metadata: {} }, nextPath);

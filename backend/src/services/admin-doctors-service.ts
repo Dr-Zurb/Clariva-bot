@@ -22,7 +22,8 @@ import type {
 } from '../types/admin-doctor';
 import type { VerificationStatus } from '../types/doctor-verification';
 import { InternalError } from '../utils/errors';
-import { loadDoctorPlans } from './billing/plan-service';
+import { loadDoctorPlans, withEverythingOpen } from './billing/plan-service';
+import { isOwnerRole } from './owner-account-service';
 
 type AuthUserRow = {
   id: string;
@@ -148,6 +149,7 @@ export async function listAdminDoctors(
         ? u.user_metadata.full_name
         : null;
     const verificationStatus = verification?.status ?? null;
+    const plan = plans.get(u.id) ?? null;
     const funnelStatus = deriveFunnelStatus({ verificationStatus });
 
     return {
@@ -161,7 +163,7 @@ export async function listAdminDoctors(
       lastSignInAt: u.last_sign_in_at ?? null,
       createdAt: u.created_at ?? null,
       isStaff: u.app_metadata?.role === 'receptionist' || u.app_metadata?.role === 'editor',
-      plan: plans.get(u.id) ?? null,
+      plan: plan && isOwnerRole(u.app_metadata?.role) ? withEverythingOpen(plan) : plan,
     };
   });
 

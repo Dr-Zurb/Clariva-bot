@@ -309,8 +309,9 @@ export const createAppointment = asyncHandler(async (req, res) => {
 **Patterns:**
 - Supabase enforces it (its CAPTCHA switch, with the secret key). `frontend/lib/auth/bot-check.ts` only fetches a token and `components/auth/BotCheck.tsx` shows the box when Cloudflare wants one ticked.
 - Every form that calls `sendEmailOtp`, `sendPasswordResetOtp`, `signInWithPassword` or `signUpWithPassword` must mount `BotCheck` and pass a token. Each token works once. Entering a code and Google sign-in need none.
-- No token (script blocked, wrong setup): the call goes out without one and Supabase decides. `AuthResult.reason` is `bot_check` when Supabase refuses, so a form never blames the password for it.
+- No token (script blocked, wrong setup): the call goes out without one and Supabase decides. `AuthResult.reason` is `bot_check` when Supabase refuses, so a form never blames the password for it (`wrong_password` is the other one).
 - Cloudflare's script loads only on the sign-in and sign-up pages, and in Settings when a password is being changed. Cloudflare sees the visitor's IP address and browser details, never what is typed. Do not add it to pages with patient data.
+- Supabase's "Confirm email" is off, so a user row exists, is marked confirmed and has a sign-in time as soon as a sign-up code is asked for. Never read those as a real account. `POST /api/v1/auth/email-status` answers `finished` for that (profile done, or a staff or admin role); sign-up is refused only when it is true, so a doctor who left halfway gets a new code.
 
 **Config:** NEXT_PUBLIC_TURNSTILE_SITE_KEY (frontend; unset = off). Switching it on: [deployment-runbook.md](./setup/deployment-runbook.md) §4, in that order.
 

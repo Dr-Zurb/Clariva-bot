@@ -64,6 +64,14 @@ export function DoctorPlanCell({
   const { plan, isStaff } = doctor;
   const [open, setOpen] = useState(false);
   if (isStaff) return <span className="text-xs text-muted-foreground">Staff login</span>;
+  if (plan?.owner) {
+    return (
+      <div className="w-44">
+        <p className="font-medium">Owner</p>
+        <p className="text-xs text-muted-foreground">Everything is open</p>
+      </div>
+    );
+  }
   return (
     <div className="flex items-start gap-3">
       <div className="w-44">

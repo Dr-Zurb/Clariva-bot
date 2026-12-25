@@ -52,7 +52,7 @@ describe('emailStatusHandler', () => {
   });
 
   it('returns exists + confirmed from service', async () => {
-    mockedGetEmailStatus.mockResolvedValue({ exists: true, confirmed: true });
+    mockedGetEmailStatus.mockResolvedValue({ exists: true, confirmed: true, finished: true });
     const req = {
       body: { email: 'doc@example.com' },
       correlationId: 'c1',
@@ -66,7 +66,7 @@ describe('emailStatusHandler', () => {
     expect(res.json).toHaveBeenCalledWith(
       expect.objectContaining({
         success: true,
-        data: { exists: true, confirmed: true },
+        data: { exists: true, confirmed: true, finished: true },
       })
     );
   });

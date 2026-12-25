@@ -1293,6 +1293,7 @@ The plan decides whether Social is open. Every call returns `DoctorPlan`:
   freeUntil: 'YYYY-MM-01' | null;  // the last free month
   canChange: boolean;              // false on an agreed price
   paying: boolean;                 // false on the free start
+  owner: boolean;                  // the owner's own account: everything open, nothing charged
 }
 ```
 
@@ -1303,6 +1304,8 @@ The plan decides whether Social is open. Every call returns `DoctorPlan`:
 | `PATCH /api/v1/admin/doctors/:doctorId/plan` | `{ plan?, freeUntil?: 'YYYY-MM-01' \| null, paying? }` | Admin only. Starts at once. Only this sets `paying`. Refuses a staff login |
 
 `GET /api/v1/admin/doctors` rows carry `isStaff` and `plan: DoctorPlan | null`. `GET` onboarding status carries `socialInPlan`; when it is false, `instagramRequired` is false.
+
+**The owner's account** is the one with `app_metadata.role = 'admin'`, which only the server can set. `owner` is true and the plan reads as open, paying and free of charge, whatever its row says. AxoAid has no question limit (`asksLeft` is 1,000,000), the hourly and per-minute limits on AxoAid, report reading, visit transcripts and staff logins do not apply, no invoice is raised (409), and `POST /api/v1/billing/plan` is 409. New limits, locks and prices must ask `owner-account-service.ts` first. Consent, hidden patient names and the audit log are not limits and apply there too.
 
 **While Social is locked** the reads still work and every change is 403 `SocialLockedError`. That covers social cards and columns, an editor's cards (by the doctor's plan), adding an editor, connecting Instagram or Facebook, and post ideas from AxoAid. Timed posts are not sent, and their time is cleared.
 

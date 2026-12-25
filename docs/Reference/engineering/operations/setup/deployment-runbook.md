@@ -84,9 +84,11 @@ Live Halo Aid is **Render-only**: the Next.js app at `haloaid.com` and the API a
 
 ### Sign-in bot check (Cloudflare Turnstile)
 
+**On since 24 Dec 2026** (Frontend, P-Frontend and local all carry the site key, because they share one Supabase project).
+
 Supabase enforces the check; the site only collects the token. **Follow this order. With the Supabase switch on and the key missing from the live site, nobody can sign in with a password or an email code.** Google sign-in is not affected.
 
-1. **Cloudflare** → Turnstile → Add widget. Mode: Managed. Hostnames: `axolem.com`, `haloaid.com` (the Android app opens it) and `localhost`. Subdomains are covered.
+1. **Cloudflare** → Turnstile → Add widget. Mode: Managed. Hostnames: `axolem.com`, `haloaid.com` (the Android app opens it), `localhost` and the P-Frontend preview host. Subdomains are covered.
 2. **Render, Frontend service:** set `NEXT_PUBLIC_TURNSTILE_SITE_KEY` to the **site key**, then Manual Deploy. The key is built into the pages, so a restart is not enough.
 3. **Check:** sign in on the live site. It must work before the next step, with or without a box to tick.
 4. **Supabase** → Authentication → Bot and Abuse Protection → Enable CAPTCHA protection → Turnstile → paste the **secret key**. The secret key belongs nowhere else.

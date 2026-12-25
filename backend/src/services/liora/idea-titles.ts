@@ -29,6 +29,7 @@ import {
 } from './skills/idea-titles';
 import { createSupabaseLioraStore, type LioraStore } from './store';
 import { isPayingDoctor } from '../billing/plan-service';
+import { isOwnerAccount } from '../owner-account-service';
 import { afterOneQuestion, questionsLeft, requireQuestionLeft, type AllowanceDeps, type QuestionsLeft } from './allowance';
 import {
   HALO_SENSE_AGREE,
@@ -80,6 +81,7 @@ function defaultDeps(): IdeaTitleDeps {
     dailyLimit: env.LIORA_DAILY_ASKS,
     freeTotal: env.LIORA_FREE_QUESTIONS,
     isPaying: isPayingDoctor,
+    isOwner: isOwnerAccount,
     earlierLimit: env.LIORA_EARLIER_MESSAGES,
     modelName: getOpenAILioraConfig().model,
     patientNames: readDoctorPatientNames,

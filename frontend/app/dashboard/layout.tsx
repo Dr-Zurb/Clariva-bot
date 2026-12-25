@@ -39,7 +39,8 @@ export default async function DashboardLayout({
       {children}
       <ReviewReplyAlert token={token} viewer="doctor" />
       <RxNotSentAlert token={token} />
-      <AgreementGate token={token} />
+      {/* The owner wrote the terms, so that account is not asked to agree. */}
+      {isAdmin ? null : <AgreementGate token={token} />}
     </DashboardShell>
   );
 }

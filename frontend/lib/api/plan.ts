@@ -20,6 +20,8 @@ export interface DoctorPlan {
   canChange: boolean;
   /** False on the free start, where AxoAid has a total number of questions. */
   paying: boolean;
+  /** The owner's own account. Everything is open and nothing is charged. */
+  owner?: boolean;
 }
 
 async function call(

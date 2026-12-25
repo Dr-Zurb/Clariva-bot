@@ -31,6 +31,7 @@ import * as database from '../../../src/config/database';
 import { rememberSentPost, updateSocialCard } from '../../../src/services/social-card-service';
 import { getRegistrationLine } from '../../../src/services/social-registration-line-service';
 import { runSocialCardPublishJob, sendSocialCardNow } from '../../../src/services/social-card-publish-service';
+import { forgetOwnerAccounts } from '../../../src/services/owner-account-service';
 
 const mockedDb = database as jest.Mocked<typeof database>;
 const mockedAxios = axios as jest.Mocked<typeof axios>;
@@ -128,6 +129,19 @@ describe('social card publish', () => {
     jest.clearAllMocks();
     mockedPlans.mockResolvedValue(new Map());
     mockedLine.mockResolvedValue({ line: null, status: 'not_verified' });
+  });
+
+  it('does not hold the owner’s posts, whatever plan the row has', async () => {
+    mockedPlans.mockResolvedValue(new Map([[doctorId, { socialOpen: false } as never]]));
+    const cards = cardsChain([dueCard]);
+    mockedDb.getSupabaseAdminClient.mockReturnValue({
+      from: jest.fn(() => cards),
+      auth: { admin: { getUserById: async () => ({ data: { user: { app_metadata: { role: 'admin' } } }, error: null }) } },
+    } as never);
+    const update = jest.spyOn(cards as never as { update: (patch: unknown) => unknown }, 'update');
+    await runSocialCardPublishJob('corr-owner');
+    expect(update).not.toHaveBeenCalledWith({ scheduled_at: null });
+    forgetOwnerAccounts();
   });
 
   it('does not send when Social is locked, and clears the time', async () => {

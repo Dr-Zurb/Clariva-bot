@@ -35,6 +35,7 @@ import type { LioraMessage, LioraReply, LioraSkill, LioraProvider } from './rule
 import { lioraAskProviders, lioraProviders, lioraSkills } from './registry';
 import { createSupabaseLioraStore, type LioraStore } from './store';
 import { isPayingDoctor } from '../billing/plan-service';
+import { isOwnerAccount } from '../owner-account-service';
 import { afterOneQuestion, questionsLeft, requireQuestionLeft, type AllowanceDeps, type QuestionsLeft } from './allowance';
 import { screenProposedNote } from './notes';
 import { resolveServerPage, isChartRecordPage } from './pages';
@@ -165,6 +166,7 @@ function defaultDeps(): HaloSenseDeps {
     dailyLimit: env.LIORA_DAILY_ASKS,
     freeTotal: env.LIORA_FREE_QUESTIONS,
     isPaying: isPayingDoctor,
+    isOwner: isOwnerAccount,
     earlierLimit: env.LIORA_EARLIER_MESSAGES,
     modelName: getOpenAILioraConfig().model,
     patientNames: readDoctorPatientNames,

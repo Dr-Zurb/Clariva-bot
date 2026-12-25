@@ -17,6 +17,7 @@ import {
 import { billForSubscription, toSubscription } from '../../../../src/services/billing/subscription-service';
 import { logAuditEvent } from '../../../../src/utils/audit-logger';
 import { ConflictError, NotFoundError } from '../../../../src/utils/errors';
+import { forgetOwnerAccounts } from '../../../../src/services/owner-account-service';
 
 const doctorId = '550e8400-e29b-41d4-a716-446655440000';
 const ownerId = '660e8400-e29b-41d4-a716-446655440000';
@@ -76,6 +77,7 @@ function database(start: Row | null, user: Row | null = { user_metadata: {}, app
 
 beforeEach(() => {
   jest.clearAllMocks();
+  forgetOwnerAccounts();
   jest.useFakeTimers({ now: new Date('2026-12-23T06:00:00Z') });
 });
 afterEach(() => {
@@ -84,9 +86,8 @@ afterEach(() => {
 
 describe('the first plan', () => {
   it('is Clinic, whatever is in the sign-in details', async () => {
-    const { getUserById } = database(null, { user_metadata: { plan_choice: 'creator' } });
-    expect(await getDoctorPlan(doctorId, 'c')).toMatchObject({ plan: 'clinic', socialOpen: false, paying: false });
-    expect(getUserById).not.toHaveBeenCalled();
+    database(null, { user_metadata: { plan_choice: 'creator', role: 'admin' } });
+    expect(await getDoctorPlan(doctorId, 'c')).toMatchObject({ plan: 'clinic', socialOpen: false, paying: false, owner: false });
   });
 });
 
@@ -101,6 +102,26 @@ describe('what a plan opens', () => {
     expect(await isSocialOpen(doctorId, 'c')).toBe(true);
     database({ ...CLINIC, plan_kind: 'custom', base_minor: 150_000 });
     expect(await isSocialOpen(doctorId, 'c')).toBe(true);
+  });
+});
+
+describe('the owner’s own account', () => {
+  const OWNER: Row = { user_metadata: {}, app_metadata: { role: 'admin' } };
+
+  it('has everything open and no price, whatever its row says', async () => {
+    const { state } = database({ ...CLINIC, paying: false, next_plan_kind: 'clinic', next_plan_from: '2026-01-01' }, OWNER);
+    expect(await getDoctorPlan(doctorId, 'c')).toMatchObject({
+      owner: true,
+      socialOpen: true,
+      paying: true,
+      monthlyMinor: 0,
+      next: null,
+    });
+    expect(await isSocialOpen(doctorId, 'c')).toBe(true);
+    expect(await isPayingDoctor(doctorId, 'c')).toBe(true);
+    await expect(changeOwnPlan(doctorId, 'clinic', 'c')).rejects.toThrow('Everything is open on this account');
+    expect(state.row).toMatchObject({ plan_kind: 'clinic', paying: false });
+    expect(await changePlanAsOwner(doctorId, { plan: 'clinic' }, ownerId, 'c')).toMatchObject({ socialOpen: true });
   });
 });
 

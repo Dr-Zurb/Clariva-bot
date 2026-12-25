@@ -2,21 +2,21 @@
  * Signup/signin email preflight (auth-password · AP-D17 + signup-orphan harden).
  * Calls the public backend endpoint — no Bearer token.
  *
- * `confirmed` distinguishes a usable account from an unconfirmed stub left
- * behind when OTP email delivery failed after Supabase created the user.
+ * `finished` tells a full account from one left halfway: Supabase creates the
+ * user, and marks the address confirmed, as soon as a code is asked for.
  */
 
 import { requireApiBaseUrl } from "@/lib/api-base";
 
 export type EmailStatusResult =
-  | { ok: true; exists: boolean; confirmed: boolean }
+  | { ok: true; exists: boolean; confirmed: boolean; finished: boolean }
   | { ok: false; message: string; unavailable?: boolean };
 
 /**
- * Returns whether an account already exists for this email, and whether it is
- * confirmed. On network/API failure, returns ok:false so the caller can
+ * Returns whether an account already exists for this email, and whether it was
+ * finished. On network/API failure, returns ok:false so the caller can
  * surface a generic error (do not proceed to OTP — better fail closed than
- * send a code to an existing confirmed account as if it were a new signup).
+ * send a code to a finished account as if it were a new signup).
  */
 export async function checkEmailStatus(
   email: string
@@ -38,7 +38,7 @@ export async function checkEmailStatus(
     );
     const json = (await res.json().catch(() => ({}))) as {
       success?: boolean;
-      data?: { exists?: boolean; confirmed?: boolean };
+      data?: { exists?: boolean; confirmed?: boolean; finished?: boolean };
       error?: { message?: string };
     };
 
@@ -65,15 +65,18 @@ export async function checkEmailStatus(
       };
     }
 
+    const exists = json.data?.exists === true;
+    // Fail closed: missing `confirmed` from an older backend → treat as confirmed
+    // when exists, so we never silently re-OTP a real account.
+    const confirmed = exists
+      ? json.data?.confirmed !== false
+      : json.data?.confirmed === true;
     return {
       ok: true,
-      exists: json.data?.exists === true,
-      // Fail closed: missing `confirmed` from an older backend → treat as confirmed
-      // when exists, so we never silently re-OTP a real account.
-      confirmed:
-        json.data?.exists === true
-          ? json.data?.confirmed !== false
-          : json.data?.confirmed === true,
+      exists,
+      confirmed,
+      // An older backend does not send it: go by `confirmed`, as before.
+      finished: json.data?.finished ?? confirmed,
     };
   } catch {
     return {

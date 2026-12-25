@@ -52,6 +52,7 @@ describe('getEmailStatus', () => {
           {
             email: 'doc@example.com',
             email_confirmed_at: '2026-07-01T00:00:00Z',
+            user_metadata: { profile_completed: true },
           },
         ],
       }),
@@ -60,6 +61,7 @@ describe('getEmailStatus', () => {
     await expect(getEmailStatus('Doc@Example.com', 'c1')).resolves.toEqual({
       exists: true,
       confirmed: true,
+      finished: true,
     });
     expect(listUsers).not.toHaveBeenCalled();
   });
@@ -75,6 +77,35 @@ describe('getEmailStatus', () => {
     await expect(getEmailStatus('stub@example.com', 'c1')).resolves.toEqual({
       exists: true,
       confirmed: false,
+      finished: false,
+    });
+  });
+
+  // Supabase's "Confirm email" is off, so asking for a code is enough to be
+  // marked confirmed. That is not a finished account.
+  it.each([
+    ['asked for a code and left', {}, false],
+    ['stopped at the profile page', { user_metadata: { profile_completed: false } }, false],
+    ['finished the profile', { user_metadata: { profile_completed: true } }, true],
+    ['clinic staff, who have no profile', { app_metadata: { role: 'receptionist' } }, true],
+  ])('confirmed account, %s', async (_who, user, finished) => {
+    (global.fetch as jest.MockedFunction<typeof fetch>).mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        users: [
+          {
+            email: 'doc@example.com',
+            email_confirmed_at: '2026-07-01T00:00:00Z',
+            ...user,
+          },
+        ],
+      }),
+    } as Response);
+
+    await expect(getEmailStatus('doc@example.com', 'c1')).resolves.toEqual({
+      exists: true,
+      confirmed: true,
+      finished,
     });
   });
 
@@ -87,6 +118,7 @@ describe('getEmailStatus', () => {
     await expect(getEmailStatus('new@example.com', 'c1')).resolves.toEqual({
       exists: false,
       confirmed: false,
+      finished: false,
     });
     expect(listUsers).not.toHaveBeenCalled();
   });
@@ -100,7 +132,11 @@ describe('getEmailStatus', () => {
       data: {
         users: [
           { email: 'other@example.com', email_confirmed_at: '2026-01-01T00:00:00Z' },
-          { email: 'doc@example.com', email_confirmed_at: '2026-01-02T00:00:00Z' },
+          {
+            email: 'doc@example.com',
+            email_confirmed_at: '2026-01-02T00:00:00Z',
+            user_metadata: { profile_completed: true },
+          },
         ],
       },
       error: null,
@@ -109,6 +145,7 @@ describe('getEmailStatus', () => {
     await expect(getEmailStatus('doc@example.com', 'c1')).resolves.toEqual({
       exists: true,
       confirmed: true,
+      finished: true,
     });
     expect(listUsers).toHaveBeenCalled();
   });

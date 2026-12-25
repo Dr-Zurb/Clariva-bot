@@ -191,6 +191,19 @@ describe("Billing settings", () => {
     expect(screen.queryByRole("button", { name: /Move to/ })).toBeNull();
   });
 
+  it("shows the owner no price, no count to stay under, and no plan button", async () => {
+    const { container } = show(snapshot({ planKind: "creator", monthlyMinor: 349_900 }), {
+      ...CLINIC,
+      plan: "creator",
+      socialOpen: true,
+      canChange: false,
+      owner: true,
+    });
+    expect(await screen.findByText(/Everything is open, AxoAid has no question limit/)).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/₹|Fair use|month-end|agreed with us/);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("still shows the bill when the plan cannot be read", async () => {
     getMyBilling.mockResolvedValue({ data: snapshot({}) });
     fetchMyPlan.mockRejectedValue(new Error("no"));

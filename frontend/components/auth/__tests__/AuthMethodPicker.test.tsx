@@ -61,6 +61,7 @@ describe("AuthMethodPicker", () => {
       ok: true,
       exists: false,
       confirmed: false,
+      finished: false,
     });
     routeAfterAuth.mockReset();
     push.mockReset();
@@ -91,6 +92,7 @@ describe("AuthMethodPicker", () => {
       ok: true,
       exists: true,
       confirmed: true,
+      finished: true,
     });
     signInWithPassword.mockResolvedValue({
       ok: true,
@@ -152,6 +154,7 @@ describe("AuthMethodPicker", () => {
       ok: true,
       exists: false,
       confirmed: false,
+      finished: false,
     });
 
     render(<AuthMethodPicker mode="signin" />);
@@ -174,6 +177,7 @@ describe("AuthMethodPicker", () => {
       ok: true,
       exists: true,
       confirmed: false,
+      finished: false,
     });
 
     render(<AuthMethodPicker mode="signin" />);
@@ -237,11 +241,12 @@ describe("AuthMethodPicker", () => {
     });
   });
 
-  it("signup: confirmed existing email shows already-registered and skips OTP", async () => {
+  it("signup: finished account shows already-registered and skips OTP", async () => {
     checkEmailStatus.mockResolvedValue({
       ok: true,
       exists: true,
       confirmed: true,
+      finished: true,
     });
 
     render(<AuthMethodPicker mode="signup" />);
@@ -261,6 +266,7 @@ describe("AuthMethodPicker", () => {
       ok: true,
       exists: true,
       confirmed: false,
+      finished: false,
     });
     sendEmailOtp.mockResolvedValue({ ok: true });
 
@@ -272,6 +278,73 @@ describe("AuthMethodPicker", () => {
     expect(sendEmailOtp).toHaveBeenCalledWith("stub@example.com", {
       createIfMissing: true,
     });
+  });
+
+  it("signup: a doctor who left halfway gets a new code", async () => {
+    // Supabase marks the address confirmed as soon as a code is asked for.
+    checkEmailStatus.mockResolvedValue({
+      ok: true,
+      exists: true,
+      confirmed: true,
+      finished: false,
+    });
+    sendEmailOtp.mockResolvedValue({ ok: true });
+
+    render(<AuthMethodPicker mode="signup" />);
+    fillSignUp();
+    pressContinue();
+
+    await screen.findByLabelText(/verification code/i);
+    expect(sendEmailOtp).toHaveBeenCalledWith("doc@example.com", {
+      createIfMissing: true,
+    });
+  });
+
+  it.each([
+    ["wrong_password", /finish creating your account/i],
+    ["bot_check", /security check/i],
+  ] as const)("signin: left halfway, refused for %s", async (reason, copy) => {
+    checkEmailStatus.mockResolvedValue({
+      ok: true,
+      exists: true,
+      confirmed: true,
+      finished: false,
+    });
+    signInWithPassword.mockResolvedValue({
+      ok: false,
+      message:
+        reason === "bot_check"
+          ? "The security check didn't go through."
+          : "Incorrect password — or use a code instead.",
+      reason,
+    });
+
+    render(<AuthMethodPicker mode="signin" />);
+    type(/^email$/i, "doc@example.com");
+    type(/^password$/i, "secret12");
+    fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(copy);
+  });
+
+  it("signin: stopped at the profile page, the right password still works", async () => {
+    checkEmailStatus.mockResolvedValue({
+      ok: true,
+      exists: true,
+      confirmed: true,
+      finished: false,
+    });
+    const user = { user_metadata: {} };
+    signInWithPassword.mockResolvedValue({ ok: true, user });
+
+    render(<AuthMethodPicker mode="signin" />);
+    type(/^email$/i, "doc@example.com");
+    type(/^password$/i, "secret12");
+    fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    await waitFor(() =>
+      expect(routeAfterAuth).toHaveBeenCalledWith(expect.anything(), user, null)
+    );
   });
 
   it("signup: says so while typing when the passwords differ, and sends no code", () => {
@@ -375,10 +448,12 @@ describe("AuthMethodPicker", () => {
       ok: true,
       exists: true,
       confirmed: true,
+      finished: true,
     });
     signInWithPassword.mockResolvedValue({
       ok: false,
       message: "Incorrect password — or use a code instead.",
+      reason: "wrong_password",
     });
 
     render(<AuthMethodPicker mode="signin" />);
@@ -437,7 +512,12 @@ describe("AuthMethodPicker with the bot check on", () => {
     sendEmailOtp.mockReset();
     signInWithPassword.mockReset();
     checkEmailStatus.mockReset();
-    checkEmailStatus.mockResolvedValue({ ok: true, exists: true, confirmed: true });
+    checkEmailStatus.mockResolvedValue({
+      ok: true,
+      exists: true,
+      confirmed: true,
+      finished: true,
+    });
   });
   afterEach(() => {
     vi.unstubAllEnvs();

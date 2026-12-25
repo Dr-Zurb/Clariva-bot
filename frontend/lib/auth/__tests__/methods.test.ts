@@ -10,6 +10,7 @@ const verifyOtpMock = vi.fn();
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
     auth: {
+      initialize: async () => ({ error: null }),
       signInWithPassword: (...args: unknown[]) =>
         signInWithPasswordMock(...args),
       signUp: (...args: unknown[]) => signUpMock(...args),
@@ -174,6 +175,22 @@ describe("verifyOtpThenSetPassword", () => {
     expect(result).toEqual({ ok: true, user });
   });
 
+  it("the same password as last time is not an error", async () => {
+    const user = { id: "u1" };
+    verifyOtpMock.mockResolvedValue({ data: { user }, error: null });
+    updateUserMock.mockResolvedValue({
+      data: { user: null },
+      error: {
+        code: "same_password",
+        message: "New password should be different from the old password.",
+      },
+    });
+
+    await expect(
+      verifyOtpThenSetPassword("doc@example.com", "123456", "secret12")
+    ).resolves.toEqual({ ok: true, user });
+  });
+
   it("skips updateUser when verify fails", async () => {
     verifyOtpMock.mockResolvedValue({
       data: { user: null },
@@ -228,7 +245,10 @@ describe("signInWithPassword", () => {
     });
     const result = await signInWithPassword("doc@example.com", "wrong");
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.message).toMatch(/use a code instead/i);
+    if (!result.ok) {
+      expect(result.message).toMatch(/use a code instead/i);
+      expect(result.reason).toBe("wrong_password");
+    }
   });
 });
 

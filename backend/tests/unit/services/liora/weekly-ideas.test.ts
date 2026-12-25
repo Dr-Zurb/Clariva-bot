@@ -46,6 +46,7 @@ describe('writeWeeklyIdeas', () => {
       dailyLimit: 2,
       freeTotal: 300,
       isPaying: async () => true,
+      isOwner: async () => false,
       modelName: 'test-model',
       patientNames: async () => ({ names: ['Testa Dummyname'], cueNames: [], available: true }),
     };

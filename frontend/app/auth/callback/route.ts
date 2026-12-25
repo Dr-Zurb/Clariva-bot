@@ -23,6 +23,8 @@ export async function GET(request: NextRequest) {
   const supabase = await createClient();
   const { error } = await supabase.auth.exchangeCodeForSession(code);
   if (error) {
+    // The code only. The message and the request can name the person.
+    console.warn(`Google sign-in did not finish: ${error.code ?? error.name}`);
     return NextResponse.redirect(new URL("/login?error=oauth", origin));
   }
 

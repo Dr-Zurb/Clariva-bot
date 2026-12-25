@@ -17,6 +17,7 @@ import {
 import { logger } from '../../config/logger';
 import { ConflictError, InternalError, NotFoundError } from '../../utils/errors';
 import { logAuditEvent } from '../../utils/audit-logger';
+import { isOwnerAccount } from '../owner-account-service';
 import {
   ensureSubscription,
   loadSubscriptions,
@@ -42,6 +43,8 @@ export interface DoctorPlan {
   canChange: boolean;
   /** False on the free start, where AxoAid has a total. The owner changes it. */
   paying: boolean;
+  /** The owner's own account. Everything is open and nothing is charged. */
+  owner: boolean;
 }
 
 /** An agreed price must not be lost to a button, so only list prices can change. */
@@ -64,11 +67,31 @@ export function describePlan(row: DoctorSubscription, now: Date = new Date()): D
       sub.baseWaivedUntil != null && period <= sub.baseWaivedUntil ? sub.baseWaivedUntil : null,
     canChange: onListPrice(sub),
     paying: sub.paying,
+    owner: false,
+  };
+}
+
+/** The plan on the owner's account. The row stays, so its history is kept. */
+export function withEverythingOpen(plan: DoctorPlan): DoctorPlan {
+  return {
+    ...plan,
+    monthlyMinor: 0,
+    socialOpen: true,
+    next: null,
+    freeUntil: null,
+    canChange: false,
+    paying: true,
+    owner: true,
   };
 }
 
 export async function getDoctorPlan(doctorId: string, correlationId: string): Promise<DoctorPlan> {
-  return describePlan(await ensureSubscription(doctorId, correlationId));
+  const [row, owner] = await Promise.all([
+    ensureSubscription(doctorId, correlationId),
+    isOwnerAccount(doctorId, correlationId),
+  ]);
+  const plan = describePlan(row);
+  return owner ? withEverythingOpen(plan) : plan;
 }
 
 export async function isSocialOpen(doctorId: string, correlationId: string): Promise<boolean> {
@@ -76,10 +99,13 @@ export async function isSocialOpen(doctorId: string, correlationId: string): Pro
 }
 
 export async function isPayingDoctor(doctorId: string, correlationId: string): Promise<boolean> {
-  return (await ensureSubscription(doctorId, correlationId)).paying;
+  return (await getDoctorPlan(doctorId, correlationId)).paying;
 }
 
-/** Read only, for lists. A doctor with no row yet is missing from the map. */
+/**
+ * Read only, for lists. A doctor with no row yet is missing from the map.
+ * The rows as saved: the owner's account is not looked up here.
+ */
 export async function loadDoctorPlans(
   doctorIds: string[],
   correlationId: string
@@ -131,6 +157,9 @@ export async function changeOwnPlan(
   correlationId: string
 ): Promise<DoctorPlan> {
   const current = await getDoctorPlan(doctorId, correlationId);
+  if (current.owner) {
+    throw new ConflictError('Everything is open on this account, so there is no plan to change.');
+  }
   if (!current.canChange) {
     throw new ConflictError(
       'Your price was agreed with us. Write to founder@axolem.com to change your plan.'
@@ -207,5 +236,6 @@ export async function changePlanAsOwner(
     },
   });
   if (!saved) throw new InternalError('Failed to save the plan');
-  return describePlan(saved);
+  const plan = describePlan(saved);
+  return current.owner ? withEverythingOpen(plan) : plan;
 }

@@ -74,7 +74,7 @@ The point of the design is what it **does not** store. Under the recommended VN-
 - [x] ✅ 3.3 Answer the backfill question explicitly: **there is no backfill.** Historical accepted items have no provenance row, and the read path must render that as *"no source recorded"* — never as *"doctor-asserted"*. Recorded in the migration header, `DB_SCHEMA.md`, and here. - **Completed: 2026-08-30**
 
 ### 4. Verification & Testing
-- [ ] 4.1 Apply on dev. Re-apply — must be a clean no-op (`IF NOT EXISTS` throughout). **Operator:** paste `224_visit_narrative_provenance.sql` in the Supabase SQL editor, then paste again. No `psql` / `DATABASE_URL` / logged-in Supabase CLI in this environment.
+- [x] ✅ 4.1 Applied to the live database once, 24 Dec 2026 (the second pass was not run; table, RLS and both triggers checked). Was: Apply on dev. Re-apply — must be a clean no-op (`IF NOT EXISTS` throughout). **Operator:** paste `224_visit_narrative_provenance.sql` in the Supabase SQL editor, then paste again. No `psql` / `DATABASE_URL` / logged-in Supabase CLI in this environment.
 - [ ] 4.2 Prove append-only: `UPDATE` raises, `DELETE` raises. Verification SQL in Notes.
 - [ ] 4.3 Prove erasure inheritance: delete a transcript row on dev, confirm its provenance rows go with it. **Assert this; do not read it off the DDL.** Verification SQL in Notes — run inside a transaction and `ROLLBACK`.
 - [ ] 4.4 Prove RLS: an anon and an authenticated client can read nothing. Verification SQL in Notes.

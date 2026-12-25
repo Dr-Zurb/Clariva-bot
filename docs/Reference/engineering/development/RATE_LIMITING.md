@@ -26,6 +26,8 @@
 
 Key strategy: `req.user?.id || req.ip`.
 
+**The owner's account** (`app_metadata.role = 'admin'`) skips the limits on one person's own work: AxoAid questions, report reading, visit transcripts and staff logins. Use `skip: isOwnerRequest` on a new limiter of that kind. Limits by IP, on public pages, on recording replay and on webhooks stay for everyone.
+
 ## On limit exceeded (MUST)
 
 - Return **`429`** with the canonical error body (`code: TooManyRequestsError`) and a `Retry-After` header.
@@ -34,4 +36,4 @@ Key strategy: `req.user?.id || req.ip`.
 
 ---
 
-**Last updated:** 2026-05-31
+**Last updated:** 2026-12-25

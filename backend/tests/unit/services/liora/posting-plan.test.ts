@@ -39,6 +39,7 @@ describe('suggestPostingPlan', () => {
       dailyLimit: 2,
       freeTotal: 300,
       isPaying: async () => true,
+      isOwner: async () => false,
       modelName: 'test-model',
     };
     await agreeHaloSense('doctor-a', { store: deps.store, enabled: true, now: () => NOW });

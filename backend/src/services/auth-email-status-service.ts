@@ -2,14 +2,16 @@
  * Auth email-status (auth-password · AP-D17 + signup-orphan harden).
  *
  * Public signup/signin preflight: does this email already have an auth.users
- * row, and is that row confirmed?
+ * row, and did its owner finish creating the account?
  *
- * Why `confirmed` matters:
+ * Why `finished` matters:
  *   Signup OTP with `shouldCreateUser: true` creates the auth.users row BEFORE
- *   the email is sent. If SMTP / Supabase's built-in email cap fails, the row
- *   is left as an unconfirmed stub. Treating that stub as a full account
- *   dead-ends the doctor on "An account already exists". Callers should only
- *   refuse signup when `exists && confirmed`.
+ *   the email is sent. The doctor may never get the code, or may leave before
+ *   the profile page. Treating that row as a full account dead-ends them on
+ *   "An account already exists", so signup is refused only when `finished`.
+ *
+ *   `confirmed` cannot tell the two apart. Supabase's "Confirm email" is off,
+ *   so asking for a code is enough to be marked confirmed.
  *
  * Service-role only. Never logs the email (PII).
  *
@@ -25,14 +27,18 @@ import { InternalError } from '../utils/errors';
 
 export type EmailStatus = {
   exists: boolean;
-  /** True when email_confirmed_at / confirmed_at is set (usable account). */
+  /** True when email_confirmed_at / confirmed_at is set. */
   confirmed: boolean;
+  /** The profile is done, or it is a staff or admin account (no profile). */
+  finished: boolean;
 };
 
 type AuthUserLite = {
   email?: string | null;
   email_confirmed_at?: string | null;
   confirmed_at?: string | null;
+  app_metadata?: Record<string, unknown> | null;
+  user_metadata?: Record<string, unknown> | null;
 };
 
 function requireAdmin(): SupabaseClient {
@@ -51,11 +57,15 @@ function isConfirmed(user: AuthUserLite): boolean {
   return Boolean(user.email_confirmed_at || user.confirmed_at);
 }
 
+function isFinished(user: AuthUserLite): boolean {
+  return Boolean(user.app_metadata?.role) || user.user_metadata?.profile_completed === true;
+}
+
 function statusFromUser(user: AuthUserLite | null): EmailStatus {
   if (!user) {
-    return { exists: false, confirmed: false };
+    return { exists: false, confirmed: false, finished: false };
   }
-  return { exists: true, confirmed: isConfirmed(user) };
+  return { exists: true, confirmed: isConfirmed(user), finished: isFinished(user) };
 }
 
 /**
@@ -115,7 +125,7 @@ async function lookupByEmailFilter(email: string): Promise<AuthUserLite | null |
 
 /**
  * Returns whether an auth user already exists for this email, and whether
- * that account is confirmed (usable for sign-in / should block re-signup).
+ * that account is finished (only a finished one should block re-signup).
  * @param _correlationId unused — reserved for structured logs (no PII).
  */
 export async function getEmailStatus(
@@ -124,7 +134,7 @@ export async function getEmailStatus(
 ): Promise<EmailStatus> {
   const normalized = normalizeEmail(email);
   if (!normalized) {
-    return { exists: false, confirmed: false };
+    return { exists: false, confirmed: false, finished: false };
   }
 
   const admin = requireAdmin();

@@ -11,6 +11,7 @@ import { getOpenAILioraConfig } from '../../config/openai';
 import { ForbiddenError, ServiceUnavailableError } from '../../utils/errors';
 import { redactPhiForAI } from '../ai-service';
 import { isPayingDoctor } from '../billing/plan-service';
+import { isOwnerAccount } from '../owner-account-service';
 import { getDoctorTimezone } from '../doctor-settings-service';
 import { questionsLeft, requireQuestionLeft, type AllowanceDeps } from './allowance';
 import { HALO_SENSE_AGREE, HALO_SENSE_MODEL_FAILED, HALO_SENSE_OFF } from './ask';
@@ -45,6 +46,7 @@ function defaultDeps(): WeeklyIdeasDeps {
     dailyLimit: env.LIORA_DAILY_ASKS,
     freeTotal: env.LIORA_FREE_QUESTIONS,
     isPaying: isPayingDoctor,
+    isOwner: isOwnerAccount,
     modelName: getOpenAILioraConfig().model,
     patientNames: readDoctorPatientNames,
   };

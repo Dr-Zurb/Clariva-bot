@@ -67,6 +67,12 @@ describe("DoctorPlanCell", () => {
     await waitFor(() => expect(changeDoctorPlan).toHaveBeenCalledWith("t", "d1", { paying: true }));
   });
 
+  it("has no control for the owner's own account", () => {
+    show({ ...doctor, plan: { ...doctor.plan!, owner: true } });
+    expect(screen.getByText("Everything is open")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("has no control for a staff login", () => {
     show({ ...doctor, isStaff: true, plan: null });
     expect(screen.getByText("Staff login")).toBeInTheDocument();

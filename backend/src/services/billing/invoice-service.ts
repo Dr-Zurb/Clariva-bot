@@ -6,8 +6,9 @@
 import { getSupabaseAdminClient } from '../../config/database';
 import { GST_PERCENT } from '../../config/billing-levels';
 import { logger } from '../../config/logger';
-import { InternalError, NotFoundError } from '../../utils/errors';
+import { ConflictError, InternalError, NotFoundError } from '../../utils/errors';
 import { logDataModification } from '../../utils/audit-logger';
+import { isOwnerAccount } from '../owner-account-service';
 import {
   financialYearForPeriod,
   formatInvoiceNumber,
@@ -62,6 +63,9 @@ export async function issueInvoice(
     return toIssued(existing as Record<string, unknown>);
   }
 
+  if (await isOwnerAccount(doctorId, correlationId)) {
+    throw new ConflictError('This is the owner’s account. It is not charged.');
+  }
   const subscription = await ensureSubscription(doctorId, correlationId);
 
   const { data: ledger, error: ledgerError } = await admin

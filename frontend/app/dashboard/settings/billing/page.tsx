@@ -72,6 +72,18 @@ function FreeQuestions({ token }: { token: string }) {
   );
 }
 
+/** The owner's own account, in place of the price and the plan buttons. */
+function OwnerAccount() {
+  return (
+    <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
+      <h2 className="text-base font-medium text-foreground">Owner’s account</h2>
+      <p className="mt-3 text-sm text-foreground">
+        Everything is open, {HALO_SENSE_NAME} has no question limit, and nothing is charged.
+      </p>
+    </section>
+  );
+}
+
 /** Up or down, or taking back a move down that has not started. */
 function PlanChange({ token, plan }: { token: string; plan: DoctorPlan }) {
   const move = usePlanMove(token);
@@ -180,45 +192,49 @@ export default function BillingSettingsPage() {
       description="Your Axolem plan, this month’s teleconsults, and your invoices."
     >
       <div className="mt-6 space-y-6">
-        <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
-          <h2 className="text-base font-medium text-foreground">
-            {PLAN_NAMES[subscription.planKind] ?? "Your plan"}
-          </h2>
-          <p className="mt-3 text-3xl font-semibold text-foreground">
-            {rupeesFromMinor(subscription.monthlyMinor)}
-            <span className="ml-2 text-sm font-normal text-muted-foreground">
-              a month, before GST
-            </span>
-          </p>
-          {subscription.baseWaivedThisPeriod && subscription.baseWaivedUntil ? (
-            <p className="mt-3 text-sm font-medium text-foreground">
-              Free until the end of {monthName(subscription.baseWaivedUntil)}.
+        {plan?.owner ? (
+          <OwnerAccount />
+        ) : (
+          <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
+            <h2 className="text-base font-medium text-foreground">
+              {PLAN_NAMES[subscription.planKind] ?? "Your plan"}
+            </h2>
+            <p className="mt-3 text-3xl font-semibold text-foreground">
+              {rupeesFromMinor(subscription.monthlyMinor)}
+              <span className="ml-2 text-sm font-normal text-muted-foreground">
+                a month, before GST
+              </span>
             </p>
-          ) : null}
-          {subscription.levelsLockedUntil ? (
-            <p className="mt-1 text-sm text-muted-foreground">
-              Your price stays the same until{" "}
-              {monthName(subscription.levelsLockedUntil)}.
+            {subscription.baseWaivedThisPeriod && subscription.baseWaivedUntil ? (
+              <p className="mt-3 text-sm font-medium text-foreground">
+                Free until the end of {monthName(subscription.baseWaivedUntil)}.
+              </p>
+            ) : null}
+            {subscription.levelsLockedUntil ? (
+              <p className="mt-1 text-sm text-muted-foreground">
+                Your price stays the same until{" "}
+                {monthName(subscription.levelsLockedUntil)}.
+              </p>
+            ) : null}
+            {isMetered ? (
+              <p className="mt-3 text-sm text-muted-foreground">
+                Covers {subscription.includedConsults} teleconsults a month, then{" "}
+                {rupeesFromMinor(subscription.perConsultMinor)} each. This month so
+                far: {rupeesFromMinor(data.bill.cappedMinor)}.{" "}
+                {data.capReachedCopy ?? ""}
+              </p>
+            ) : null}
+            <p className="mt-4 text-sm text-muted-foreground">
+              In-clinic visits are unlimited. We never take a share of what your
+              patients pay you. To pay for a year, write to {FOUNDER_MAIL}.
             </p>
-          ) : null}
-          {isMetered ? (
-            <p className="mt-3 text-sm text-muted-foreground">
-              Covers {subscription.includedConsults} teleconsults a month, then{" "}
-              {rupeesFromMinor(subscription.perConsultMinor)} each. This month so
-              far: {rupeesFromMinor(data.bill.cappedMinor)}.{" "}
-              {data.capReachedCopy ?? ""}
-            </p>
-          ) : null}
-          <p className="mt-4 text-sm text-muted-foreground">
-            In-clinic visits are unlimited. We never take a share of what your
-            patients pay you. To pay for a year, write to {FOUNDER_MAIL}.
-          </p>
-          {plan ? (
-            <div className="mt-5 border-t border-border pt-5">
-              <PlanChange token={token} plan={plan} />
-            </div>
-          ) : null}
-        </section>
+            {plan ? (
+              <div className="mt-5 border-t border-border pt-5">
+                <PlanChange token={token} plan={plan} />
+              </div>
+            ) : null}
+          </section>
+        )}
 
         {plan?.paying === false ? <FreeQuestions token={token} /> : null}
 
@@ -232,7 +248,7 @@ export default function BillingSettingsPage() {
               in {monthName(data.billingPeriod)}
             </span>
           </p>
-          {isMetered ? null : (
+          {isMetered || plan?.owner ? null : (
             <p className="mt-1 text-sm text-muted-foreground">
               {countNote(data)}
             </p>
@@ -266,8 +282,9 @@ export default function BillingSettingsPage() {
           <h2 className="text-base font-medium text-foreground">Invoices</h2>
           {data.invoices.length === 0 ? (
             <p className="mt-3 text-sm text-muted-foreground">
-              No invoices yet. We raise them at month-end and send them
-              separately.
+              {plan?.owner
+                ? "No invoices."
+                : "No invoices yet. We raise them at month-end and send them separately."}
             </p>
           ) : (
             <ul className="mt-3 divide-y divide-border">

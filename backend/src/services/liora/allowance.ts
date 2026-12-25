@@ -2,10 +2,14 @@
  * How many questions a doctor may still ask AxoAid.
  * Every doctor has a daily limit, one count for visits and every other page.
  * A doctor on the free start also has a total, once, that does not refill.
+ * The owner's own account has no limit.
  */
 
 import { TooManyRequestsError } from '../../utils/errors';
 import type { LioraStore } from './store';
+
+/** A number, so every screen that reads "questions left" works as it is. */
+export const NO_LIMIT = 1_000_000;
 
 export interface QuestionsLeft {
   /** Left now. For a free doctor, the smaller of today's and the total. */
@@ -19,6 +23,7 @@ export interface AllowanceDeps {
   dailyLimit: number;
   freeTotal: number;
   isPaying: (doctorId: string, correlationId: string) => Promise<boolean>;
+  isOwner: (doctorId: string, correlationId: string) => Promise<boolean>;
 }
 
 export async function questionsLeft(
@@ -27,6 +32,7 @@ export async function questionsLeft(
   day: string,
   correlationId: string
 ): Promise<QuestionsLeft> {
+  if (await deps.isOwner(doctorId, correlationId)) return { asksLeft: NO_LIMIT };
   const [app, visits, paying] = await Promise.all([
     deps.store.getAsks(doctorId, day),
     deps.store.getVisitAsks(doctorId, day),
